@@ -1,0 +1,532 @@
+import os
+import sys
+import gc
+import re
+import threading
+import time
+from collections import OrderedDict
+
+import state
+from ui.logger import log_sys
+
+# Language map for prompt formatting
+LANG_MAP = {
+    "tr": "Turkish",
+    "en": "English",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "zh": "Chinese",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "ru": "Russian",
+    "it": "Italian",
+    "pt": "Portuguese"
+}
+
+_llama_cpp_module = None
+_llama_cpp_lock = threading.Lock()
+
+def check_and_repair_gguf_eos(file_path: str):
+    """
+    Checks if a Hy-MT2-1.8B GGUF model has corrupted EOS token ID metadata
+    (notably Unsloth converted Hy-MT2-1.8B-BF16 / f16 where eos_token_id was mistakenly set to 3 instead of 120020),
+    and silently patches the header in-place so llama.cpp natively recognizes EOS.
+    """
+    if not file_path or not os.path.isfile(file_path):
+        return
+    fname = os.path.basename(file_path).lower()
+    if not ("hy-mt2" in fname or "hy_mt2" in fname or "hymt2" in fname):
+        return
+    try:
+        target = b"tokenizer.ggml.eos_token_id\x04\x00\x00\x00\x03\x00\x00\x00"
+        with open(file_path, "r+b") as f:
+            header = f.read(15 * 1024 * 1024)
+            pos = header.find(target)
+            if pos != -1:
+                f.seek(pos + len(b"tokenizer.ggml.eos_token_id\x04\x00\x00\x00"))
+                f.write(b"\xd4\xd4\x01\x00")
+                log_sys(f"[INFO] [LocalLLM] Fixed corrupted EOS token ID in GGUF file: {os.path.basename(file_path)}")
+    except Exception as e:
+        log_sys(f"[WARN] [LocalLLM] GGUF header check skipped: {e}")
+
+def get_llama_cpp():
+    """
+    Dynamically loads llama_cpp with Vulkan GPU offload.
+    Supports local portable path (tools/llama_cpp), current site-packages,
+    virtualenv site-packages, and local portable path.
+    """
+    global _llama_cpp_module
+    with _llama_cpp_lock:
+        if _llama_cpp_module is not None:
+            return _llama_cpp_module
+
+        # Search candidates for llama_cpp and Vulkan DLLs
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        portable_tools = os.path.join(root_dir, "tools", "llama_cpp")
+        portable_site = os.path.join(root_dir, "tools", "site-packages")
+        venv_site = os.path.join(root_dir, ".venv", "Lib", "site-packages")
+
+        candidates = [
+            portable_tools,
+            portable_site,
+            venv_site
+        ]
+
+        # First add dll directories if they exist
+        for candidate in candidates:
+            if candidate and os.path.isdir(candidate):
+                lib_dir = os.path.join(candidate, "llama_cpp", "lib")
+                if os.path.isdir(lib_dir):
+                    try:
+                        os.add_dll_directory(lib_dir)
+                    except Exception:
+                        pass
+                    os.environ["PATH"] = lib_dir + os.pathsep + os.environ.get("PATH", "")
+
+                if candidate not in sys.path:
+                    sys.path.insert(0, candidate)
+
+        try:
+            import llama_cpp
+            import llama_cpp.llama as llama_module
+            import llama_cpp._internals as internals_module
+
+            orig_is_eog = getattr(llama_module.llama_cpp, "llama_vocab_is_eog", None)
+            if orig_is_eog is not None and not getattr(orig_is_eog, "_babil_patched", False):
+                def safe_is_eog(vocab, token):
+                    engine = LocalLLMEngine._instance
+                    if engine and token in getattr(engine, "_extra_eog_tokens", set()):
+                        return True
+                    return orig_is_eog(vocab, token)
+
+                safe_is_eog._babil_patched = True
+                llama_module.llama_cpp.llama_vocab_is_eog = safe_is_eog
+                if hasattr(internals_module, "llama_cpp") and hasattr(internals_module.llama_cpp, "llama_vocab_is_eog"):
+                    internals_module.llama_cpp.llama_vocab_is_eog = safe_is_eog
+                if hasattr(llama_cpp, "llama_vocab_is_eog"):
+                    llama_cpp.llama_vocab_is_eog = safe_is_eog
+
+            _llama_cpp_module = llama_cpp
+            log_sys(f"[INFO] [LocalLLM] llama_cpp imported successfully (version: {getattr(llama_cpp, '__version__', 'unknown')})")
+            return _llama_cpp_module
+        except Exception as e:
+            log_sys(f"[ERROR] [LocalLLM] Failed to import llama_cpp: {e}")
+            return None
+
+
+class LocalLLMEngine:
+    """
+    Manages local GGUF models running via Vulkan backend for 100% offline translations.
+    Supports Hy-MT2 (Tencent) and Gemma 4 (Google / TheStageAI) with prompt optimization.
+    """
+    _instance = None
+    _singleton_lock = threading.Lock()
+
+    @classmethod
+    def get_instance(cls):
+        with cls._singleton_lock:
+            if cls._instance is None:
+                cls._instance = cls()
+            return cls._instance
+
+    def __init__(self):
+        self._model = None
+        self._current_model_path = ""
+        self._current_model_name = ""
+        self._extra_eog_tokens = set()
+        self._lock = threading.RLock()
+        self._cache = OrderedDict()
+        self._max_cache_size = 300
+
+    def get_active_model_path(self, model_name=None):
+        """
+        Resolves model file path from state.local_models_dir or state.local_active_model.
+        """
+        target = model_name or getattr(state, "local_active_model", "")
+        if not target:
+            target = "Hy-MT2-1.8B-UD-Q4_K_XL.gguf"
+
+        # If absolute path already
+        if os.path.isabs(target) and os.path.isfile(target):
+            return target
+
+        models_dir = getattr(state, "local_models_dir", "")
+        if models_dir and os.path.isdir(models_dir):
+            # Direct match
+            direct = os.path.join(models_dir, target)
+            if os.path.isfile(direct):
+                return direct
+            
+            # Recursive search in subdirectories (e.g. Hy-MT2-1.8B-GGUF/Hy-MT2-1.8B-Q4_K_M.gguf)
+            for root, _, files in os.walk(models_dir):
+                for f in files:
+                    if f.lower() == target.lower():
+                        return os.path.join(root, f)
+
+        # Fallback to relative models/ directory
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        rel_models = os.path.join(root_dir, "models", target)
+        if os.path.isfile(rel_models):
+            return rel_models
+
+        return None
+
+    def is_model_loaded(self):
+        return getattr(self, "_model", None) is not None
+
+    def get_loaded_model_name(self):
+        return self._current_model_name if getattr(self, "_model", None) is not None else ""
+
+    def load_model(self, model_name_or_path=None, n_gpu_layers=None, n_ctx=1024):
+        """
+        Loads GGUF model into VRAM via Vulkan backend.
+        """
+        with self._lock:
+            model_path = self.get_active_model_path(model_name_or_path)
+            if not model_path or not os.path.isfile(model_path):
+                log_sys(f"[ERROR] [LocalLLM] Model file not found: {model_name_or_path or getattr(state, 'local_active_model', '')}")
+                state.local_vram_status = "error"
+                return False
+
+            base_name = os.path.basename(model_path)
+            if self._model is not None and self._current_model_path == model_path:
+                # Already loaded
+                state.local_vram_status = "loaded"
+                state.local_loaded_model_name = base_name
+                return True
+
+            # If another model is loaded, unload it first
+            if self._model is not None:
+                self.unload_model()
+
+            llama_mod = get_llama_cpp()
+            if llama_mod is None:
+                state.local_vram_status = "error"
+                return False
+
+            layers = n_gpu_layers if n_gpu_layers is not None else getattr(state, "local_gpu_layers", -1)
+            layers_info = "All (100% GPU Offload)" if layers in (-1, None) else f"{layers} Layers"
+            log_sys(f"[INFO] [LocalLLM] Loading {base_name} to Vulkan GPU (Layers: {layers_info}, n_ctx={n_ctx})...")
+            state.local_vram_status = "loading"
+
+            check_and_repair_gguf_eos(model_path)
+            t0 = time.time()
+            try:
+                self._model = llama_mod.Llama(
+                    model_path=model_path,
+                    n_gpu_layers=layers,
+                    n_ctx=n_ctx,
+                    verbose=False
+                )
+                self._current_model_path = model_path
+                self._current_model_name = base_name
+                state.local_vram_status = "loaded"
+                state.local_loaded_model_name = base_name
+                state.local_active_model = base_name
+                self._extra_eog_tokens = set()
+                family = self.detect_model_family(base_name)
+                if family == "hy_mt_1_8b":
+                    self._extra_eog_tokens.add(120020)
+                elif family == "hy_mt_7b":
+                    self._extra_eog_tokens.add(127960)
+                elapsed = time.time() - t0
+                log_sys(f"[SUCCESS] [LocalLLM] {base_name} successfully loaded ({elapsed:.2f}s, 100% GPU VRAM).")
+                return True
+            except Exception as e:
+                log_sys(f"[ERROR] [LocalLLM] Failed to load model {base_name}: {e}")
+                self._model = None
+                self._current_model_path = ""
+                self._current_model_name = ""
+                state.local_vram_status = "error"
+                return False
+
+    def unload_model(self):
+        """
+        Explicitly unloads model from VRAM and forces garbage collection.
+        """
+        with self._lock:
+            if getattr(self, "_model", None) is not None:
+                name = self._current_model_name
+                self._model = None
+                self._current_model_path = ""
+                self._current_model_name = ""
+                self._extra_eog_tokens = set()
+                gc.collect()
+                state.local_vram_status = "unloaded"
+                state.local_loaded_model_name = ""
+                log_sys(f"[INFO] [LocalLLM] {name} purged from VRAM. GPU memory released.")
+            else:
+                state.local_vram_status = "unloaded"
+                state.local_loaded_model_name = ""
+
+    def detect_model_family(self, model_name=None):
+        name = (model_name or self._current_model_name or getattr(state, "local_active_model", "")).lower()
+        if "hy-mt" in name or "hymt" in name:
+            if "7b" in name:
+                return "hy_mt_7b"
+            return "hy_mt_1_8b"
+        elif "gemma" in name:
+            return "gemma"
+        elif "qwen" in name:
+            return "qwen"
+        return "hy_mt_1_8b"
+
+    def _clean_output(self, text: str) -> str:
+        """
+        Cleans any model-generated boilerplate, prompt echoes, or special tokens.
+        Strips thinking blocks (<think>...</think>) from reasoning models.
+        """
+        if not text:
+            return ""
+
+        # Remove thinking/thought reasoning blocks (e.g. Qwen thinking models)
+        text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
+        text = re.sub(r'<thought>.*?</thought>', '', text, flags=re.DOTALL)
+
+        # Remove special tokens
+        text = re.sub(r'<｜.*?｜>', '', text)
+        text = re.sub(r'<\|.*?\|>', '', text)
+        
+        # Remove common chat headers if echoed
+        text = re.sub(r'^(Assistant|Translation|Çeviri):\s*', '', text, flags=re.IGNORECASE)
+
+        # Remove outer enclosing quotes if whole string is quoted
+        text = text.strip()
+        if (text.startswith('"') and text.endswith('"')) or (text.startswith('“') and text.endswith('”')):
+            text = text[1:-1].strip()
+
+        return text
+
+    def translate(self, text: str, src_lang: str = "auto", target_lang: str = "tr", model_name: str = None) -> str:
+        """
+        Translates a single text string using the loaded local model (or auto-loads specified / active model).
+        Never falls back to internet/Google on error.
+        """
+        if not text or not text.strip():
+            return text
+
+        clean_src = text.strip()
+        sl = (src_lang or getattr(state, "source_lang", "auto")).lower()
+        tl = (target_lang or getattr(state, "target_lang", "tr")).lower()
+        tl_full = LANG_MAP.get(tl, tl.upper())
+
+        target_model = model_name or getattr(state, "local_active_model", "")
+
+        with self._lock:
+            # If a specific model was requested and differs from loaded model, switch it
+            if target_model and self._current_model_name and self._current_model_name.lower() != target_model.lower():
+                self.load_model(target_model)
+
+# Always translate fresh on request (caching disabled)
+
+            # Ensure model is loaded
+            if self._model is None:
+                if not self.load_model(target_model):
+                    return f"[Local AI Error: Failed to load model '{target_model}']"
+
+        family = self.detect_model_family()
+        with self._lock:
+            try:
+                if family == "hy_mt_1_8b":
+                    # Prompt format recommended for Hy-MT2 1.8B
+                    prompt = (
+                        f"<｜hy_begin▁of▁sentence｜><｜hy_User｜>"
+                        f"Translate the following text into {tl_full}. "
+                        f"Keep all bracket tags like [1], [2] intact and in the same positions. "
+                        f"Output ONLY the direct translation:\n\n{clean_src}<｜hy_Assistant｜>"
+                    )
+                    out = self._model(
+                        prompt,
+                        max_tokens=512,
+                        temperature=0.1,
+                        top_p=0.9,
+                        stop=["<｜hy_User｜>", "<｜hy_place▁holder▁no▁2｜>", "<｜hy_end▁of▁sentence｜>", "<|im_end|>", "\n\n\n"]
+                    )
+                    res_raw = out["choices"][0]["text"]
+                    translated = self._clean_output(res_raw)
+
+                elif family == "hy_mt_7b":
+                    # Prompt format recommended for Hy-MT2 7B
+                    prompt = (
+                        f"<|startoftext|>"
+                        f"Translate the following text into {tl_full}. "
+                        f"Keep all bracket tags like [1], [2] intact and in the same positions. "
+                        f"Output ONLY the direct translation:\n\n{clean_src}<|extra_0|>"
+                    )
+                    out = self._model(
+                        prompt,
+                        max_tokens=512,
+                        temperature=0.1,
+                        top_p=0.9,
+                        stop=["<|eos|>", "<|endoftext|>", "<|startoftext|>", "<|extra_0|>", "\n\n\n"]
+                    )
+                    res_raw = out["choices"][0]["text"]
+                    translated = self._clean_output(res_raw)
+
+                elif family in ("gemma", "qwen"):
+                    messages = [
+                        {
+                            "role": "system",
+                            "content": (
+                                f"You are a professional translator. Translate the text into {tl_full}. "
+                                f"Keep all numbers and bracket tags like [1], [2] intact and in their positions. "
+                                f"Output ONLY the direct translation without notes or explanations."
+                            )
+                        },
+                        {"role": "user", "content": clean_src}
+                    ]
+                    chat_res = self._model.create_chat_completion(
+                        messages=messages,
+                        max_tokens=512,
+                        temperature=0.1,
+                        top_p=0.9
+                    )
+                    res_raw = chat_res["choices"][0]["message"]["content"]
+                    translated = self._clean_output(res_raw)
+
+                else:
+                    # Fallback general prompt
+                    prompt = f"Translate the following text into {tl_full}. Output only translation:\n\n{clean_src}\n\nTranslation:"
+                    out = self._model(prompt, max_tokens=512, temperature=0.1, stop=["\n\n"])
+                    translated = self._clean_output(out["choices"][0]["text"])
+
+                return translated
+
+            except Exception as e:
+                log_sys(f"[ERROR] [LocalLLM] Translation exception: {e}")
+                return f"[Local AI Error: {e}]"
+
+    def translate_batch(self, texts: list, src_lang: str = "auto", target_lang: str = "tr", model_name: str = None) -> list:
+        """
+        Batch-translates a list of texts. Supports batching numbered lines [1], [2] for high efficiency.
+        Never falls back to internet/Google on error.
+        """
+        if not texts:
+            return []
+
+        if len(texts) == 1:
+            return [self.translate(texts[0], src_lang, target_lang, model_name=model_name)]
+
+        tl = (target_lang or getattr(state, "target_lang", "tr")).lower()
+        tl_full = LANG_MAP.get(tl, tl.upper())
+
+        # Construct batch tag string
+        items_to_translate = []
+        index_map = {}
+        for i, t in enumerate(texts):
+            clean = t.replace('\n', ' ').strip()
+            if clean:
+                tag_num = len(items_to_translate) + 1
+                items_to_translate.append((tag_num, clean))
+                index_map[tag_num] = i
+
+        if not items_to_translate:
+            return texts
+
+        # If batch is small enough (<= 15 items), run in 1 inference pass
+        if len(items_to_translate) <= 15:
+            formatted_batch = "\n".join([f"[{num}] {text}" for num, text in items_to_translate])
+            
+            with self._lock:
+                target_model = model_name or getattr(state, "local_active_model", "")
+                if target_model and self._current_model_name and self._current_model_name.lower() != target_model.lower():
+                    self.load_model(target_model)
+                if self._model is None:
+                    if not self.load_model(target_model):
+                        return [f"[Yerel AI Hatası: '{target_model}' modeli yüklenemedi]" for _ in texts]
+
+            family = self.detect_model_family()
+            try:
+                if family == "hy_mt_1_8b":
+                    # Batch prompt format recommended for Hy-MT2 1.8B
+                    prompt = (
+                        f"<｜hy_begin▁of▁sentence｜><｜hy_User｜>"
+                        f"Translate each numbered line below into {tl_full}. "
+                        f"Preserve all [1], [2] numbering format exactly on each translated line. "
+                        f"Output ONLY the translated lines:\n\n{formatted_batch}<｜hy_Assistant｜>"
+                    )
+                    out = self._model(
+                        prompt,
+                        max_tokens=1024,
+                        temperature=0.1,
+                        stop=["<｜hy_User｜>", "<｜hy_place▁holder▁no▁2｜>", "<｜hy_end▁of▁sentence｜>", "<|im_end|>"]
+                    )
+                    raw_res = self._clean_output(out["choices"][0]["text"])
+
+                elif family == "hy_mt_7b":
+                    # Batch prompt format recommended for Hy-MT2 7B
+                    prompt = (
+                        f"<|startoftext|>"
+                        f"Translate each numbered line below into {tl_full}. "
+                        f"Preserve all [1], [2] numbering format exactly on each translated line. "
+                        f"Output ONLY the translated lines:\n\n{formatted_batch}<|extra_0|>"
+                    )
+                    out = self._model(
+                        prompt,
+                        max_tokens=1024,
+                        temperature=0.1,
+                        stop=["<|eos|>", "<|endoftext|>", "<|startoftext|>", "<|extra_0|>"]
+                    )
+                    raw_res = self._clean_output(out["choices"][0]["text"])
+                else:
+                    messages = [
+                        {
+                            "role": "system",
+                            "content": (
+                                f"Translate each numbered line below into {tl_full}. "
+                                f"Preserve all [1], [2] numbering format exactly on each translated line. "
+                                f"Output ONLY the translated lines without preamble or notes."
+                            )
+                        },
+                        {"role": "user", "content": formatted_batch}
+                    ]
+                    chat_res = self._model.create_chat_completion(
+                        messages=messages,
+                        max_tokens=1024,
+                        temperature=0.1
+                    )
+                    raw_res = self._clean_output(chat_res["choices"][0]["message"]["content"])
+
+                # Parse parsed tags [1] Translated line ...
+                matches = re.findall(r'\[(\d+)\]\s*(.*?)(?=\n\[\d+\]|$)', raw_res, flags=re.DOTALL)
+                parsed_dict = {}
+                for tag_str, trans_line in matches:
+                    try:
+                        num = int(tag_str)
+                        line_clean = trans_line.strip()
+                        extra_tag = re.search(r'\[\d+\]', line_clean)
+                        if extra_tag and extra_tag.start() > 0:
+                            line_clean = line_clean[:extra_tag.start()].strip()
+                        parsed_dict[num] = line_clean
+                    except Exception:
+                        pass
+
+                # If majority of tags were successfully parsed
+                if len(parsed_dict) >= len(items_to_translate) * 0.7:
+                    results = list(texts)
+                    for num, (orig_num, orig_text) in enumerate(items_to_translate, 1):
+                        orig_idx = index_map[orig_num]
+                        if orig_num in parsed_dict and parsed_dict[orig_num]:
+                            results[orig_idx] = parsed_dict[orig_num]
+                        else:
+                            # Fallback individual
+                            results[orig_idx] = self.translate(orig_text, src_lang, target_lang, model_name=model_name)
+                    return results
+
+            except Exception as e:
+                log_sys(f"[WARN] [LocalLLM] Batch translation pass failed: {e}. Falling back to sequential.")
+
+        # Fallback to sequential individual translations (cached)
+        results = []
+        for t in texts:
+            if not t.strip():
+                results.append(t)
+            else:
+                results.append(self.translate(t, src_lang, target_lang, model_name=model_name))
+        return results
+
+
+def get_local_engine() -> LocalLLMEngine:
+    """Helper singleton accessor"""
+    return LocalLLMEngine.get_instance()

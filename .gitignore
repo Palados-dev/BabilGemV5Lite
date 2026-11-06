@@ -1,0 +1,70 @@
+# Embedded Python & Virtual Environments
+BabilGemV5Lite/python/
+python/
+.venv/
+venv/
+env/
+ENV/
+
+# Python Cache & Bytecode
+__pycache__/
+*/__pycache__/
+*/*/__pycache__/
+*.py[cod]
+*$py.class
+*.log
+crash.log
+
+# Temporary Browser Profiles & Session Data
+BabilGemV5Lite/BabelChrome/
+BabilGemV5Lite/BabelChrome_S2/
+BabelChrome/
+BabelChrome_S2/
+.cache/
+models/.cache/
+*.tmp
+*.part
+
+# Large AI Models (Downloaded automatically from Hugging Face)
+BabilGemV5Lite/models/*.onnx
+BabilGemV5Lite/models/*.gguf
+BabilGemV5Lite/models/*.pth
+BabilGemV5Lite/models/*.bin
+BabilGemV5Lite/models/*.pt
+models/*.onnx
+models/*.gguf
+
+# Tool Logs and Caches
+BabilGemV5Lite/tools/magpie/logs/*
+BabilGemV5Lite/tools/magpie/cache/*
+!BabilGemV5Lite/tools/magpie/logs/.gitkeep
+!BabilGemV5Lite/tools/magpie/cache/.gitkeep
+
+# User Screenshots
+BabilGemV5Lite/Screenshots/*
+!BabilGemV5Lite/Screenshots/.gitkeep
+
+# Build Artifacts
+release_dist/
+build/
+dist/
+*.build/
+*.dist/
+*.onefile-build/
+
+# User Configuration (Auto-generated from default_ocr_config.json)
+BabilGemV5Lite/ocr_config.json
+BabilGemV5Lite/ocr_config_backup_safe.json
+BabilGemV5Lite/.setup_done
+ocr_config.json
+ocr_config_backup_safe.json
+.setup_done
+!default_ocr_config.json
+!BabilGemV5Lite/default_ocr_config.json
+
+# Operating System Files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store

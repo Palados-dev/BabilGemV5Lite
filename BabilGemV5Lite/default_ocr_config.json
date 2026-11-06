@@ -1,0 +1,163 @@
+{
+    "global_binds": {
+        "set_region": "x",
+        "toggle_region_lock": "plus",
+        "toggle_engine": "",
+        "toggle_ocr_engine": "sc:64",
+        "toggle_input_lock": "ctrl+.",
+        "toggle_auto_hide": "",
+        "live_sub": "9",
+        "take_screenshot": "scroll lock",
+        "toggle_anime4k_theater": "f12"
+    },
+    "profiles": {
+        "1": {
+            "name": "Profile 1",
+            "region": null,
+            "binds": {
+                "translate": "right",
+                "hide": "left",
+                "activate": "1"
+            },
+            "simulations": [
+                {
+                    "trigger": "down",
+                    "target": "mouse_left"
+                }
+            ]
+        },
+        "2": {
+            "name": "Profile 2",
+            "region": null,
+            "binds": {
+                "translate": "right",
+                "hide": "left",
+                "activate": "2"
+            },
+            "simulations": [
+                {
+                    "trigger": "down",
+                    "target": "mouse_left"
+                }
+            ]
+        },
+        "3": {
+            "name": "Profile 3",
+            "region": null,
+            "binds": {
+                "translate": "right",
+                "hide": "left",
+                "activate": "3"
+            },
+            "simulations": [
+                {
+                    "trigger": "down",
+                    "target": "mouse_left"
+                }
+            ]
+        }
+    },
+    "last_profile": "1",
+    "auto_hide_enabled": false,
+    "auto_hide_delay": 3.8,
+    "inpaint_engine": "manga_aot",
+    "use_cv2_inpaint": true,
+    "bg_clean_enabled": false,
+    "bg_ocr_interval": 3.0,
+    "cv2_cache_enabled": false,
+    "cv2_cache_interval": 3.0,
+    "live_subtitle_mode": false,
+    "live_inpaint_mode": false,
+    "live_ocr_interval": 0.54,
+    "word_learning_enabled": true,
+    "target_word_block_keyboard": true,
+    "target_word_excluded_keys": [],
+    "word_learning_interval": 2.0,
+    "in_game_word_translate": true,
+    "word_overlay_delay": 3.0,
+    "live_subtitle_keep_alive": 0.5,
+    "live_subtitle_text_color": "White",
+    "live_subtitle_bg_color": "Dark Gray",
+    "live_subtitle_font_stroke": true,
+    "live_sub_geom": [
+        373,
+        268,
+        800,
+        120
+    ],
+    "live_sub_bg_mode": "Semi-Transparent",
+    "live_sub_border_color": "#ffffff",
+    "live_sub_box_style": "Brackets",
+    "live_subtitle_font_size": 44,
+    "live_sub_keep_visible": true,
+    "chrome_path": "",
+    "auto_start_chrome": true,
+    "translation_engine": "google",
+    "source_lang": "ja",
+    "target_lang": "en",
+    "app_language": "en",
+    "theme_branch": "dark",
+    "theme_preset": "oled_dark",
+    "custom_dark_colors": {
+        "bg": "#120d16",
+        "sidebar": "#0c080f",
+        "card": "#1c1424",
+        "card_hover": "#281c33",
+        "border": "#362445",
+        "border_light": "#4d3262",
+        "input_bg": "#150e1b",
+        "accent": "#f43f5e",
+        "accent_hover": "#fb7185",
+        "text": "#fff1f2",
+        "text_dim": "#fecdd3",
+        "text_muted": "#fda4af",
+        "green": "#550000",
+        "red": "#f43f5e",
+        "yellow": "#fbbf24",
+        "cyan": "#38bdf8"
+    },
+    "custom_light_colors": {},
+    "ocr_engine": "rapidocr",
+    "ocr_model_tier": "tiny",
+    "winocr_prep_mode": "None",
+    "rapidocr_fast_mode": false,
+    "smart_bg_filter_enabled": true,
+    "filter_vertical_signs": true,
+    "placement_mode": "Dialogue Box",
+    "custom_multiplier": 0.45,
+    "custom_break_ratio": 1.8,
+    "trans_font_stroke": true,
+    "trans_stroke_width": 3,
+    "trans_stroke_color": "#000000",
+    "trans_text_color": "#fffbfe",
+    "text_font_family": "Arial",
+    "text_font_bold": true,
+    "text_font_size": 27,
+    "text_color": "#ffffff",
+    "text_outline_enabled": true,
+    "text_outline_width": 2,
+    "text_outline_color": "#000000",
+    "favorite_fonts": [
+        "Noto Serif",
+        "DejaVu Sans Condensed",
+        "Noto Sans"
+    ],
+    "screenshot_format": "avif_lossy",
+    "screenshot_quality": 70,
+    "screenshot_cg_mode_enabled": true,
+    "screenshot_cg_format": "avif_lossy",
+    "screenshot_cg_quality": 90,
+    "screenshot_cg_min_chars": 10,
+    "screenshot_save_dir": "",
+    "screenshot_raw_save_dir": "",
+    "screenshot_processed_save_dir": "",
+    "anime4k_enabled": true,
+    "anime4k_mode": "M",
+    "anime4k_scale_factor": 2.0,
+    "anime4k_screenshot_upscale": true,
+    "anime4k_prefer_gpu": true,
+    "anime4k_target_title": "",
+    "anime4k_model": "anime4k-ul",
+    "anime4k_fill_screen": true,
+    "anime4k_fps_limit": 60
+}

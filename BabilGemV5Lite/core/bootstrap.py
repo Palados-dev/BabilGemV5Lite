@@ -1,0 +1,183 @@
+"""
+BabilGemV5Lite Preflight Bootstrap & Asset Manager.
+Verifies and downloads required AI models from Hugging Face and tools (LunaHook, Magpie),
+while isolating caches strictly inside the project root for portable execution.
+"""
+
+import os
+import sys
+import shutil
+import urllib.request
+import zipfile
+
+# 1. Strict Cache Isolation (Zero outside disk/AppData writes)
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+MODELS_DIR = os.path.join(ROOT_DIR, "models")
+TOOLS_DIR = os.path.join(ROOT_DIR, "tools")
+CACHE_DIR = os.path.join(MODELS_DIR, ".cache")
+
+os.environ["HF_HOME"] = os.path.join(CACHE_DIR, "huggingface")
+os.environ["TORCH_HOME"] = os.path.join(CACHE_DIR, "torch")
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+
+# 2. Asset Manifests
+HF_MODELS_REPO = "Maverick21125/BabilGemV5Lite-Models"
+HF_BASE_URL = f"https://huggingface.co/{HF_MODELS_REPO}/resolve/main"
+
+REQUIRED_MODELS = [
+    "aot.onnx",
+    "PP-OCRv6_keys.txt",
+    "PP-OCRv6_medium_det_infer.onnx",
+    "PP-OCRv6_medium_rec_infer.onnx",
+    "PP-OCRv6_small_det_infer.onnx",
+    "PP-OCRv6_small_rec_infer.onnx",
+    "PP-OCRv6_tiny_det_infer.onnx",
+    "PP-OCRv6_tiny_keys.txt",
+    "PP-OCRv6_tiny_rec_infer.onnx",
+]
+
+MAGPIE_RELEASE_URL = "https://github.com/Blinue/Magpie/releases/download/v0.13.0/Magpie-v0.13.0-x64.zip"
+
+
+def ensure_directories():
+    """Creates local directory structure within the project folder."""
+    for folder in [
+        MODELS_DIR,
+        TOOLS_DIR,
+        CACHE_DIR,
+        os.path.join(ROOT_DIR, "Screenshots"),
+        os.path.join(ROOT_DIR, ".cache", "tmp"),
+    ]:
+        os.makedirs(folder, exist_ok=True)
+
+
+def download_file_with_progress(url: str, dest_path: str, label: str):
+    """
+    Downloads a remote file with progress reporting.
+    Saves to a temporary file first to prevent corruption.
+    """
+    temp_path = dest_path + ".tmp"
+    headers = {"User-Agent": "BabilGemV5Lite-Bootstrap/1.0"}
+    req = urllib.request.Request(url, headers=headers)
+
+    print(f"[BOOTSTRAP] Downloading {label}...")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response, open(temp_path, "wb") as out_file:
+            total_size = int(response.headers.get("content-length", 0))
+            downloaded = 0
+            block_size = 64 * 1024
+
+            while True:
+                buffer = response.read(block_size)
+                if not buffer:
+                    break
+                downloaded += len(buffer)
+                out_file.write(buffer)
+
+                if total_size > 0:
+                    percent = int(downloaded * 100 / total_size)
+                    mb_cur = downloaded / (1024 * 1024)
+                    mb_tot = total_size / (1024 * 1024)
+                    sys.stdout.write(f"\r  -> [{percent:3d}%] {mb_cur:.1f} MB / {mb_tot:.1f} MB")
+                    sys.stdout.flush()
+
+        print("\n  -> Download complete. Finalizing...")
+        if os.path.exists(dest_path):
+            os.remove(dest_path)
+        os.rename(temp_path, dest_path)
+        return True
+    except Exception as e:
+        print(f"\n[ERROR] Failed downloading {label}: {e}")
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except Exception:
+                pass
+        return False
+
+
+def check_and_download_models():
+    """Verifies all Hugging Face AI models and downloads missing ones."""
+    ensure_directories()
+    missing = [m for m in REQUIRED_MODELS if not os.path.exists(os.path.join(MODELS_DIR, m))]
+
+    if not missing:
+        print("[BOOTSTRAP] All AI models are verified and present in models/")
+        return True
+
+    print(f"[BOOTSTRAP] Found {len(missing)} missing models. Fetching from Hugging Face ({HF_MODELS_REPO})...")
+    for model_name in missing:
+        dest_path = os.path.join(MODELS_DIR, model_name)
+        url = f"{HF_BASE_URL}/{model_name}?download=true"
+        success = download_file_with_progress(url, dest_path, model_name)
+        if not success:
+            print(f"[ERROR] Could not download critical model {model_name}!")
+            return False
+    return True
+
+
+def check_and_download_lunahook():
+    """Verifies LunaHook binaries; downloads via range extraction if missing."""
+    luna_dir = os.path.join(TOOLS_DIR, "lunahook")
+    luna_dll = os.path.join(luna_dir, "LunaHook64.dll")
+    if os.path.exists(luna_dll):
+        return True
+
+    print("[BOOTSTRAP] LunaHook not found. Extracting LunaHook binaries...")
+    try:
+        from core.lunahook_service import download_and_extract_lunahook
+        res = download_and_extract_lunahook()
+        if isinstance(res, tuple):
+            return bool(res[0])
+        return bool(res)
+    except Exception as e:
+        print(f"[WARN] Failed extracting LunaHook automatically: {e}")
+        return False
+
+
+def check_and_download_magpie():
+    """Verifies Magpie Anime4K scaler; downloads official release if missing."""
+    magpie_dir = os.path.join(TOOLS_DIR, "magpie")
+    magpie_exe = os.path.join(magpie_dir, "Magpie.exe")
+    if os.path.exists(magpie_exe):
+        return True
+
+    print("[BOOTSTRAP] Magpie not found. Downloading official Magpie release...")
+    os.makedirs(magpie_dir, exist_ok=True)
+    temp_zip = os.path.join(TOOLS_DIR, "magpie_temp.zip")
+
+    if download_file_with_progress(MAGPIE_RELEASE_URL, temp_zip, "Magpie v0.13.0"):
+        print("[BOOTSTRAP] Extracting Magpie...")
+        try:
+            with zipfile.ZipFile(temp_zip, "r") as z:
+                z.extractall(magpie_dir)
+            if os.path.exists(temp_zip):
+                os.remove(temp_zip)
+            return True
+        except Exception as e:
+            print(f"[ERROR] Failed extracting Magpie: {e}")
+    return False
+
+
+def run_bootstrap():
+    """Runs full preflight check for models and tools."""
+    ensure_directories()
+    ok_models = check_and_download_models()
+    ok_luna = check_and_download_lunahook()
+    ok_magpie = check_and_download_magpie()
+    return ok_models and ok_luna and ok_magpie
+
+
+if __name__ == "__main__":
+    print("=" * 65)
+    print("     BabilGemV5Lite Preflight Setup & Asset Verifier       ")
+    print("=" * 65)
+    success = run_bootstrap()
+    if success:
+        print("[BOOTSTRAP] System environment and assets are ready.")
+        sys.exit(0)
+    else:
+        print("[BOOTSTRAP] Verification finished with warnings/errors.")
+        sys.exit(1)

@@ -1,0 +1,679 @@
+import ctypes
+import time
+import keyboard
+import threading
+import state
+from ui.logger import log_sys
+from locales import tr
+
+# ================= 0. DIRECT INPUT FOR GAMES =================
+SendInput = ctypes.windll.user32.SendInput
+
+class KeyBdInput(ctypes.Structure):
+    _fields_ = [("wVk", ctypes.c_ushort),
+                ("wScan", ctypes.c_ushort),
+                ("dwFlags", ctypes.c_ulong),
+                ("time", ctypes.c_ulong),
+                ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong))]
+
+class HardwareInput(ctypes.Structure):
+    _fields_ = [("uMsg", ctypes.c_ulong),
+                ("wParamL", ctypes.c_short),
+                ("wParamH", ctypes.c_ushort)]
+
+class MouseInput(ctypes.Structure):
+    _fields_ = [("dx", ctypes.c_long),
+                ("dy", ctypes.c_long),
+                ("mouseData", ctypes.c_ulong),
+                ("dwFlags", ctypes.c_ulong),
+                ("time", ctypes.c_ulong),
+                ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong))]
+
+class Input_I(ctypes.Union):
+    _fields_ = [("ki", KeyBdInput),
+                ("mi", MouseInput),
+                ("hi", HardwareInput)]
+
+class Input(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_ulong),
+                ("ii", Input_I)]
+
+# Standardized DirectInput Scan Codes
+DIK_MAPPING = {
+    "escape": 0x01, "1": 0x02, "2": 0x03, "3": 0x04, "4": 0x05, "5": 0x06, "6": 0x07, "7": 0x08, "8": 0x09, "9": 0x0A, "0": 0x0B,
+    "minus": 0x0C, "equals": 0x0D, "backspace": 0x0E, "tab": 0x0F, "q": 0x10, "w": 0x11, "e": 0x12, "r": 0x13, "t": 0x14, "y": 0x15, "u": 0x16, "i": 0x17, "o": 0x18, "p": 0x19, "left bracket": 0x1A, "right bracket": 0x1B, "enter": 0x1C, "left ctrl": 0x1D, "a": 0x1E, "s": 0x1F, "d": 0x20, "f": 0x21, "g": 0x22, "h": 0x23, "j": 0x24, "k": 0x25, "l": 0x26, "semicolon": 0x27, "apostrophe": 0x28, "grave": 0x29, "left shift": 0x2A, "backslash": 0x2B, "z": 0x2C, "x": 0x2D, "c": 0x2E, "v": 0x2F, "b": 0x30, "n": 0x31, "m": 0x32, "comma": 0x33, "period": 0x34, "slash": 0x35, "right shift": 0x36, "multiply": 0x37, "left alt": 0x38, "space": 0x39, "caps lock": 0x3A,
+    "f1": 0x3B, "f2": 0x3C, "f3": 0x3D, "f4": 0x3E, "f5": 0x3F, "f6": 0x40, "f7": 0x41, "f8": 0x42, "f9": 0x43, "f10": 0x44, "num lock": 0x45, "scroll lock": 0x46,
+    "up": 0xC8, "left": 0xCB, "right": 0xCD, "down": 0xD0, "insert": 0xD2, "delete": 0xD3, "home": 0xC7, "end": 0xCF, "page up": 0xC9, "page down": 0xD1, "right alt": 0xB8, "right ctrl": 0x9D, "divide": 0xB5
+}
+
+MOUSE_KEYS = {
+    0x01: "mouse_left",
+    0x02: "mouse_right",
+    0x04: "mouse_mid",
+    0x05: "mouse_x1",
+    0x06: "mouse_x2"
+}
+
+def PressKey(hexKeyCode):
+    extra = ctypes.c_ulong(0)
+    ii_ = Input_I()
+    ii_.ki = KeyBdInput(0, hexKeyCode, 0x0008, 0, ctypes.pointer(extra))
+    x = Input(ctypes.c_ulong(1), ii_)
+    SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
+
+def ReleaseKey(hexKeyCode):
+    extra = ctypes.c_ulong(0)
+    ii_ = Input_I()
+    ii_.ki = KeyBdInput(0, hexKeyCode, 0x0008 | 0x0002, 0, ctypes.pointer(extra))
+    x = Input(ctypes.c_ulong(1), ii_)
+    SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
+
+def PressMouse(dwFlags, mouseData=0):
+    try:
+        extra = ctypes.c_ulong(0)
+        ii_ = Input_I()
+        ii_.mi = MouseInput(0, 0, mouseData, dwFlags, 0, ctypes.pointer(extra))
+        x = Input(ctypes.c_ulong(0), ii_)
+        res = SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
+        if res == 0:
+            ctypes.windll.user32.mouse_event(dwFlags, 0, 0, mouseData, 0)
+    except Exception:
+        try:
+            ctypes.windll.user32.mouse_event(dwFlags, 0, 0, mouseData, 0)
+        except Exception:
+            pass
+
+def ReleaseMouse(dwFlags, mouseData=0):
+    try:
+        extra = ctypes.c_ulong(0)
+        ii_ = Input_I()
+        ii_.mi = MouseInput(0, 0, mouseData, dwFlags, 0, ctypes.pointer(extra))
+        x = Input(ctypes.c_ulong(0), ii_)
+        res = SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
+        if res == 0:
+            ctypes.windll.user32.mouse_event(dwFlags, 0, 0, mouseData, 0)
+    except Exception:
+        try:
+            ctypes.windll.user32.mouse_event(dwFlags, 0, 0, mouseData, 0)
+        except Exception:
+            pass
+
+MOUSE_CLICK_MAPPINGS = {
+    # Left click
+    "mouse_left": (0x0002, 0x0004, 0),
+    "left_click": (0x0002, 0x0004, 0),
+    "leftclick": (0x0002, 0x0004, 0),
+    "mouse1": (0x0002, 0x0004, 0),
+    "mouse_1": (0x0002, 0x0004, 0),
+    
+    # Right click
+    "mouse_right": (0x0008, 0x0010, 0),
+    "right_click": (0x0008, 0x0010, 0),
+    "rightclick": (0x0008, 0x0010, 0),
+    "mouse2": (0x0008, 0x0010, 0),
+    "mouse_2": (0x0008, 0x0010, 0),
+    
+    # Middle click
+    "mouse_mid": (0x0020, 0x0040, 0),
+    "mouse_middle": (0x0020, 0x0040, 0),
+    "middle_click": (0x0020, 0x0040, 0),
+    "mid_click": (0x0020, 0x0040, 0),
+    "mouse3": (0x0020, 0x0040, 0),
+    "mouse_3": (0x0020, 0x0040, 0),
+    
+    # X1 (Thumb Back)
+    "mouse_x1": (0x0080, 0x0100, 1),
+    "xbutton1": (0x0080, 0x0100, 1),
+    "mouse4": (0x0080, 0x0100, 1),
+    "mouse_4": (0x0080, 0x0100, 1),
+    
+    # X2 (Thumb Forward)
+    "mouse_x2": (0x0080, 0x0100, 2),
+    "xbutton2": (0x0080, 0x0100, 2),
+    "mouse5": (0x0080, 0x0100, 2),
+    "mouse_5": (0x0080, 0x0100, 2),
+}
+
+def simulate_mouse_click(button_name):
+    btn = str(button_name).lower().replace(" ", "_").strip()
+    if btn not in MOUSE_CLICK_MAPPINGS:
+        return False
+        
+    down_flag, up_flag, mouse_data = MOUSE_CLICK_MAPPINGS[btn]
+    state._is_simulating = True
+    try:
+        PressMouse(down_flag, mouse_data)
+        time.sleep(0.05)
+        ReleaseMouse(up_flag, mouse_data)
+    except Exception as ex:
+        log_sys(f"[Mouse Sim Error] Failed to simulate mouse click for {btn}: {ex}")
+    finally:
+        state._is_simulating = False
+    return True
+
+def game_keypress(key_name):
+    """Custom key press function for games, matching the string sent from UI."""
+    key_name_str = str(key_name).strip()
+    clean_name = key_name_str.lower().replace(" ", "_")
+    
+    # 1. Mouse click simulation
+    if simulate_mouse_click(clean_name):
+        return
+        
+    # 2. Scan code
+    if clean_name.startswith("sc:"):
+        state._is_simulating = True
+        try:
+            sc = int(clean_name.split(":")[1])
+            keyboard.send(sc)
+        except Exception as ex:
+            log_sys(f"[Key Sim Error] Failed to send scan code {clean_name}: {ex}")
+        finally:
+            state._is_simulating = False
+        return
+            
+    # 3. DirectInput Scan Code mapping
+    hex_code = DIK_MAPPING.get(clean_name) or DIK_MAPPING.get(key_name_str.lower())
+    if hex_code:
+        state._is_simulating = True
+        try:
+            PressKey(hex_code)
+            time.sleep(0.05) # reduced from 0.5 to make it snappier for macros
+            ReleaseKey(hex_code)
+        except Exception as ex:
+            log_sys(f"[Key Sim Error] Failed to send DirectInput key {key_name_str}: {ex}")
+        finally:
+            state._is_simulating = False
+        return
+
+    # 4. Fallback to standard keyboard.send
+    state._is_simulating = True
+    try:
+        keyboard.send(key_name_str)
+    except Exception as ex:
+        log_sys(f"[Key Sim Error] Failed to send key {key_name_str}: {ex}")
+    finally:
+        state._is_simulating = False
+
+def simulate_keypress(key_name):
+    game_keypress(key_name)
+
+def mouse_listener():
+    user32 = ctypes.windll.user32
+    state_dict = {}
+    last_left_state = False
+    click_times = []
+    
+    while True:
+        if not state.input_locked:
+            simulating = getattr(state, "_is_simulating", False)
+            # 1. Hotkeys and custom mouse bindings
+            try:
+                for vk, cb in list(state.current_mouse_binds.items()):
+                    is_pressed = (user32.GetAsyncKeyState(vk) & 0x8000) != 0
+                    was_pressed = state_dict.get(vk, False)
+                    if is_pressed and not was_pressed and not simulating:
+                        cb()
+                    state_dict[vk] = is_pressed
+            except Exception:
+                pass
+                
+            # 2. Triple click on live subtitle area detection
+            try:
+                if getattr(state, "live_subtitle_mode", False):
+                    # Check left mouse button (0x01)
+                    left_pressed = (user32.GetAsyncKeyState(0x01) & 0x8000) != 0
+                    if left_pressed and not last_left_state and not simulating:
+                        # Left click DOWN event!
+                        # Get cursor pos
+                        import win32gui
+                        cursor_pos = win32gui.GetCursorPos()
+                        geom = getattr(state, "live_sub_geom", None)
+                        if geom:
+                            x, y, w, h = geom
+                            if x <= cursor_pos[0] <= x + w and y <= cursor_pos[1] <= y + h:
+                                now = time.time()
+                                click_times.append(now)
+                                # Keep only clicks within last 0.5s
+                                click_times = [t for t in click_times if now - t <= 0.5]
+                                if len(click_times) >= 3:
+                                    # Triple click inside the box!
+                                    state.region_lock = not state.region_lock
+                                    import config
+                                    config.save_config()
+                                    if state.out_instance:
+                                        if not state.region_lock:
+                                            state.ui_queue.put(lambda: state.out_instance.enable_edit_mode())
+                                        else:
+                                            state.ui_queue.put(lambda: state.out_instance.auto_lock())
+                                    click_times = []
+                    last_left_state = left_pressed
+            except Exception:
+                pass
+                
+        time.sleep(0.02)
+
+def _do_word_translate(word):
+    from core.translation import google_js_translate, translate_lunahook_step, translate_fast_api
+    try:
+        word_map = getattr(state, "word_map", {})
+        query_word = word_map.get(word, word) if isinstance(word_map, dict) else word
+
+        from core.lunahook_service import LunaHookService
+        ls = LunaHookService.get_instance()
+        attached_pid = getattr(ls, "attached_pid", None)
+        ls_attached = bool(attached_pid is not None and int(attached_pid) > 0)
+        luna_active = getattr(state, "lunahook_mode", False) or getattr(state, "textractor_mode", False) or ls_attached
+        dual_active = getattr(state, "lunahook_dual_translate_enabled", False)
+
+        # 1. Determine active engine, language pair, and pipeline stage based on current user mode
+        if luna_active and dual_active:
+            # Dual Translation Mode: Target Word routes strictly to user's selected Stage 2 engine
+            active_eng = getattr(state, "lunahook_stage2_engine", None) or getattr(state, "translation_engine", "google_api")
+            s_src = getattr(state, "lunahook_stage2_src", None) or "en"
+            s_tgt = getattr(state, "lunahook_stage2_tgt", None) or "tr"
+            stage_idx = 2
+        elif luna_active:
+            # Single Translation Mode: Target Word routes to user's selected Stage 1 engine
+            active_eng = getattr(state, "lunahook_stage1_engine", None) or getattr(state, "translation_engine", "google_api")
+            s_src = getattr(state, "lunahook_stage1_src", None) or getattr(state, "source_lang", "ja")
+            s_tgt = getattr(state, "lunahook_stage1_tgt", None) or getattr(state, "target_lang", "tr")
+            stage_idx = 1
+        else:
+            # Standard OCR Mode: routes to primary translation engine
+            active_eng = getattr(state, "translation_engine", "google_api")
+            s_src = getattr(state, "source_lang", "auto")
+            s_tgt = getattr(state, "target_lang", "tr")
+            stage_idx = 1
+
+        # Enforce English-to-target language pair when query word is ASCII (e.g. game dialogue vocabulary)
+        if query_word.isascii():
+            s_src = "en"
+            if s_tgt == "en":
+                s_tgt = "tr"
+
+        # 2. Check if user's selected active engine is explicitly a local offline LLM
+        active_str = str(active_eng).strip().lower()
+        is_local_engine = (
+            active_str.startswith("local_") or
+            active_str == "local_llm" or
+            active_str.endswith(".gguf")
+        )
+
+        translated = None
+        if is_local_engine:
+            # User explicitly selected a local model as the active translation engine
+            try:
+                translated = translate_lunahook_step(query_word, engine=active_eng, src_lang=s_src, target_lang=s_tgt, stage=stage_idx)
+            except Exception as ex:
+                log_sys(f"[WARN] [LunaHook TargetWord] Local Stage {stage_idx} translation error for '{query_word}': {ex}")
+                translated = None
+        elif active_eng == "google_api":
+            # Fast online API for Google Quick
+            try:
+                translated = translate_fast_api(query_word, src_lang=s_src, target_lang=s_tgt)
+            except Exception as ex:
+                log_sys(f"[DEBUG] [TargetWord] Fast API translation failed: {ex}")
+                translated = None
+
+            if not translated or translated.startswith("[System]") or translated.startswith("[Sistem]") or translated.strip().lower() == query_word.strip().lower():
+                try:
+                    translated = translate_lunahook_step(query_word, engine="google_api", src_lang=s_src, target_lang=s_tgt, stage=stage_idx)
+                except Exception as ex:
+                    log_sys(f"[WARN] [LunaHook TargetWord] Stage {stage_idx} translation error for '{query_word}': {ex}")
+                    translated = None
+        else:
+            # User selected another online engine (e.g. google, translators, bing, deepl)
+            try:
+                translated = translate_lunahook_step(query_word, engine=active_eng, src_lang=s_src, target_lang=s_tgt, stage=stage_idx)
+            except Exception as ex:
+                log_sys(f"[WARN] [LunaHook TargetWord] Engine '{active_eng}' translation error for '{query_word}': {ex}")
+                translated = None
+
+            if not translated or translated.startswith("[System]") or translated.startswith("[Sistem]") or translated.strip().lower() == query_word.strip().lower():
+                try:
+                    translated = translate_fast_api(query_word, src_lang=s_src, target_lang=s_tgt)
+                except Exception:
+                    translated = google_js_translate(query_word)
+
+        if translated and not translated.startswith("[System]") and not translated.startswith("[Sistem]"):
+            try:
+                from core.logger import log_trans
+                log_trans(f"[Target Word] [{query_word}] -> {translated}")
+            except Exception:
+                pass
+            if getattr(state, "overlay_instance", None):
+                delay = getattr(state, "word_overlay_delay", 1.8)
+                state.ui_queue.put(lambda: state.overlay_instance.show_message(f"[{query_word}] -> {translated}", delay))
+    except Exception as e:
+        log_sys(f"[ERROR] [WordTranslate] Target word not found/translated: {e}")
+
+_pending_word = None
+_pending_timer = None
+_pending_lock = threading.Lock()
+
+def _trigger_target_word(word):
+    global _pending_word, _pending_timer
+    with _pending_lock:
+        if _pending_timer is not None:
+            _pending_timer.cancel()
+            _pending_timer = None
+        _pending_word = None
+        state.typing_buffer = ""
+    if getattr(state, "in_game_word_translate", False) or getattr(state, "word_learning_enabled", False):
+        threading.Thread(target=_do_word_translate, args=(word,), daemon=True).start()
+
+def _cancel_pending_target_word():
+    global _pending_word, _pending_timer
+    with _pending_lock:
+        if _pending_timer is not None:
+            _pending_timer.cancel()
+            _pending_timer = None
+        _pending_word = None
+
+def _schedule_pending_target_word(word, delay=None):
+    global _pending_word, _pending_timer
+    if delay is None:
+        delay = getattr(state, "target_word_debounce_delay", 0.4)
+    with _pending_lock:
+        if _pending_timer is not None:
+            _pending_timer.cancel()
+        _pending_word = word
+        _pending_timer = threading.Timer(delay, _trigger_target_word, args=(word,))
+        _pending_timer.daemon = True
+        _pending_timer.start()
+
+def _normalize_tr_chars(s: str) -> str:
+    """Normalizes Turkish-specific characters to their ASCII equivalents for robust word prefix matching."""
+    if not s:
+        return ""
+    tr_map = str.maketrans({
+        'ı': 'i', 'I': 'i', 'İ': 'i',
+        'ş': 's', 'Ş': 's',
+        'ç': 'c', 'Ç': 'c',
+        'ğ': 'g', 'Ğ': 'g',
+        'ü': 'u', 'Ü': 'u',
+        'ö': 'o', 'Ö': 'o'
+    })
+    return s.translate(tr_map).lower()
+
+KEY_COORDS = {
+    'q': (1, 0.0), 'w': (1, 1.0), 'e': (1, 2.0), 'r': (1, 3.0), 't': (1, 4.0),
+    'y': (1, 5.0), 'u': (1, 6.0), 'i': (1, 7.0), 'o': (1, 8.0), 'p': (1, 9.0),
+    'a': (2, 0.3), 's': (2, 1.3), 'd': (2, 2.3), 'f': (2, 3.3), 'g': (2, 4.3),
+    'h': (2, 5.3), 'j': (2, 6.3), 'k': (2, 7.3), 'l': (2, 8.3),
+    'z': (3, 0.8), 'x': (3, 1.8), 'c': (3, 2.8), 'v': (3, 3.8), 'b': (3, 4.8),
+    'n': (3, 5.8), 'm': (3, 6.8)
+}
+
+def _key_dist(c1, c2):
+    if c1 == c2:
+        return 0.0
+    if c1 not in KEY_COORDS or c2 not in KEY_COORDS:
+        return 4.0
+    import math
+    p1 = KEY_COORDS[c1]
+    p2 = KEY_COORDS[c2]
+    return math.hypot(p1[0] - p2[0], p1[1] - p2[1])
+
+def _prefix_fuzzy_score(typed, target_prefix):
+    if len(typed) != len(target_prefix) or len(typed) < 2:
+        return 999.0
+    if len(typed) == 2 and typed[0] == target_prefix[1] and typed[1] == target_prefix[0]:
+        return 1.1
+    total_dist = 0.0
+    mismatches = 0
+    for c1, c2 in zip(typed, target_prefix):
+        if c1 == c2:
+            continue
+        mismatches += 1
+        d = _key_dist(c1, c2)
+        if d > 1.25:
+            return 999.0
+        total_dist += d
+    if mismatches > 1:
+        return 999.0
+    return total_dist
+
+def _find_best_word_match(buf, word_pool):
+    """
+    Evaluates buf against word_pool by testing suffixes from longest down to 1 character.
+    Normalizes Turkish keyboard inputs and target words to ensure seamless matching.
+    Returns: (status, target_word, prefix, matches)
+      - status: 'unique', 'pending_exact', 'ambiguous', or 'none'
+    """
+    if not word_pool or not buf:
+        return ('none', None, '', [])
+
+    norm_buf = _normalize_tr_chars(buf)
+    norm_pool = [(_normalize_tr_chars(w), w) for w in word_pool]
+
+    # Exact suffix prefix matching down to 1 character
+    for k in range(len(norm_buf), 0, -1):
+        prefix = norm_buf[-k:]
+        matches = [orig for norm, orig in norm_pool if norm.startswith(prefix)]
+        if not matches:
+            continue
+
+        if len(matches) == 1:
+            return ('unique', matches[0], prefix, matches)
+
+        exact_matches = [orig for norm, orig in norm_pool if norm == prefix]
+        if exact_matches:
+            return ('pending_exact', exact_matches[0], prefix, matches)
+        else:
+            return ('ambiguous', matches[0], prefix, matches)
+
+    # Keyboard proximity / typo fallback for buffers with 2 or more characters
+    if len(norm_buf) >= 2:
+        for k in range(len(norm_buf), 1, -1):
+            prefix = norm_buf[-k:]
+            candidates = []
+            for norm, orig in norm_pool:
+                if len(norm) < k:
+                    continue
+                score = _prefix_fuzzy_score(prefix, norm[:k])
+                if score < 900.0:
+                    candidates.append((score, orig))
+            if candidates:
+                candidates.sort(key=lambda x: x[0])
+                best_score = candidates[0][0]
+                best = [w for s, w in candidates if s <= best_score + 0.1]
+                if len(best) == 1:
+                    return ('unique', best[0], prefix, best)
+                else:
+                    return ('ambiguous', best[0], prefix, best)
+
+    return ('none', None, '', [])
+
+# Keys to block from OS/game (besides alphabet)
+_EXTRA_BLOCK_KEYS = {"left", "right", "up", "down", "ctrl", "left ctrl", "right ctrl"}
+_blocked_keys_down = set()
+_held_keys = set()
+
+def typing_tracker_loop():
+    def on_key(e):
+        global _blocked_keys_down, _held_keys
+        try:
+            if getattr(state, "_is_simulating", False) or getattr(state, "is_assigning_hotkey", False):
+                return True
+                
+            char = e.name
+            if not char:
+                return True
+            char_lower = char.lower()
+            
+            # Normalize modifiers for tracking
+            norm_char = char_lower
+            if "ctrl" in char_lower: norm_char = "ctrl"
+            elif "shift" in char_lower: norm_char = "shift"
+            elif "alt" in char_lower: norm_char = "alt"
+
+            if e.event_type == keyboard.KEY_DOWN:
+                _held_keys.add(norm_char)
+            elif e.event_type == keyboard.KEY_UP:
+                _held_keys.discard(norm_char)
+
+            # Ensure KEY_UP passes if we didn't block its KEY_DOWN to prevent STUCK KEYS
+            if e.event_type == keyboard.KEY_UP:
+                if char_lower in _blocked_keys_down:
+                    _blocked_keys_down.discard(char_lower)
+                    return False  # We blocked the down, so we must block the up
+                return True  # We didn't block it, so let it pass!
+            
+            # From here on, it is a KEY_DOWN event.
+            if state.input_locked:
+                return True
+            if not (getattr(state, "word_learning_enabled", False) or getattr(state, "in_game_word_translate", False)):
+                return True
+
+            is_blocked_key = (len(char) == 1 and char.isalpha()) or char_lower in _EXTRA_BLOCK_KEYS
+
+            # 1. Trigger program hotkeys manually for all keys
+            hotkeys = getattr(state, "_program_hotkeys", {})
+            func = None
+            
+            # Check exact key first
+            func = hotkeys.get(char_lower)
+            if not func and norm_char in hotkeys:
+                func = hotkeys.get(norm_char)
+            
+            # If not found, check scan code for explicit sc: configs
+            if not func:
+                func = hotkeys.get(e.scan_code)
+            
+            # If not found, check for modifier combinations manually using _held_keys
+            if not func:
+                for hk, f in hotkeys.items():
+                    if isinstance(hk, str) and "+" in hk and hk.endswith(char_lower):
+                        modifiers = hk.split('+')[:-1]
+                        all_pressed = True
+                        for mod in modifiers:
+                            if mod.strip().lower() not in _held_keys:
+                                all_pressed = False
+                                break
+                        if all_pressed:
+                            func = f
+                            break
+                
+            if func:
+                threading.Thread(target=func, daemon=True).start()
+
+            # Check if key is excluded from keyboard blocking (pass-through keys)
+            excluded_raw = getattr(state, "target_word_excluded_keys", ["w", "a", "s", "d"])
+            if isinstance(excluded_raw, str):
+                excluded_set = {k.strip().lower() for k in excluded_raw.split(",") if k.strip()}
+            elif isinstance(excluded_raw, (list, tuple, set)):
+                excluded_set = {str(k).strip().lower() for k in excluded_raw if str(k).strip()}
+            else:
+                excluded_set = set()
+                
+            is_excluded = (char_lower in excluded_set or norm_char in excluded_set or char in excluded_set)
+
+            if is_blocked_key:
+                block_it = getattr(state, "target_word_block_keyboard", True) and not is_excluded
+                if block_it:
+                    # Track that we blocked this key
+                    _blocked_keys_down.add(char_lower)
+                
+                # 2. Process typing buffer if it's an alphabet key (even if key is excluded from blocking)
+                if len(char) == 1 and char.isalpha():
+                    # Cancel any existing pending debounce timer on new input
+                    _cancel_pending_target_word()
+                    
+                    norm_c = _normalize_tr_chars(char_lower)
+                    state.typing_buffer += (norm_c if norm_c else char_lower)
+                    state.last_typing_time = time.time()
+                    
+                    # Prevent unbounded buffer growth (keep recent typing history)
+                    if len(state.typing_buffer) > 20:
+                        state.typing_buffer = state.typing_buffer[-20:]
+                    
+                    buf = state.typing_buffer
+                    word_pool = getattr(state, "word_pool", [])
+                    
+                    status, target_word, prefix, matches = _find_best_word_match(buf, word_pool)
+                    if status == 'unique':
+                        if len(prefix) >= 2:
+                            _trigger_target_word(target_word)
+                        else:
+                            # Single character prefix: do not auto-trigger to prevent unintended
+                            # translations on single keystrokes (e.g. 'r' or 's').
+                            pass
+                    elif status == 'pending_exact':
+                        _schedule_pending_target_word(target_word)
+                    elif status == 'ambiguous':
+                        # Ambiguous match with multiple candidates: do not auto-trigger prematurely.
+                        # User can disambiguate by typing further or confirm via Space/Enter.
+                        pass
+                    elif status == 'none':
+                        pass  # No match currently; keep buffer so user can Backspace or finish typing
+                
+                if block_it:
+                    return False  # Block KEY_DOWN from OS/game
+                else:
+                    return True  # Pass KEY_DOWN to OS/game
+
+            if char_lower == "backspace" and state.typing_buffer:
+                _cancel_pending_target_word()
+                state.typing_buffer = state.typing_buffer[:-1]
+                state.last_typing_time = time.time()
+                buf = state.typing_buffer
+                word_pool = getattr(state, "word_pool", [])
+                status, target_word, prefix, matches = _find_best_word_match(buf, word_pool)
+                if status == 'unique':
+                    if len(prefix) >= 2:
+                        _trigger_target_word(target_word)
+                elif status == 'pending_exact':
+                    _schedule_pending_target_word(target_word)
+                elif status == 'ambiguous':
+                    pass
+            elif char_lower in ["space", "enter"]:
+                with _pending_lock:
+                    confirmed_word = _pending_word
+                if not confirmed_word and state.typing_buffer:
+                    word_pool = getattr(state, "word_pool", [])
+                    _, cand_word, _, _ = _find_best_word_match(state.typing_buffer, word_pool)
+                    confirmed_word = cand_word
+                if confirmed_word:
+                    _trigger_target_word(confirmed_word)
+                else:
+                    _cancel_pending_target_word()
+                    state.typing_buffer = ""
+            elif char_lower in ["tab", "escape"]:
+                _cancel_pending_target_word()
+                state.typing_buffer = ""
+            
+            return True  # pass everything else through
+        except Exception as ex:
+            log_sys(f"[Keyboard Hook Error] Error in on_key: {ex}")
+            return True
+
+    # Store hook reference so it can be re-registered after keyboard.unhook_all()
+    state._typing_hook_fn = on_key
+    keyboard.hook(on_key, suppress=True)
+
+    # Elevate keyboard listener thread priority to prevent Windows from dropping the hook
+    # during high CPU usage (OCR/Translation)
+    try:
+        import ctypes
+        keyboard._listener.start_if_necessary()
+        thread = keyboard._listener.listening_thread
+        if thread and hasattr(thread, 'native_id'):
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.OpenThread(0x0020, False, thread.native_id)
+            if handle:
+                kernel32.SetThreadPriority(handle, 15) # THREAD_PRIORITY_TIME_CRITICAL
+                kernel32.CloseHandle(handle)
+                pass
+    except Exception as ex:
+        log_sys(f"[Keyboard] Could not set thread priority: {ex}")
+    
+    while True:
+        if getattr(state, "word_learning_enabled", False) or getattr(state, "in_game_word_translate", False):
+            # Reset typing buffer after 1.5 seconds of keyboard inactivity
+            if state.typing_buffer and time.time() - state.last_typing_time > 1.5:
+                _cancel_pending_target_word()
+                state.typing_buffer = ""
+        time.sleep(0.3)
+
