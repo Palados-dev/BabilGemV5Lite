@@ -27,10 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 import urllib.request
 import struct
 import zlib
-try:
-    import psutil
-except ImportError:
-    psutil = None
+import psutil
 
 import state
 import config
@@ -548,10 +545,8 @@ class LunaHookService:
     def _init_lunahost(self):
         """Loads LunaHost64.dll and registers C callbacks via Luna_Start."""
         if not is_lunahook_installed():
-            log_sys("[WARN] [LunaHook] LunaHook binaries not found. Attempting automatic download...")
-            ok, _ = download_and_extract_lunahook()
-            if not ok or not is_lunahook_installed():
-                return
+            log_sys("[WARN] [LunaHook] LunaHook binaries not fully installed yet.")
+            return
 
         l_dir = get_lunahook_dir()
         host_dll = os.path.join(l_dir, "LunaHost64.dll")
@@ -699,10 +694,7 @@ class LunaHookService:
                 if not self.dll_loaded:
                     return False, "LunaHost64.dll is not loaded."
 
-            try:
-    import psutil
-except ImportError:
-    psutil = None
+            import psutil
             if not psutil.pid_exists(pid):
                 log_sys(f"[ERROR] [LunaHook] Process PID {pid} is not running.")
                 return False, f"Process PID {pid} is not running."

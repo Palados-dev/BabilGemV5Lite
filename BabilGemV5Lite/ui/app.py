@@ -207,6 +207,7 @@ class BabilApp(QMainWindow):
         # Initial setups
         self.apply_keybindings()
         self.show_page("dashboard")
+        self.retranslate_ui()
 
         self.refresh_timer = QTimer(self)
         self.refresh_timer.timeout.connect(self.refresh_dashboard)

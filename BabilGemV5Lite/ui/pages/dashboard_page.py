@@ -913,5 +913,9 @@ class DashboardPage(BasePage):
         if getattr(state, "app_language", "tr") != new_lang:
             state.app_language = new_lang
             config.save_config()
-            self.retranslate_ui()
+            mw = getattr(self, "main_window", None) or getattr(state, "app_instance", None)
+            if mw and hasattr(mw, "retranslate_ui"):
+                mw.retranslate_ui()
+            else:
+                self.retranslate_ui()
 

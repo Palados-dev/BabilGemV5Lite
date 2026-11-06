@@ -549,6 +549,18 @@ class SettingsPage(BasePage):
         """Backward compatible alias for page setup."""
         return self
 
+    def on_ui_lang_change(self, val):
+        """Switches the application UI language and retranslates all interface elements."""
+        new_lang = "tr" if ("TR" in val or "Türkçe" in val) else "en"
+        if getattr(state, "app_language", "tr") != new_lang:
+            state.app_language = new_lang
+            config.save_config()
+            mw = getattr(self, "main_window", None) or getattr(state, "app_instance", None)
+            if mw and hasattr(mw, "retranslate_ui"):
+                mw.retranslate_ui()
+            else:
+                self.retranslate_ui()
+
     def retranslate_ui(self):
         """Retranslates all text strings for SettingsPage."""
         if hasattr(self, "settings_title_lbl"): self.settings_title_lbl.setText(tr("settings_title"))
