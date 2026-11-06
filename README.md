@@ -31,6 +31,35 @@ AI models are hosted on Hugging Face and downloaded automatically on setup:
 
 ---
 
+## Acknowledgements & Third-Party Credits
+
+BabilGemV5Lite is powered by several fantastic open-source projects, AI models, and tools. Third-party binaries and models are fetched automatically on-demand during setup from their official upstream repositories:
+
+* **[LunaHook / LunaTranslator](https://github.com/HIllya51/LunaTranslator)** by HIllya51
+  * *Role:* Real-time 32-bit & 64-bit game process memory text hooking.
+  * *License:* GPL-3.0
+* **[Magpie](https://github.com/Blinue/Magpie)** by Blinue
+  * *Role:* Real-time window and game shader upscaling framework.
+  * *License:* GPL-3.0
+* **[Anime4K](https://github.com/bloc97/Anime4K)** by bloc97
+  * *Role:* High-quality anime shader upscaling and line reconstruction algorithms.
+  * *License:* MIT
+* **[PaddleOCR (PP-OCRv6)](https://github.com/PaddlePaddle/PaddleOCR)** by Baidu
+  * *Role:* Ultra-fast GPU-accelerated East Asian text detection and recognition models.
+  * *Runtime:* Executed via RapidOCR and DirectML (DirectX 12).
+  * *License:* Apache-2.0
+* **[AOT-GAN (Aggregated Contextual Inpainting)](https://github.com/researchmm/AOT-GAN-for-Inpainting)**
+  * *Role:* Speech bubble dialogue removal and background art synthesis.
+  * *Format:* ONNX DirectML model (`aot.onnx`).
+* **[Hy-MT (Hunyuan Machine Translation)](https://huggingface.co/Tencent-Hunyuan)** by Tencent
+  * *Role:* High-accuracy neural translation model for local, 100% offline GGUF translation.
+  * *Runtime:* Accelerated via `llama-cpp-python` with Vulkan GPU backend.
+* **[RapidOCR](https://github.com/RapidAI/RapidOCR)** by RapidAI
+  * *Role:* Cross-platform ONNX runtime wrapper for PP-OCR inference.
+  * *License:* Apache-2.0
+
+---
+
 ## License
 
 Open-source under MIT License.
