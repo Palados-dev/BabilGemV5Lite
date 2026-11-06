@@ -48,9 +48,9 @@ BabilGemV5Lite is powered by several fantastic open-source projects, AI models, 
   * *Role:* Ultra-fast GPU-accelerated East Asian text detection and recognition models.
   * *Runtime:* Executed via RapidOCR and DirectML (DirectX 12).
   * *License:* Apache-2.0
-* **Manga Inpainting AOT (Custom Fine-Tuned)**
-  * *Role:* Custom fine-tuned inpainting model specialized in Japanese manga, comic art, and Visual Novel dialogue bubble removal and art texture restoration.
-  * *Format:* DirectML-optimized ONNX model (`aot.onnx`), automatically downloaded from Hugging Face.
+* **[Manga Inpainting AOT](https://github.com/zyddnys/manga-image-translator)** by zyddnys (manga-image-translator)
+  * *Role:* Fine-tuned deep learning inpainting model specialized in Japanese manga, comic art, and Visual Novel dialogue bubble removal and art texture restoration.
+  * *Format:* DirectML-optimized ONNX model (`aot.onnx`), based on the manga-image-translator inpainting weights and downloaded automatically from Hugging Face.
 * **[Hy-MT (Hunyuan Machine Translation)](https://huggingface.co/Tencent-Hunyuan)** by Tencent
   * *Role:* High-accuracy neural translation model for local, 100% offline GGUF translation.
   * *Runtime:* Accelerated via `llama-cpp-python` with Vulkan GPU backend.
