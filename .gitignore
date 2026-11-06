@@ -1,48 +1,84 @@
+# =====================================================================
+# BabilGemV5Lite - Comprehensive Git Ignore Rules
+# =====================================================================
+
 # Embedded Python & Virtual Environments
-BabilGemV5Lite/python/
 python/
+*/python/
 .venv/
+*/.venv/
 venv/
+*/venv/
 env/
 ENV/
 
-# Python Cache & Bytecode
+# Python Bytecode & Runtime Cache
 __pycache__/
 */__pycache__/
 */*/__pycache__/
+*/*/*/__pycache__/
 *.py[cod]
 *$py.class
 *.log
 crash.log
 
+# Development & Test Scripts
+tests/
+*/tests/
+test_*.py
+*_test.py
+
 # Temporary Browser Profiles & Session Data
-BabilGemV5Lite/BabelChrome/
-BabilGemV5Lite/BabelChrome_S2/
 BabelChrome/
+*/BabelChrome/
 BabelChrome_S2/
+*/BabelChrome_S2/
 .cache/
-models/.cache/
+*/.cache/
 *.tmp
 *.part
+*.bak
+*.swp
 
-# Large AI Models (Downloaded automatically from Hugging Face)
-BabilGemV5Lite/models/*.onnx
-BabilGemV5Lite/models/*.gguf
-BabilGemV5Lite/models/*.pth
-BabilGemV5Lite/models/*.bin
-BabilGemV5Lite/models/*.pt
+# Large AI Models (Auto-downloaded from Hugging Face CDN)
 models/*.onnx
+*/models/*.onnx
 models/*.gguf
+*/models/*.gguf
+models/*.pth
+*/models/*.pth
+models/*.bin
+*/models/*.bin
+models/*.pt
+*/models/*.pt
+models/.cache/
+*/models/.cache/
 
-# Tool Logs and Caches
-BabilGemV5Lite/tools/magpie/logs/*
-BabilGemV5Lite/tools/magpie/cache/*
-!BabilGemV5Lite/tools/magpie/logs/.gitkeep
-!BabilGemV5Lite/tools/magpie/cache/.gitkeep
+# User-specific Configuration & Session Flags (Generated on Launch)
+ocr_config.json
+*/ocr_config.json
+ocr_config_backup_safe.json
+*/ocr_config_backup_safe.json
+.setup_done
+*/.setup_done
+!default_ocr_config.json
+!*/default_ocr_config.json
+
+# Tool Runtime Logs and Shader Caches
+tools/magpie/logs/*
+*/tools/magpie/logs/*
+!tools/magpie/logs/.gitkeep
+!*/tools/magpie/logs/.gitkeep
+tools/magpie/cache/*
+*/tools/magpie/cache/*
+!tools/magpie/cache/.gitkeep
+!*/tools/magpie/cache/.gitkeep
 
 # User Screenshots
-BabilGemV5Lite/Screenshots/*
-!BabilGemV5Lite/Screenshots/.gitkeep
+Screenshots/*
+*/Screenshots/*
+!Screenshots/.gitkeep
+!*/Screenshots/.gitkeep
 
 # Build Artifacts
 release_dist/
@@ -52,15 +88,11 @@ dist/
 *.dist/
 *.onefile-build/
 
-# User Configuration (Auto-generated from default_ocr_config.json)
-BabilGemV5Lite/ocr_config.json
-BabilGemV5Lite/ocr_config_backup_safe.json
-BabilGemV5Lite/.setup_done
-ocr_config.json
-ocr_config_backup_safe.json
-.setup_done
-!default_ocr_config.json
-!BabilGemV5Lite/default_ocr_config.json
+# IDE & Editor Configurations
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
 
 # Operating System Files
 Thumbs.db
