@@ -64,15 +64,15 @@ ocr_config_backup_safe.json
 !default_ocr_config.json
 !*/default_ocr_config.json
 
-# Tool Runtime Logs and Shader Caches
-tools/magpie/logs/*
-*/tools/magpie/logs/*
-!tools/magpie/logs/.gitkeep
-!*/tools/magpie/logs/.gitkeep
-tools/magpie/cache/*
-*/tools/magpie/cache/*
-!tools/magpie/cache/.gitkeep
-!*/tools/magpie/cache/.gitkeep
+# Third-Party Compiled Tools & Binaries (Auto-downloaded by bootstrap.py)
+tools/lunahook/*
+*/tools/lunahook/*
+!tools/lunahook/.gitkeep
+!*/tools/lunahook/.gitkeep
+tools/magpie/*
+*/tools/magpie/*
+!tools/magpie/.gitkeep
+!*/tools/magpie/.gitkeep
 
 # User Screenshots
 Screenshots/*
