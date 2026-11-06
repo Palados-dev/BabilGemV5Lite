@@ -9,7 +9,7 @@ A portable real-time translation and inpainting tool designed for Visual Novels 
 * **Memory Hook (LunaHook):** Intercepts game text directly from RAM for 32-bit and 64-bit processes.
 * **Screen OCR (DirectML PP-OCRv6):** GPU-accelerated text detection and recognition from game windows.
 * **Manga Inpainting (AOT-GAN):** Erases original dialogue and restores underlying art textures.
-* **Local Offline Translation (Vulkan LLM):** Runs GGUF translation models locally via Vulkan GPU acceleration.
+* **Local Offline Translation (Vulkan LLM):** Runs quantized GGUF models locally (Hy-MT2 by Unsloth, Gemma 4 by TheStageAI) via Vulkan GPU acceleration.
 * **Window Upscaling (Anime4K):** Real-time shader upscaling for windowed games.
 * **100% Portable:** Fully self-contained. Embedded Python runtime. No writes to AppData, registry, or external drives.
 
@@ -51,8 +51,11 @@ BabilGemV5Lite is powered by several fantastic open-source projects, AI models, 
 * **[Manga Inpainting AOT](https://github.com/zyddnys/manga-image-translator)** by zyddnys (manga-image-translator)
   * *Role:* Fine-tuned deep learning inpainting model specialized in Japanese manga, comic art, and Visual Novel dialogue bubble removal and art texture restoration.
   * *Format:* DirectML-optimized ONNX model (`aot.onnx`), based on the manga-image-translator inpainting weights and downloaded automatically from Hugging Face.
-* **[Hy-MT (Hunyuan Machine Translation)](https://huggingface.co/Tencent-Hunyuan)** by Tencent
-  * *Role:* High-accuracy neural translation model for local, 100% offline GGUF translation.
+* **[Hy-MT2 GGUF (Unsloth Dynamic Quantization)](https://huggingface.co/unsloth/Hy-MT2-1.8B-GGUF)** by Unsloth AI (based on Tencent Hunyuan)
+  * *Role:* High-accuracy neural translation model dynamically quantized for ultra-fast, local 100% offline translation.
+  * *Runtime:* Accelerated via `llama-cpp-python` with Vulkan GPU backend.
+* **[Gemma 4 GGUF](https://huggingface.co/TheStageAI/gemma-4-E2B-it-GGUF)** by TheStageAI (based on Google Gemma)
+  * *Role:* Lightweight quantized instruction and translation models (E2B and E4B) for local text generation and translation.
   * *Runtime:* Accelerated via `llama-cpp-python` with Vulkan GPU backend.
 * **[RapidOCR](https://github.com/RapidAI/RapidOCR)** by RapidAI
   * *Role:* Cross-platform ONNX runtime wrapper for PP-OCR inference.
