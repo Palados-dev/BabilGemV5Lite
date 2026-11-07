@@ -10,7 +10,7 @@ import cv2
 import time
 
 # ─────────────────────────────────────────────────────────────────────────────
-# ─── WINDOWS GRAPHICS CAPTURE (WGC) GPU ENGINE ───────────────────────────────
+# ─── SCREEN CAPTURE UTILITIES ───
 # ─────────────────────────────────────────────────────────────────────────────
 _capture_lock = threading.Lock()
 _thread_local = threading.local()
@@ -39,7 +39,7 @@ class BITMAPINFOHEADER(ctypes.Structure):
     ]
 
 # ─────────────────────────────────────────────────────────────────────────────
-# ─── OPTION B: DIRECT TARGET GAME WINDOW CAPTURE ENGINE ──────────────────────
+# ─── DIRECT TARGET WINDOW CAPTURE ENGINE ───
 # ─────────────────────────────────────────────────────────────────────────────
 
 def get_target_game_hwnd(region=None):
@@ -83,8 +83,7 @@ def get_target_game_hwnd(region=None):
 
 def capture_window_direct(hwnd, region=None, client_only=True):
     """
-    Captures the game window directly from its own device context (DC).
-    Completely immune to any overlay sitting on top of the game!
+    Captures the target window directly from its device context (DC), excluding overlying windows.
     """
     user32 = ctypes.windll.user32
     gdi32 = ctypes.windll.gdi32
@@ -217,8 +216,7 @@ def get_mss_instance():
 def capture_screen(region=None, force_mss=False, hide_overlays=False, restore_overlays=True):
     """
     Captures the screen and returns a numpy array representing an RGB image.
-    Uses Option B Direct Target Game Window Capture (100% immune to overlays),
-    falling back seamlessly to WGC and MSS.
+    Uses direct window capture when available, falling back to MSS.
     """
     # Region validation
     if region:
@@ -234,7 +232,7 @@ def capture_screen(region=None, force_mss=False, hide_overlays=False, restore_ov
             log_sys(f"[ERROR] [Capture] Region coordinate error: {e}")
             return None
 
-    # Universal High Performance Screen Capture Engine (MSS CAPTUREBLT=0)
+    # Screen capture using MSS with CAPTUREBLT disabled.
     user32 = ctypes.windll.user32
     hidden_hwnds = []
 

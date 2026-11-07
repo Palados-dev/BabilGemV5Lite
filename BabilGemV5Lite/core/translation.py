@@ -122,17 +122,12 @@ def is_cdp_port_ready(port=9222):
         return False
 
 def maintain_babil_chrome_profile(chrome_dir: str):
-    """
-    Safely prunes harmless cache, telemetry, crash dumps, and ML models from BabelChrome.
-    BOT SAFETY GUARANTEE: Strictly preserves Cookies, Local Storage, Session Storage,
-    Preferences, and Local State to prevent triggering Google/Yandex CAPTCHA and anti-bot systems.
-    """
+    """Prunes cache, crash dumps, and telemetry from Chrome profile directory while preserving session storage and cookies."""
     if not chrome_dir or not os.path.exists(chrome_dir):
         return
 
     try:
-        # 1. Directories that are 100% safe to prune (Chrome recreates when needed,
-        # zero relation to cookies, session tokens, or bot detection):
+        # Cache and telemetry directories safe to prune.
         safe_remove_dirs = [
             "optimization_guide_model_store",      # Chrome AI/ML models (150-300MB)
             "OptimizationGuideModelsManifest",     # ML manifest
@@ -173,9 +168,7 @@ def maintain_babil_chrome_profile(chrome_dir: str):
                     except Exception:
                         pass
 
-            # If legacy Default/Cache is larger than 35MB (e.g. from runs before disk-cache-size was added),
-            # clean Cache folder so Chrome rebuilds it cleanly under the new 20MB limit.
-            # CRITICAL: This is purely HTTP assets (images, css, js). Cookies are kept safe in Default/Network/Cookies!
+            # Clear HTTP cache folder if size exceeds threshold.
             cache_dir = os.path.join(default_dir, "Cache")
             if os.path.exists(cache_dir):
                 try:
@@ -189,7 +182,7 @@ def maintain_babil_chrome_profile(chrome_dir: str):
                 except Exception:
                     pass
 
-            # 4. Reset crash state in Preferences so Chrome never shows "Restore pages?" crash bubbles
+            # Clear exit_type in Preferences to suppress crash recovery prompts.
             pref_file = os.path.join(default_dir, "Preferences")
             if os.path.exists(pref_file):
                 try:
@@ -332,7 +325,7 @@ class BrowserService:
                     pass
                 self.chrome_proc = None
 
-            # CRITICAL: Always ensure self.starting is True throughout startup
+            # Mark instance as starting during initialization.
             self.starting = True
 
             chrome_exe = get_chrome_executable()
@@ -667,10 +660,7 @@ def _sync_global_flags():
     _node_stdout_queue = browser_service_s1.stdout_queue
 
 def terminate_babil_browser_services():
-    """
-    Terminates Babil's dedicated background Chrome and Node.js instances for all ports.
-    Safeguards personal user Chrome tabs.
-    """
+    """Terminates dedicated Babil Chrome and Node.js subprocesses without affecting external browser instances."""
     global google_proc, chrome_proc
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
@@ -932,7 +922,7 @@ def translate_batch_fast_api(texts: list, src_lang=None, target_lang=None) -> li
     if not non_empty:
         return [(i, t) for i, t in enumerate(texts)]
 
-    # 1. Try single indexed bracket batch request for maximum speed & accurate separation
+    # Batch translation request with indexed bracket tags.
     try:
         if len(non_empty) == 1:
             orig_idx, single_t = non_empty[0]

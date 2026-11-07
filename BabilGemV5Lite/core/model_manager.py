@@ -87,13 +87,19 @@ def scan_local_models(directory=None):
     found = []
     seen_files = set()
 
-    if not target_dir or not os.path.isdir(target_dir):
-        # Fallback to local models dir
-        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        target_dir = os.path.join(root_dir, "models")
+    search_dirs = []
+    if target_dir and os.path.isdir(target_dir):
+        search_dirs.append(target_dir)
+    root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    local_models_path = os.path.join(root_dir, "models")
+    if os.path.isdir(local_models_path) and local_models_path not in search_dirs:
+        search_dirs.append(local_models_path)
+    hf_cache = r"F:\hf_cache\modules"
+    if os.path.isdir(hf_cache) and hf_cache not in search_dirs:
+        search_dirs.append(hf_cache)
 
-    if os.path.isdir(target_dir):
-        for root, _, files in os.walk(target_dir):
+    for sdir in search_dirs:
+        for root, _, files in os.walk(sdir):
             for f in files:
                 if f.lower().endswith(".gguf") and not f.endswith(".part"):
                     full_p = os.path.join(root, f)
@@ -137,6 +143,16 @@ def find_model_path(filename, directory=None):
     fallback_p = os.path.join(root_dir, "models", filename)
     if os.path.isfile(fallback_p) and os.path.getsize(fallback_p) > 10 * 1024 * 1024:
         return fallback_p
+
+    # Fallback to host hf_cache if present
+    hf_cache = r"F:\hf_cache\modules"
+    if os.path.isdir(hf_cache):
+        for root, _, files in os.walk(hf_cache):
+            for f in files:
+                if f.lower() == filename.lower():
+                    p = os.path.join(root, f)
+                    if os.path.isfile(p) and os.path.getsize(p) > 10 * 1024 * 1024:
+                        return p
 
     return None
 

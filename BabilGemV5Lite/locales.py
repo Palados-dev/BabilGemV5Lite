@@ -134,7 +134,7 @@ STRINGS = {
         "engine_local_llm": "🦙 Yerel AI Model (Vulkan / Offline)",
         "engine_desc_local_llm": "🦙 Bilgisayarınızdaki Vulkan destekli yerel GGUF modeli ile %100 internetsiz çeviri yapar.",
         
-        # Yerel Yapay Zeka (Vulkan / GGUF)
+        # Local AI (Vulkan / GGUF)
         "card_local_ai": "Yerel Çeviri Modelleri",
         "lbl_local_models_folder": "Model Klasörü:",
         "btn_browse_models_folder": "📁 Gözat",
@@ -674,7 +674,7 @@ STRINGS = {
         "lunahook_msg_detached": "Oyun kanca bağlantısı kesildi.",
         "lunahook_vram_cleared": "✓ OCR ve Inpaint modelleri VRAM'den temizlendi.",
 
-        # LunaHook Render Modları & Inpaint
+        # LunaHook Render Modes & Inpaint
         "lunahook_card_proc_hooks": "Oyun ve Kanca Akışları",
         "lunahook_flush_delay": "Metin Çekme Gecikmesi:",
         "lunahook_flush_delay_tt": "LunaHook'un oyundaki metni parça parça bölmeden, tam bir cümle olarak çekmesi için karakterler arası bekleyeceği azami süre (Flush Timeout). Düşük değerler metni anında çeker, yüksek değerler daktilo animasyonunu bekler.",
@@ -701,7 +701,7 @@ STRINGS = {
         "action_lunahook_dual_translate": "LunaHook 2. Aşama Çeviri",
         "action_lunahook_dual_translate_desc": "LunaHook modundayken 2. aşama çeviriyi tetikler.",
 
-        # LunaHook Gelişmiş Özellikler
+        # LunaHook Advanced Features
         "lunahook_dual_title": "Çifte Çeviri Hattı",
         "lunahook_dual_enable": "Çifte Çeviriyi Aktif Et",
         "lunahook_dual_mode_manual": "Manuel",
@@ -725,7 +725,7 @@ STRINGS = {
         "lunahook_dual_status_hint": "Yeni metin gelince 1. aşama çevrilir, [{key}] 2. aşamayı çevirir",
         "lunahook_dual_no_stage1": "Henüz çevrilecek ara metin bulunamadı.",
 
-        # Dil İsimleri
+        # Language Names
         "lang_ja": "Japonca (ja)",
         "lang_en": "İngilizce (en)",
         "lang_tr": "Türkçe (tr)",

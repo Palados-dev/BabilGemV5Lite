@@ -12,12 +12,7 @@ import state
 
 
 class MouseWheelControlFilter(QObject):
-    """
-    Global event filter that prevents accidental value modifications in QComboBox,
-    QSlider, QSpinBox, and QDoubleSpinBox when the user scrolls through settings pages.
-    When state.enable_mouse_wheel_adjust is False (default), the wheel event is redirected
-    to the enclosing QScrollArea for smooth, uninterrupted page scrolling.
-    """
+    """Event filter redirecting mouse wheel events on controls to parent scroll areas when adjustments are disabled."""
 
     def eventFilter(self, obj, event):
         if event.type() == QEvent.Wheel:

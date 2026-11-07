@@ -77,7 +77,7 @@ def toggle_translation_engine():
     ocr_engine.reset_ocr_translation_caches()
     import core.translation as trans_mod
 
-    # Cleanly stop previous Chrome & Node to prevent ghost processes
+    # Stop existing browser processes before starting engine
     trans_mod.stop_google()
 
     if next_eng in ["google", "yandex_chrome"]:

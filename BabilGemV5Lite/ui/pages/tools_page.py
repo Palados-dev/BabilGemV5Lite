@@ -55,10 +55,7 @@ Translation and Manual Tools page configuring translation engines, local LLMs, f
 
 
 class QuickTranslateWorker(QThread):
-    """
-    Background worker thread for interactive text translation.
-    Prevents UI freezing during web requests or local LLM inference.
-    """
+    """Background worker thread executing text translation asynchronously."""
     finished = Signal(str, str, bool, str)
 
     def __init__(self, request_id: str, text: str, engine: str, src_lang: str, target_lang: str):
@@ -484,7 +481,7 @@ class ToolsPage(BasePage):
         self.lbl_font_title = QLabel(tr("lbl_font"))
         f_lay.addWidget(self.lbl_font_title)
         
-        # Star icon drawn with QPainter for crisp rendering
+        # Draw star icon
         def _make_star_icon(color_hex, filled=False):
             from PySide6.QtGui import QPixmap, QPainter, QPen, QBrush, QColor, QPolygonF
             from PySide6.QtCore import QPointF
@@ -1085,7 +1082,7 @@ class ToolsPage(BasePage):
         self.card_tools_style.body_layout.addStretch()
         scroll_layout.addWidget(self.card_tools_style, 1, 0, 1, 2)
         
-        # Row 3: Interactive Quick Translation Card (Google Translate Style)
+        # Row 3: Interactive Quick Translation Card
         self._build_interactive_translation(scroll_content, scroll_layout)
         
         scroll.setWidget(scroll_content)
@@ -1099,10 +1096,7 @@ class ToolsPage(BasePage):
         self.apply_theme(C)
 
     def _build_interactive_translation(self, scroll_content, scroll_layout):
-        """
-        Builds the side-by-side interactive translation section at the bottom of the Translation page.
-        Emulates modern Google Translate / DeepL interfaces with real-time reactive translation.
-        """
+        """Builds interactive translation panel with source/target text inputs and controls."""
         self.card_interactive_translate = self._card(scroll_content, tr("card_quick_translate"), "🌐")
 
         # Top Control Bar: Language Selectors, Swap, Status, and Action Button
@@ -1157,7 +1151,7 @@ class ToolsPage(BasePage):
 
         self.card_interactive_translate.body_layout.addLayout(ctrl_layout)
 
-        # Dual Text Areas Side-by-Side (Rectangular Google Translate Style)
+        # Dual text areas side-by-side
         boxes_layout = QHBoxLayout()
         boxes_layout.setSpacing(12)
 
@@ -1217,10 +1211,7 @@ class ToolsPage(BasePage):
         self._update_quick_trans_styles(C)
 
     def _update_quick_trans_styles(self, C):
-        """
-        Updates the styling of all interactive translation elements to match active theme colors.
-        Ensures buttons look like modern, solid, tactile UI buttons with distinct borders and hovers.
-        """
+        """Applies theme colors to interactive translation widgets and action buttons."""
         # Source input text area
         if hasattr(self, "quick_trans_src_edit") and self.quick_trans_src_edit:
             self.quick_trans_src_edit.setStyleSheet(f"""
@@ -1255,7 +1246,7 @@ class ToolsPage(BasePage):
                 }}
             """)
 
-        # Primary Translate Button - prominent colored button with border
+        # Primary translate button
         if hasattr(self, "btn_quick_trans_run") and self.btn_quick_trans_run:
             self.btn_quick_trans_run.setStyleSheet(f"""
                 QPushButton {{
@@ -1277,7 +1268,7 @@ class ToolsPage(BasePage):
                 }}
             """)
 
-        # Copy Button - tactile bordered card button matching theme
+        # Copy button
         if hasattr(self, "btn_quick_trans_copy") and self.btn_quick_trans_copy:
             self.btn_quick_trans_copy.setStyleSheet(f"""
                 QPushButton {{
@@ -1300,7 +1291,7 @@ class ToolsPage(BasePage):
                 }}
             """)
 
-        # Clear Button - tactile bordered card button matching theme
+        # Clear button
         if hasattr(self, "btn_quick_trans_clear") and self.btn_quick_trans_clear:
             self.btn_quick_trans_clear.setStyleSheet(f"""
                 QPushButton {{
@@ -1323,7 +1314,7 @@ class ToolsPage(BasePage):
                 }}
             """)
 
-        # Swap Button - tactile square button
+        # Swap button
         if hasattr(self, "btn_quick_trans_swap") and self.btn_quick_trans_swap:
             self.btn_quick_trans_swap.setStyleSheet(f"""
                 QPushButton {{
@@ -1618,6 +1609,47 @@ class ToolsPage(BasePage):
         if hasattr(self, "lbl_ratio"): self.lbl_ratio.setText(tr("lbl_break_ratio"))
         if hasattr(self, "lbl_ratio_desc"): self.lbl_ratio_desc.setText(tr("lbl_ratio_desc"))
 
+        # Chrome & Engine Cards
+        if hasattr(self, "card_chrome") and hasattr(self.card_chrome, "hdr_label") and self.card_chrome.hdr_label:
+            self.card_chrome.hdr_label.setText(tr("card_chrome"))
+        if hasattr(self, "lbl_active_engine"):
+            self.lbl_active_engine.setText(tr("lbl_active_engine"))
+        if hasattr(self, "lbl_chrome_path"):
+            c_path = getattr(state, 'chrome_path', '') or tr("lbl_chrome_path_auto")
+            self.lbl_chrome_path.setText(tr("lbl_chrome_path", path=c_path))
+        if hasattr(self, "btn_chrome"):
+            self.btn_chrome.setText(tr("btn_select_chrome"))
+            self.btn_chrome.setToolTip(tr("tt_btn_chrome"))
+        if hasattr(self, "auto_start_chrome_cb"):
+            self.auto_start_chrome_cb.setText(tr("cb_auto_start_chrome"))
+            self.auto_start_chrome_cb.setToolTip(tr("tt_auto_chrome"))
+        if hasattr(self, "chrome_daemon_cb"):
+            self.chrome_daemon_cb.setText(tr("cb_chrome_daemon_mode"))
+            self.chrome_daemon_cb.setToolTip(tr("tt_chrome_daemon_mode"))
+        if hasattr(self, "auto_load_local_model_cb"):
+            self.auto_load_local_model_cb.setText(tr("cb_auto_load_local_model"))
+            self.auto_load_local_model_cb.setToolTip(tr("tt_auto_load_local_model"))
+        if hasattr(self, "card_local_ai") and hasattr(self.card_local_ai, "hdr_label") and self.card_local_ai.hdr_label:
+            self.card_local_ai.hdr_label.setText(tr("card_local_ai"))
+        if hasattr(self, "lbl_models_folder"):
+            self.lbl_models_folder.setText(tr("lbl_models_folder"))
+        if hasattr(self, "btn_browse_models"):
+            self.btn_browse_models.setText(f"📁 {tr('btn_browse')}")
+        if hasattr(self, "lbl_active_model"):
+            self.lbl_active_model.setText(tr("lbl_active_model"))
+        if hasattr(self, "btn_delete_active_model"):
+            self.btn_delete_active_model.setText(f"🗑️ {tr('btn_delete_model')}")
+        if hasattr(self, "btn_load_unload_vram"):
+            is_loaded = False
+            try:
+                from core.local_llm_engine import get_local_engine
+                is_loaded = get_local_engine().is_model_loaded()
+            except Exception:
+                pass
+            self.btn_load_unload_vram.setText(f"🧹 {tr('btn_unload_model')}" if is_loaded else f"⚡ {tr('btn_load_model')}")
+        if hasattr(self, "refresh_local_models_ui"):
+            self.refresh_local_models_ui()
+
     def apply_theme(self, theme_C=None):
         """Applies dynamic theme styling updates to ToolsPage."""
         if theme_C is None and self.main_window is not None:
@@ -1770,20 +1802,19 @@ class ToolsPage(BasePage):
         old_engine = getattr(state, "translation_engine", "google_api")
         if old_engine != engine_key or engine_key.startswith("local_"):
             state.translation_engine = engine_key
-            # If dual translation is active, sync Stage 1 combo with Settings
-            if getattr(state, "lunahook_dual_translate_enabled", False):
-                state.lunahook_stage1_engine = engine_key
-                if hasattr(self, "lunahook_s1_engine_combo"):
-                    self.lunahook_s1_engine_combo.blockSignals(True)
-                    for i in range(self.lunahook_s1_engine_combo.count()):
-                        if self.lunahook_s1_engine_combo.itemData(i) == engine_key:
-                            self.lunahook_s1_engine_combo.setCurrentIndex(i)
-                            break
-                    self.lunahook_s1_engine_combo.blockSignals(False)
+            # Sync Stage 1 engine so changing engine in Translation tab reliably updates Stage 1
+            state.lunahook_stage1_engine = engine_key
+            if hasattr(self, "lunahook_s1_engine_combo"):
+                self.lunahook_s1_engine_combo.blockSignals(True)
+                for i in range(self.lunahook_s1_engine_combo.count()):
+                    if self.lunahook_s1_engine_combo.itemData(i) == engine_key:
+                        self.lunahook_s1_engine_combo.setCurrentIndex(i)
+                        break
+                self.lunahook_s1_engine_combo.blockSignals(False)
             import core.ocr_engine as ocr_engine
             ocr_engine.reset_ocr_translation_caches()
             import core.translation as trans_mod
-            # Cleanly stop old Chrome and Node processes without destroying dual services
+            # Stop existing Chrome and Node processes for single engine mode
             trans_mod.stop_google(force=False)
             if engine_key in ["google", "yandex_chrome"] or trans_mod.is_chrome_needed():
                 threading.Thread(target=trans_mod.start_google, daemon=True).start()

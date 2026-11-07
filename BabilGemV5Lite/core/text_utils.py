@@ -142,7 +142,7 @@ def apply_smart_bg_filter(ocr_boxes, source_lang=None):
             if (latin_ratio >= 0.75 or req_lang in ["en", "fr", "de", "es", "it", "pt", "tr"]) and latin_ratio > 0.40:
                 # If a box is purely or predominantly CJK (Japanese Kanji/Kana signs) without Latin letters:
                 if box_cjk > 0 and box_latin == 0:
-                    continue  # Filter out background CJK shop sign!
+                    continue  # Filter out background CJK text.
                 if box_total > 0 and (box_cjk / box_total) >= 0.60:
                     continue
 
@@ -150,7 +150,7 @@ def apply_smart_bg_filter(ocr_boxes, source_lang=None):
             elif (cjk_ratio >= 0.75 or req_lang in ["ja", "zh", "zh-cn", "zh-tw", "ko"]) and cjk_ratio > 0.40:
                 # If a box is an isolated short Latin badge (<= 3 chars, e.g. "2F", "OK", "x", "||") without CJK context:
                 if box_latin > 0 and box_cjk == 0 and len(txt.strip()) <= 3:
-                    continue  # Filter out background Latin noise!
+                    continue  # Filter out background Latin text.
 
             filtered_boxes_l1.append(b)
         current_boxes = filtered_boxes_l1
@@ -174,7 +174,7 @@ def apply_smart_bg_filter(ocr_boxes, source_lang=None):
             # Preserve dialogue if it has dialogue quotes/punctuation (e.g. 「...」 or "...")
             has_dialogue_punct = any(p in txt for p in ['"', '“', '”', '「', '」', '『', '』'])
             if is_vertical_sign and not has_dialogue_punct:
-                continue  # Filter out vertical signboard!
+                continue  # Filter out vertical signboard text.
             
             filtered_boxes_l2.append(b)
         current_boxes = filtered_boxes_l2
@@ -238,8 +238,7 @@ def apply_smart_bg_filter(ocr_boxes, source_lang=None):
                 if dist < min_dist_to_main:
                     min_dist_to_main = dist
             
-            # Outlier check: If an isolated box is far (> 90px or > 2.8x font height) from main dialogue,
-            # and has short text (<= 7 chars, e.g. "kany", "107", "2F"), filter it!
+            # Filter isolated text boxes distant from main dialogue clusters.
             if min_dist_to_main > max(90.0, median_h * 2.8) and alnum_len <= 7:
                 continue
 

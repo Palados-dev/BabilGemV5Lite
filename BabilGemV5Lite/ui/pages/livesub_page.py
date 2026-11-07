@@ -246,7 +246,7 @@ class LiveSubPage(BasePage):
             state.ui_queue.put(lambda: state.out_instance.hide())
             
         if new_val:
-            # Auto-enable Live Mode if it was off so Live Inpaint starts immediately
+            # Enable Live Mode when Live Inpaint is toggled on
             if not state.live_subtitle_mode:
                 state.live_subtitle_mode = True
                 if hasattr(self, "live_subtitle_cb"):

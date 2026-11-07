@@ -197,7 +197,7 @@ class BabilApp(QMainWindow):
             "logs": LogsPage,
         }
 
-        # Eager instantiation: ensures every widget and hook exists immediately (Safeguard 1)
+        # Instantiate all page widgets
         for name in ["dashboard", "settings", "keybinds", "tools", "lunahook", "anime4k", "livesub", "logs", "appearance"]:
             page_inst = self._page_classes[name](main_window=self)
             self.pages[name] = page_inst
@@ -214,10 +214,7 @@ class BabilApp(QMainWindow):
         self.refresh_timer.start(2000)
 
     def __getattr__(self, name):
-        """
-        Smart attribute resolver: inspects instantiated pages and proxy method maps
-        to ensure zero AttributeErrors when external callers access child widgets or cross-page methods.
-        """
+        """Resolve attributes and methods dynamically across child pages and proxy maps."""
         if "pages" in self.__dict__:
             # 1. Search instantiated pages for direct attributes or class methods
             for page in self.pages.values():

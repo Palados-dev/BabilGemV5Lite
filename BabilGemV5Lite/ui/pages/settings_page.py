@@ -578,43 +578,6 @@ class SettingsPage(BasePage):
             self.cb_mouse_wheel_adjust.setToolTip(tr("tt_mouse_wheel_adjust"))
         if hasattr(self, "lbl_mouse_wheel_adjust_desc"):
             self.lbl_mouse_wheel_adjust_desc.setText(tr("desc_mouse_wheel_adjust"))
-        if hasattr(self, "card_chrome") and self.card_chrome.hdr_label: self.card_chrome.hdr_label.setText(tr("card_chrome"))
-        if hasattr(self, "lbl_active_engine"): self.lbl_active_engine.setText(tr("lbl_active_engine"))
-        if hasattr(self, "trans_engine_combo"):
-            self.trans_engines_map = {
-                tr("engine_google_web_rpc"): "google_web_rpc",
-                tr("engine_google_api"): "google_api",
-                tr("engine_ts_google"): "ts_google",
-                tr("engine_ts_bing"): "ts_bing",
-                tr("engine_ts_yandex"): "ts_yandex",
-                tr("engine_google_chrome"): "google",
-                tr("engine_yandex_chrome"): "yandex_chrome",
-            }
-            self.trans_engine_combo.blockSignals(True)
-            self.trans_engine_combo.clear()
-            self.trans_engine_combo.addItems(list(self.trans_engines_map.keys()))
-            self.trans_engine_combo.setToolTip(tr("tt_engine_select"))
-            curr_engine = getattr(state, "translation_engine", "google_api")
-            match_key = next((k for k, v in self.trans_engines_map.items() if v == curr_engine), None)
-            if not match_key and curr_engine in ["fast_google", "translate_a"]:
-                match_key = tr("engine_google_api")
-            if match_key:
-                self.trans_engine_combo.setCurrentText(match_key)
-            self.trans_engine_combo.blockSignals(False)
-            self._update_trans_engine_desc()
-        if hasattr(self, "lbl_chrome_path"):
-            c_path = getattr(state, 'chrome_path', '') or tr("lbl_chrome_path_auto")
-            self.lbl_chrome_path.setText(tr("lbl_chrome_path", path=c_path))
-        if hasattr(self, "btn_chrome"):
-            self.btn_chrome.setText(tr("btn_select_chrome"))
-            self.btn_chrome.setToolTip(tr("tt_btn_chrome"))
-        if hasattr(self, "auto_start_chrome_cb"):
-            self.auto_start_chrome_cb.setText(tr("cb_auto_start_chrome"))
-            self.auto_start_chrome_cb.setToolTip(tr("tt_auto_chrome"))
-        if hasattr(self, "chrome_daemon_cb"):
-            self.chrome_daemon_cb.setText(tr("cb_chrome_daemon_mode"))
-            self.chrome_daemon_cb.setToolTip(tr("tt_chrome_daemon_mode"))
-        
         if hasattr(self, "card_ocr") and self.card_ocr.hdr_label: self.card_ocr.hdr_label.setText(tr("card_ocr_model"))
         if hasattr(self, "lbl_active_ocr"): self.lbl_active_ocr.setText(tr("lbl_active_ocr"))
         if hasattr(self, "ocr_tier_om"):

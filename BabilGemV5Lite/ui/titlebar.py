@@ -4,11 +4,7 @@ from PySide6.QtCore import Qt, QPoint, QEvent
 from PySide6.QtGui import QFont, QPixmap
 
 class CustomTitleBar(QWidget):
-    """
-    Modern, sleek and theme-reactive Frameless Title Bar for Babil.
-    Supports native Windows window dragging (startSystemMove), double-click maximize/restore,
-    and responsive Minimize, Maximize/Restore, and Close buttons.
-    """
+    """Frameless title bar supporting window dragging, maximizing, minimizing, and closing."""
     def __init__(self, parent_window, title="Tower of Babel", badge="v5.0 Lite", show_min=True, show_max=True, show_close=True):
         super().__init__(parent_window)
         self.parent_window = parent_window
@@ -193,10 +189,7 @@ class CustomTitleBar(QWidget):
 
 
 class CustomDialog(QDialog):
-    """
-    Modern, frameless, theme-reactive Dialog container with CustomTitleBar,
-    rounded border, smooth resizing (QSizeGrip), and theme reactivity.
-    """
+    """Frameless dialog container with custom title bar and size grip."""
     def __init__(self, parent=None, title="Dialog", badge=None, show_min=False, show_max=False):
         super().__init__(parent)
         self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
@@ -204,7 +197,7 @@ class CustomDialog(QDialog):
         self._last_c = None
         self._last_qss = None
         
-        # Outer dialog layout with 0 margins so DialogRootFrame fits perfectly
+        # Outer dialog layout with zero margins
         self._outer_layout = QVBoxLayout(self)
         self._outer_layout.setContentsMargins(0, 0, 0, 0)
         self._outer_layout.setSpacing(0)

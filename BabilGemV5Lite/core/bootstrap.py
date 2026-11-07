@@ -10,7 +10,7 @@ import shutil
 import urllib.request
 import zipfile
 
-# 1. Strict Cache Isolation (Zero outside disk/AppData writes)
+# 1. Cache directory configuration.
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)

@@ -79,7 +79,7 @@ def create_tight_text_mask(img, text_boxes, pad=5):
         # Low threshold (15) reliably catches dark shadows, colored strokes and gray text
         _, thresh = cv2.threshold(grad, 15, 255, cv2.THRESH_BINARY)
         
-        # Topological Hole-Filling: Seals interior voids in thick/oversized characters without expanding outer bounds
+        # Fill interior voids within character masks.
         padded = cv2.copyMakeBorder(thresh, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
         pad_h, pad_w = padded.shape[:2]
         flood_mask = np.zeros((pad_h + 2, pad_w + 2), np.uint8)
@@ -225,7 +225,7 @@ def process_live_inpaint_frame(frame, ocr_data):
     2. Groups dialogue lines according to placement_mode.
     3. Builds bounding box envelope.
     4. Runs fast Telea inpaint (~2ms) and feathers edges.
-    5. Typesets Turkish translation and returns transparent RGBA canvas.
+    5. Typeset translated text and return transparent RGBA canvas.
     """
     global _live_inpaint_state
     
@@ -318,7 +318,7 @@ def process_live_inpaint_frame(frame, ocr_data):
     
     crop_pil = Image.fromarray(cleaned_crop).convert("RGBA")
     
-    # 5. Typeset translated text with QPainter
+    # Typeset translated text onto image patch.
     patched_crop_pil = render_inpaint_patch_text(crop_pil, tr_text, flat_boxes)
     
     # Apply alpha ramp to blended patch

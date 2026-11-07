@@ -8,10 +8,7 @@ import theme
 from locales import tr
 
 class BabilSplashScreen(QWidget):
-    """
-    Modern, frameless, theme-aware and multilingual Splash Screen for BabilGemV5Lite.
-    Applies active theme tokens and localized strings dynamically on boot.
-    """
+    """Splash screen displaying startup progress and localized status messages."""
     def __init__(self):
         super().__init__()
         
@@ -63,7 +60,7 @@ class BabilSplashScreen(QWidget):
             }}
         """)
         
-        # Soft modern shadow
+        # Drop shadow effect
         shadow = QGraphicsDropShadowEffect(self)
         shadow.setBlurRadius(28)
         shadow.setColor(QColor(0, 0, 0, 160))

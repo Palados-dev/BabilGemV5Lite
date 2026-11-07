@@ -28,9 +28,7 @@ VK_A = 0x41          # A
 KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_KEYUP = 0x0002
 
-# Anime4K base shader chains in Magpie (Lossless Scaling Mode)
-# Pure CNN 2x Super-Resolution WITHOUT destructive Restore or Denoise passes.
-# Video denoise and aggressive line restoration destroy visual novel gradients, causing JPEG-like posterization.
+# Base Anime4K shader chains using pure CNN upscaling without denoise passes.
 ANIME4K_BASE_EFFECTS = {
     "Anime4K (Large)": [
         {"name": "Anime4K\\Anime4K_Upscale_L"}
@@ -298,7 +296,7 @@ def configure_magpie(model_name=None, fill_screen=None, fps_limit=None):
             }
         })
 
-        # Pass 3: AMD FidelityFX CAS (Contrast Adaptive Sharpening) for razor-sharp 1080p native text & outlines
+        # Pass 3: AMD FidelityFX Contrast Adaptive Sharpening (CAS).
         chain.append({
             "name": "CAS\\CAS",
             "parameters": {
@@ -327,7 +325,7 @@ def configure_magpie(model_name=None, fill_screen=None, fps_limit=None):
     for profile in cfg["profiles"]:
         profile["scalingMode"] = target_mode_idx
         profile["captureMethod"] = 0        # 0 = WinRT Graphics Capture (Direct3D 11 GPU)
-        profile["adjustCursorSpeed"] = True # Preserves exact mouse feel
+        profile["adjustCursorSpeed"] = True # Adjust cursor speed to match scaled resolution.
         profile["cursorScaling"] = 2        # Auto-scale cursor to match resolution
         profile["disableDirectFlip"] = True
         profile["captureTitleBar"] = False  # Borderless clean view

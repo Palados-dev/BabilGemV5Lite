@@ -119,7 +119,7 @@ def main():
     # 2. Create QApplication
     app = QApplication(sys.argv)
     
-    # 3. Present theme & locale-aware Splash Screen immediately (< 0.2s)
+    # 3. Display splash screen
     splash = BabilSplashScreen()
     splash.show()
     app.processEvents()
@@ -182,7 +182,7 @@ def main():
             pass
     threading.Thread(target=_prepare_magpie_config, daemon=True).start()
 
-    # 6. Smoothly finish Splash Screen and reveal Main Window
+    # 6. Close splash screen and show main window
     splash.finish(state.app_instance)
 
     # 7. Post-launch safety daemon check: ensures Chrome taskbar icon is reliably hidden on boot

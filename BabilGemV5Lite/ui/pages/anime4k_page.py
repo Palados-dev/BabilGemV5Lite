@@ -186,7 +186,7 @@ class Anime4KPage(BasePage):
 
         self.card_scale.body_layout.addWidget(fps_container)
 
-        # Row 4: Aspect Ratio Fill Screen (Eliminates Black Columns)
+        # Row 4: Aspect ratio fill checkbox
         self.anime4k_fill_cb = QCheckBox(tr("anime4k_fill_screen"))
         self.anime4k_fill_cb.setToolTip(tr("anime4k_fill_screen_desc"))
         self.anime4k_fill_cb.setChecked(getattr(state, "anime4k_fill_screen", True))
@@ -464,7 +464,7 @@ class Anime4KPage(BasePage):
                 if saved_hwnd and ctypes.windll.user32.IsWindow(saved_hwnd):
                     target_hwnd = saved_hwnd
 
-            # 3. Fallback to current foreground window (e.g. when pressing F11 while inside the game)
+            # 3. Fallback to current foreground window
             if not target_hwnd or not ctypes.windll.user32.IsWindow(target_hwnd):
                 fg = ctypes.windll.user32.GetForegroundWindow()
                 if fg and fg != babil_hwnd and ctypes.windll.user32.IsWindow(fg):

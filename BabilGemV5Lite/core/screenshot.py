@@ -349,8 +349,7 @@ def take_dual_screenshot():
             is_cg = cg_enabled and (total_chars < min_chars)
 
             if is_cg:
-                # CG Mode: Low/no text detected (< 10 chars), save using CG format & quality!
-                # Only save raw_path to avoid duplicate processed images taking unnecessary disk space!
+                # CG Mode: Save raw image without overlay processing when text count is below threshold.
                 cg_fmt = getattr(state, "screenshot_cg_format", "webp_lossless")
                 fmt_key = cg_fmt
                 is_lossless = fmt_key in ("webp_lossless", "png", "jxl_lossless", "avif_lossless")
@@ -388,13 +387,13 @@ def take_dual_screenshot():
                 else:
                     cg_effort = None
 
-                # Save ONLY raw image (clean CG); skipping processed to save disk space
+                # Save single raw capture in CG mode.
                 save_screenshot_image(raw_img, raw_path, fmt_key, quality, effort_or_speed=cg_effort)
                 
                 msg = tr("msg_screenshot_cg_saved", fmt=ext.upper())
                 log_sys(f"[INFO] [Capture] CG Mode ({total_chars} chars < {min_chars}) -> Saved clean CG (duplicate processed skipped): {raw_path}")
             else:
-                # Text detected OR CG mode disabled: use standard user settings
+                # Process standard dual capture with translation overlay.
                 if has_text:
                     orig_live = getattr(state, "live_subtitle_mode", False)
                     orig_bg_clean = getattr(state, "bg_clean_enabled", False)

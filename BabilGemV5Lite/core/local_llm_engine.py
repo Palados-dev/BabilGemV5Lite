@@ -517,7 +517,7 @@ class LocalLLMEngine:
             except Exception as e:
                 log_sys(f"[WARN] [LocalLLM] Batch translation pass failed: {e}. Falling back to sequential.")
 
-        # Fallback to sequential individual translations (cached)
+        # Fallback to sequential individual translations
         results = []
         for t in texts:
             if not t.strip():

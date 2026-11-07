@@ -16,8 +16,7 @@ def get_window_process_name(hwnd):
 def is_vn_active(region):
     """
     Checks if the Visual Novel (or the Babil overlay) is currently active.
-    If the user has alt-tabbed to a known external application (Chrome, etc.),
-    this will return False so the background engine can pause.
+    Returns False if a non-target foreground application is active, pausing background processing.
     """
     if not region:
         return True # Default to running if no region is set
@@ -48,16 +47,14 @@ def is_vn_active(region):
     hwnd_pt = ctypes.windll.user32.WindowFromPoint(pt)
     region_process = get_window_process_name(hwnd_pt)
     
-    # If the process under the region is Babil itself (overlay is active), 
-    # we can't easily see the VN process underneath via WindowFromPoint.
-    # In this case, we pause ONLY if the foreground is a known blacklist app.
+    # When the region process is Babil, pause only if the foreground process is blacklisted.
     if region_process == current_process or region_process == "python.exe":
         blacklist = ["explorer.exe"]
         if fg_process in blacklist:
             return False
         return True
         
-    # If the foreground window perfectly matches the window under the OCR region, it's definitely the game.
+    # Foreground window matches target OCR region window.
     if fg_process == region_process:
         return True
         
@@ -65,7 +62,7 @@ def is_vn_active(region):
     if fg_process in blacklist:
         return False
         
-    # If the process is unknown, we assume True to avoid accidentally breaking the OCR loop.
+    # Default to active if process resolution is indeterminate.
     return True
 
 
@@ -244,7 +241,7 @@ def hide_window_from_taskbar(hwnd):
     Completely removes the given window from the Windows Taskbar and Alt+Tab
     by setting WS_EX_TOOLWINDOW and removing WS_EX_APPWINDOW, and explicitly
     deleting its tab from the Windows Shell Taskbar via ITaskbarList::DeleteTab.
-    Guaranteed zero focus loss or activation.
+    Does not alter focus or window activation.
     """
     if not hwnd or not user32.IsWindow(hwnd):
         return False

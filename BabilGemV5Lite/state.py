@@ -266,7 +266,7 @@ is_assigning_hotkey = False           # UI modal flag when listening for key com
 # Local AI (GGUF / Vulcan) Translation Engine
 import os
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-_default_models_dir = os.path.join(ROOT_DIR, "models")
+_default_models_dir = r"F:\hf_cache\modules" if os.path.isdir(r"F:\hf_cache\modules") else os.path.join(ROOT_DIR, "models")
 
 local_models_dir = _default_models_dir
 local_active_model = "Hy-MT2-1.8B-UD-Q4_K_XL.gguf"

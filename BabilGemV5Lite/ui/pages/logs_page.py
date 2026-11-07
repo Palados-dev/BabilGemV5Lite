@@ -198,7 +198,7 @@ class LogsPage(BasePage):
         if raw_text:
             QApplication.clipboard().setText(raw_text)
             
-            # Clear selection immediately so it doesn't stay highlighted
+            # Deselect row item after copying
             lw = item.listWidget()
             if lw: lw.clearSelection()
             

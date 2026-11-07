@@ -340,12 +340,12 @@ class DashboardPage(BasePage):
             state.ui_queue.put(lambda: state.out_instance.hide())
             
         if new_val:
-            # When Live Inpaint is turned ON, ensure Box Translate is turned OFF
+            # Mutual exclusion: enable CV2 inpaint mode when Live Inpaint is active
             if not getattr(state, "use_cv2_inpaint", True):
                 state.use_cv2_inpaint = True
                 if not getattr(state, "inpaint_engine", None):
                     state.inpaint_engine = "manga_aot"
-            # When Live Inpaint is turned ON, Live Mode is also automatically activated
+            # Automatically activate Live Mode when Live Inpaint is enabled
             if not state.live_subtitle_mode:
                 state.live_subtitle_mode = True
                 log_sys(f"[INFO] [Live] {tr('msg_live_inpaint_req_live')}")
@@ -476,6 +476,10 @@ class DashboardPage(BasePage):
     def refresh_dashboard(self):
         try:
             eng_code = getattr(state, "translation_engine", "google_api")
+            is_single_local = (eng_code in ["local_llm"] or eng_code.startswith("local_"))
+            if not is_single_local and not getattr(state, "lunahook_dual_translate_enabled", False):
+                if hasattr(self, "dash_local_vram_btn"):
+                    self.dash_local_vram_btn.setVisible(False)
             if eng_code == "google_web_rpc":
                 eng_name = "Google Web RPC"
                 status_text = tr("status_ready")
@@ -723,7 +727,7 @@ class DashboardPage(BasePage):
             if hasattr(self, "dash_layout_label"):
                 self.dash_layout_label.setText(tr("dash_layout_mode", mode=pm_display))
             
-            # Non-Chrome engines with delimiter-based layout get the yellow recommendation
+            # Display layout recommendation widget for non-Chrome engines
             is_non_chrome = eng_code in ["google_web_rpc", "google_api", "fast_google", "translate_a", "ts_google", "ts_bing", "ts_yandex"]
             needs_recommendation = is_non_chrome and (pm not in ["Accurate Flow", "Dialogue Box"])
             if hasattr(self, "dash_rec_widget"):

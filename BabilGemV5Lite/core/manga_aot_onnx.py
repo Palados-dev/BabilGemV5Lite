@@ -25,9 +25,7 @@ class MangaAotONNX:
             sess_options.add_session_config_entry('session.intra_op.allow_spinning', '0')
             sess_options.add_session_config_entry('session.inter_op.allow_spinning', '0')
             
-            # [CRITICAL FIX]: Disable memory pattern optimization to prevent DirectML from 
-            # crashing (Access Violation) when the input image shape changes dynamically 
-            # (e.g. when the user changes the OCR region).
+            # Disable memory pattern optimization to prevent DirectML crash on dynamic shape changes.
             sess_options.enable_mem_pattern = False
             sess_options.enable_cpu_mem_arena = False
             
@@ -89,7 +87,7 @@ class MangaAotONNX:
                 mask_gray = mask.copy()
             _, mask_bin = cv2.threshold(mask_gray, 127, 255, cv2.THRESH_BINARY)
 
-            # 3. Pad H and W to multiples of 64 to fit model and prevent VRAM bloat. (DirectML Shader Caching Bloat Fix)
+            # Pad dimensions to multiples of 64 for model compatibility and shader cache efficiency.
             STEP_SIZE = 64
             pad_h = (STEP_SIZE - origin_h % STEP_SIZE) % STEP_SIZE
             pad_w = (STEP_SIZE - origin_w % STEP_SIZE) % STEP_SIZE
@@ -100,14 +98,14 @@ class MangaAotONNX:
             # 4. Normalization: Image -> [-1, 1], Mask -> [0, 1] float32 (1, C, H, W)
             img_float = (img_padded.astype(np.float32) / 127.5) - 1.0
             
-            # CRITICAL: ONNX DmlExecutionProvider requires C-contiguous memory!
+            # DirectML execution provider requires C-contiguous memory.
             img_tensor = np.ascontiguousarray(np.transpose(img_float, (2, 0, 1)))[None, ...]
             mask_float = np.ascontiguousarray(mask_padded > 127).astype(np.float32)[None, None, ...]
             
-            # CRITICAL: Masked region must be 0.0
+            # Set masked region values to zero.
             img_tensor = img_tensor * (1.0 - mask_float)
             
-            # 5. DirectML GPU Inference (NATIVE RESOLUTION!)
+            # DirectML GPU inference.
             outputs = self.sess.run(None, {'image': img_tensor, 'mask': mask_float})
             out = outputs[0][0] # (3, H, W)
 

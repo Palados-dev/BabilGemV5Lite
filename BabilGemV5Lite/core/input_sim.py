@@ -178,7 +178,7 @@ def game_keypress(key_name):
         state._is_simulating = True
         try:
             PressKey(hex_code)
-            time.sleep(0.05) # reduced from 0.5 to make it snappier for macros
+            time.sleep(0.05) # Keystroke duration delay.
             ReleaseKey(hex_code)
         except Exception as ex:
             log_sys(f"[Key Sim Error] Failed to send DirectInput key {key_name_str}: {ex}")
@@ -224,7 +224,7 @@ def mouse_listener():
                     # Check left mouse button (0x01)
                     left_pressed = (user32.GetAsyncKeyState(0x01) & 0x8000) != 0
                     if left_pressed and not last_left_state and not simulating:
-                        # Left click DOWN event!
+                        # Left mouse button down event.
                         # Get cursor pos
                         import win32gui
                         cursor_pos = win32gui.GetCursorPos()
@@ -237,7 +237,7 @@ def mouse_listener():
                                 # Keep only clicks within last 0.5s
                                 click_times = [t for t in click_times if now - t <= 0.5]
                                 if len(click_times) >= 3:
-                                    # Triple click inside the box!
+                                    # Triple click detected inside region.
                                     state.region_lock = not state.region_lock
                                     import config
                                     config.save_config()
@@ -268,13 +268,13 @@ def _do_word_translate(word):
 
         # 1. Determine active engine, language pair, and pipeline stage based on current user mode
         if luna_active and dual_active:
-            # Dual Translation Mode: Target Word routes strictly to user's selected Stage 2 engine
+            # In dual translation mode, route target word to Stage 2 engine.
             active_eng = getattr(state, "lunahook_stage2_engine", None) or getattr(state, "translation_engine", "google_api")
             s_src = getattr(state, "lunahook_stage2_src", None) or "en"
             s_tgt = getattr(state, "lunahook_stage2_tgt", None) or "tr"
             stage_idx = 2
         elif luna_active:
-            # Single Translation Mode: Target Word routes to user's selected Stage 1 engine
+            # In single translation mode, route target word to Stage 1 engine.
             active_eng = getattr(state, "lunahook_stage1_engine", None) or getattr(state, "translation_engine", "google_api")
             s_src = getattr(state, "lunahook_stage1_src", None) or getattr(state, "source_lang", "ja")
             s_tgt = getattr(state, "lunahook_stage1_tgt", None) or getattr(state, "target_lang", "tr")
@@ -302,7 +302,7 @@ def _do_word_translate(word):
 
         translated = None
         if is_local_engine:
-            # User explicitly selected a local model as the active translation engine
+            # Active translation engine is a local offline model.
             try:
                 translated = translate_lunahook_step(query_word, engine=active_eng, src_lang=s_src, target_lang=s_tgt, stage=stage_idx)
             except Exception as ex:
@@ -323,7 +323,7 @@ def _do_word_translate(word):
                     log_sys(f"[WARN] [LunaHook TargetWord] Stage {stage_idx} translation error for '{query_word}': {ex}")
                     translated = None
         else:
-            # User selected another online engine (e.g. google, translators, bing, deepl)
+            # Route to configured online translation engine.
             try:
                 translated = translate_lunahook_step(query_word, engine=active_eng, src_lang=s_src, target_lang=s_tgt, stage=stage_idx)
             except Exception as ex:
@@ -514,12 +514,12 @@ def typing_tracker_loop():
             elif e.event_type == keyboard.KEY_UP:
                 _held_keys.discard(norm_char)
 
-            # Ensure KEY_UP passes if we didn't block its KEY_DOWN to prevent STUCK KEYS
+            # Pass key-up event if matching key-down was not suppressed.
             if e.event_type == keyboard.KEY_UP:
                 if char_lower in _blocked_keys_down:
                     _blocked_keys_down.discard(char_lower)
-                    return False  # We blocked the down, so we must block the up
-                return True  # We didn't block it, so let it pass!
+                    return False  # Suppress key-up to match suppressed key-down.
+                return True  # Pass unsuppressed key-up event.
             
             # From here on, it is a KEY_DOWN event.
             if state.input_locked:
@@ -597,17 +597,15 @@ def typing_tracker_loop():
                         if len(prefix) >= 2:
                             _trigger_target_word(target_word)
                         else:
-                            # Single character prefix: do not auto-trigger to prevent unintended
-                            # translations on single keystrokes (e.g. 'r' or 's').
+                            # Require multi-character prefix before triggering target word lookup.
                             pass
                     elif status == 'pending_exact':
                         _schedule_pending_target_word(target_word)
                     elif status == 'ambiguous':
-                        # Ambiguous match with multiple candidates: do not auto-trigger prematurely.
-                        # User can disambiguate by typing further or confirm via Space/Enter.
+                        # Defer trigger when multiple candidates match buffer.
                         pass
                     elif status == 'none':
-                        pass  # No match currently; keep buffer so user can Backspace or finish typing
+                        pass  # Retain buffer when no matches are found.
                 
                 if block_it:
                     return False  # Block KEY_DOWN from OS/game

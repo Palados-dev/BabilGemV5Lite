@@ -679,34 +679,10 @@ _ocr_lock = threading.Lock()
 
 def is_box_hud_or_junk(box_text, box_pts, img_h):
     """
-    [DEVRE DIŞI] Determines if a detected OCR text box is a video player HUD element
+    [DISABLED] Determines if a detected OCR text box is a video player HUD element
     (like timestamp, volume, playback buttons) or noise.
     """
-    # text_stripped = box_text.strip().lower()
-    # 
-    # # 1. Regex for timestamps/timecodes (e.g. 01:23, 1:23:45, 12:34 / 56:00, -3:45)
-    # import re
-    # if re.search(r'\b\d{1,2}:\d{2}(:\d{2})?\b', text_stripped):
-    #     return True
-    # if '/' in text_stripped and any(c.isdigit() for c in text_stripped):
-    #     return True
-    #     
-    # # 2. Common player & VN control terms / quality badges
-    # player_blacklist = {
-    #     "cc", "hd", "sd", "hq", "4k", "2k", "1080p", "720p", "480p", "360p", "2160p",
-    #     "play", "pause", "mute", "vol", "volume", "speed", "1x", "1.5x", "2x", "1.25x",
-    #     "share", "cast", "live", "auto", "skip", "intro", "ad", "skip ad", "advertisement",
-    #     "system", "systemi", "sys", "log", "backlog", "history", "config", "option", "options",
-    #     "save", "load", "q.save", "q.load", "qsave", "qload", "voice", "back", "menu", "title", "exit"
-    # }
-    # clean_alnum = "".join(c for c in text_stripped if c.isalnum())
-    # if text_stripped in player_blacklist or clean_alnum in player_blacklist:
-    #     return True
-    #     
-    # # 3. Very short junk strings (pure symbols or digits only)
-    # if len(clean_alnum) == 0:
-    #     return True
-        
+    # Deprecated HUD box filtering
     return False
 
 
@@ -785,7 +761,7 @@ def draw_box_translate_frame(draw, img_w, img_h, border_color, box_style="Bracke
     style = str(box_style).lower()
     
     if style in ["cyber", "hud", "tactical"]:
-        # ─── Stil 2: Siber HUD ───
+        # ─── Style 2: Cyber HUD ───
         cut = 12
         poly = [
             (cut, 0), (img_w - 1, 0),
@@ -807,7 +783,7 @@ def draw_box_translate_frame(draw, img_w, img_h, border_color, box_style="Bracke
         draw.line([(img_w - 32, img_h - 1), (img_w - 24, img_h - 1)], fill=rgb_color, width=2)
 
     elif style in ["anime", "rpg", "classic"]:
-        # ─── Stil 3: Anime / RPG ───
+        # ─── Style 3: Anime / RPG ───
         draw.rectangle([0, 0, img_w - 1, img_h - 1], outline=dim_color, width=1)
         draw.rectangle([3, 3, img_w - 4, img_h - 4], outline=rgb_color, width=1)
         # Diamond corner ornaments
@@ -820,7 +796,7 @@ def draw_box_translate_frame(draw, img_w, img_h, border_color, box_style="Bracke
         draw.line([(mid_x - 15, img_h - 1), (mid_x + 15, img_h - 1)], fill=rgb_color, width=2)
 
     elif style in ["cinematic", "cinema", "movie", "minimal", "minimal_lines"]:
-        # ─── Stil 4: Sinematik ───
+        # ─── Style 4: Cinematic ───
         draw.rectangle([0, 0, img_w - 1, 1], fill=rgb_color)
         draw.rectangle([0, img_h - 2, img_w - 1, img_h - 1], fill=rgb_color)
         draw.line([(0, 0), (0, img_h - 1)], fill=dim_color, width=1)
@@ -832,7 +808,7 @@ def draw_box_translate_frame(draw, img_w, img_h, border_color, box_style="Bracke
         draw.line([(img_w - 1, img_h - 9), (img_w - 1, img_h - 1)], fill=rgb_color, width=2)
 
     elif style in ["chamfer", "chamfered", "cut"]:
-        # ─── Stil 5: Köşe Kesik ───
+        # ─── Style 5: Cut Corner ───
         cut = 12
         poly = [
             (cut, 0), (img_w - 1 - cut, 0),
@@ -848,11 +824,11 @@ def draw_box_translate_frame(draw, img_w, img_h, border_color, box_style="Bracke
         draw.line([(cut, img_h - 1), (0, img_h - 1 - cut)], fill=rgb_color, width=2)
 
     elif style in ["pill", "curved", "rounded"]:
-        # ─── Stil 6: Kavisli ───
+        # ─── Style 6: Curved ───
         draw.rounded_rectangle([0, 0, img_w - 1, img_h - 1], radius=14, outline=rgb_color, width=1)
 
     else:
-        # ─── Stil 1 (Varsayılan): Köşebent (Brackets) ───
+        # ─── Style 1 (Default): Brackets ───
         draw.rectangle([0, 0, img_w - 1, img_h - 1], outline=dim_color, width=1)
         c_len = 18
         c_w = 2
@@ -1142,7 +1118,7 @@ def process_translation_overlay(original_img, ocr_data, translated_blocks=None):
                 # Tsuki Mode: Pure N and N+1 Logic (For Subtitle Box mode)
                 full_current_text = " ".join([g.replace('\n', ' ').strip() for g in group_texts])
                 
-                # Clean only obvious OCR cursor noise (NO punctuation splitting)
+                # Strip cursor noise while preserving punctuation.
                 full_current_text = re.sub(r'([\s]+)[^IaA\.\?!'"'"'”’]\s*$', r'\1', full_current_text).strip()
                 
                 if not hasattr(state, "tsuki_n"):
@@ -1462,10 +1438,7 @@ def _do_bg_translation(frame, ocr_data, current_text):
 # ==============================================================================
 
 def compute_active_inpaint_bbox(ocr_data, img_w, img_h):
-    """
-    Returns the full user-selected inpaint canvas bounds without dynamic shrinking,
-    ensuring fixed-area presentation that prevents typewriter text overflow.
-    """
+    """Returns the full inpaint canvas bounding box without dynamic shrinking."""
     return (0, 0, img_w, img_h)
 
 def _do_bg_live_inpaint(frame, ocr_data, current_text):
@@ -1538,7 +1511,7 @@ def release_ocr_and_inpaint_vram():
         # 3. Garbage collection
         gc.collect()
 
-        # 4. PyTorch CUDA cache clearing ONLY if torch was already loaded into memory
+        # Clear PyTorch CUDA cache if torch is already loaded.
         if "torch" in sys.modules:
             try:
                 torch = sys.modules["torch"]
@@ -1588,10 +1561,8 @@ def render_text_to_luna_box(translated_text, seq_id=None):
 
 def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_font_size=None, detected_char_h=None):
     """
-    Renders pure translated text onto clean_img using high-contrast QPainter.
-    Positions text cleanly across the user-selected dialogue region,
-    dynamically scaling font size proportionally to original game characters (0.67x for exact visual glyph parity),
-    and returns (result_pil_rgba, envelope_rect).
+    Renders translated text onto clean_img using QPainter.
+    Positions text across the target dialogue region, dynamically scaling font size proportionally to detected character dimensions.
     """
     from PySide6.QtGui import QImage, QPainter, QFont, QColor, QPen, QBrush, QPainterPath
     from PySide6.QtCore import Qt
@@ -1659,8 +1630,7 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
     elif target_font_size and int(target_font_size) >= 12:
         target_size = int(target_font_size)
     elif char_h and char_h >= 14:
-        # Optical glyph parity: Latin uppercase glyph height (~0.71 of pixelSize) matches Kanji height
-        # 0.95x ratio gives perfect visual parity with original visual novel text without shrinking
+        # Scale font size to match Latin uppercase glyph height with CJK characters.
         target_size = max(18, min(55, int(round(char_h * 0.95))))
     else:
         target_size = max(18, min(45, int(user_font_size)))
@@ -1711,9 +1681,7 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
                     pass
             state.ui_queue.put(_update_spin)
 
-    # Determine optimal vertical position:
-    # For 1-2 lines: preserve original sentence top alignment
-    # For 3+ lines: center vertically within dialogue box height so bottom never has empty void
+    # Determine vertical position: center vertically for 3+ lines; preserve top alignment for 1-2 lines.
     if len(wrapped_lines) <= 2:
         opt_pad_top = pad_top
     else:
@@ -1768,7 +1736,7 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
     trans_min_x = pad_left
     trans_max_x = pad_left + max_line_w
 
-    # Always stamp the entire user-selected inpaint area without dynamic resizing
+    # Render target inpaint area without dynamic resizing.
     envelope = (0, 0, img_w, img_h)
 
     ptr = qimg.bits()
@@ -2226,9 +2194,9 @@ def background_worker_loop():
             
         ocr_region = state.profiles.get(state.current_profile_id, {}).get("region")
         
-        # BoxTranslate refresh logic removed to prevent screen overlay bugs
+        # Suppress redundant BoxTranslate redraw.
             
-        # Bypass active check if live subtitle mode is enabled (but NOT for BoxTranslate!)
+        # Bypass foreground check for live subtitle mode.
         is_active = True
         if not ((getattr(state, "live_subtitle_mode", False) or getattr(state, "live_inpaint_mode", False)) and not getattr(state, "is_box_translate", False)):
             is_active = is_vn_active(ocr_region)
@@ -2251,7 +2219,6 @@ def background_worker_loop():
                 
                 if res and res[0]:
                     img_h = img.shape[0]
-                    # res[0] = [box for box in res[0] if not is_box_hud_or_junk(box[1][0], box[0], img_h)]
                     res[0] = apply_smart_bg_filter(res[0])
 
                 raw_boxes = res[0] if res and res[0] else []
@@ -2332,7 +2299,7 @@ def background_worker_loop():
                             state.empty_ticks = 0
                             state.live_inpaint_empty_ticks = 0
                             
-                            # Debounce/Stability check (IGNORE ALL PUNCTUATION AND SYMBOLS like blinking cursors)
+                            # Debounce check ignoring punctuation and cursor symbols.
                             last_seen_clean = getattr(state, "last_seen_text_clean", "")
                             
                             if text_clean == last_seen_clean:
@@ -2406,7 +2373,7 @@ def background_worker_loop():
                             else:
                                 pass
                     else:
-                        # ─── Legacy Auto Mode Logic (Untouched) ───
+                        # ─── Auto Mode Processing ───
                         is_live = False
                         target_ticks = 2
                         import string
@@ -2511,7 +2478,6 @@ def translate_now():
             res = perform_ocr(img)
             if res and res[0]:
                 img_h = img.shape[0]
-                # res[0] = [box for box in res[0] if not is_box_hud_or_junk(box[1][0], box[0], img_h)]
                 res[0] = apply_smart_bg_filter(res[0])
                 
             if res and res[0]:
@@ -2539,7 +2505,7 @@ def translate_now():
                     # Dynamic transparent color
                     trans_color = "#fe01fe" # Default (Inpaint uses this to avoid game blacks tearing)
                     if is_box and getattr(state, "live_sub_bg_mode", "Semi-Transparent") == "None":
-                        # If Box Translate is transparent, use #010101 to avoid purple fringes!
+                        # Use near-black key color for transparent background to avoid chromatic artifacts.
                         trans_color = "#010101"
                         
                     target_geom = [ocr_region[0], ocr_region[1], ocr_region[2] - ocr_region[0], ocr_region[3] - ocr_region[1]] if not is_box else None

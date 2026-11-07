@@ -526,7 +526,7 @@ class LunaHookPage(BasePage):
 
         self.card_lunahook_dual.body_layout.addLayout(dual_top_row)
 
-        # Dual Pipeline Step Nodes - Subtle, theme-compliant borders (No eye-searing neon)
+        # Dual Pipeline step nodes
         pipeline_steps_row = QHBoxLayout()
         pipeline_steps_row.setSpacing(12)
 
@@ -1547,7 +1547,7 @@ class LunaHookPage(BasePage):
             self.lunahook_s1_engine_combo, self.lunahook_s2_engine_combo
         ]
 
-        # Block all signals during population AND value setting to prevent race conditions & unwanted restarts
+        # Block signals during combobox population and value initialization
         for combo in all_combos:
             combo.blockSignals(True)
 
@@ -1584,7 +1584,7 @@ class LunaHookPage(BasePage):
             if s2_e == "google2": s2_e = "google"
             elif s2_e == "translators": s2_e = "ts_google"
 
-            # If dual translation is active, sync translation_engine and Settings combo safely
+            # Synchronize active engine with Settings when dual translation is enabled
             if getattr(state, "lunahook_dual_translate_enabled", False):
                 state.translation_engine = s1_e
                 if hasattr(self, "trans_engine_combo") and hasattr(self, "trans_engines_map"):

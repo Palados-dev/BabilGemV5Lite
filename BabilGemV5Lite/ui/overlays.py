@@ -511,7 +511,7 @@ class Output(QWidget):
         is_luna_inpaint = (getattr(state, "lunahook_mode", False) or getattr(state, "textractor_mode", False)) and getattr(state, "lunahook_render_mode", "box") == "inpaint"
         is_box = False if is_luna_inpaint else (force_box or (not is_live_inpaint and (getattr(state, "live_subtitle_mode", False) or getattr(state, "is_box_translate", False) or not getattr(state, "use_cv2_inpaint", True))))
         
-        # 1. Resolve target geometry BEFORE updating pixmap
+        # 1. Resolve target geometry
         if custom_geom is not None:
             tx, ty, tw, th = int(custom_geom[0]), int(custom_geom[1]), int(custom_geom[2]), int(custom_geom[3])
         elif is_box:
@@ -582,7 +582,7 @@ class Output(QWidget):
             self._last_lock = current_lock
             self._flags_set = True
 
-        # 5. Synchronous Repaint BEFORE Window Exposure to Prevent Stale Pixels Flicker
+        # 5. Synchronous repaint before displaying window
         try:
             self.label.repaint()
             self.repaint()
@@ -851,7 +851,7 @@ class LunaHookOutput(QWidget):
         self.setGeometry(tx, ty, tw, th)
         self.update_window_flags()
 
-        # Synchronously repaint the new text buffer BEFORE showing the window to prevent old text flash
+        # Synchronously repaint text buffer before displaying window
         try:
             self.repaint()
         except Exception:
@@ -1114,7 +1114,7 @@ class LunaHookOutput(QWidget):
             p.setPen(QPen(QColor(255, 255, 255, min(60, int(alpha * 0.35))), 1))
             p.drawLine(QPointF(14, 2), QPointF(w - 14, 2))
 
-        # Typography Rendering (Honors User Font Selection from Settings)
+        # Typography rendering
         font_size = getattr(state, "lunahook_box_font_size", 22)
         font_family = getattr(state, "text_font_family", "Default")
         if not font_family or font_family == "Default":

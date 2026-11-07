@@ -106,10 +106,7 @@ def set_and_save_region():
 
 
 class ModelDeleteConfirmDialog(CustomDialog):
-    """
-    Modern confirmation modal for safely deleting local GGUF models.
-    Enforces a strict 5-second countdown timer before the delete button can be clicked.
-    """
+    """Confirmation modal for deleting local GGUF models with a 5-second delay timer."""
 
     def __init__(self, filename, filepath, filesize_str, parent=None):
         super().__init__(

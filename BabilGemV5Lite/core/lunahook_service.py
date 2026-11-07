@@ -83,7 +83,7 @@ def is_only_dots(text: str) -> bool:
     if re.match(dot_pattern, raw_clean):
         return True
 
-    # Strip speaker prefix ONLY when followed by actual dialogue:
+    # Strip speaker prefix when followed by dialogue text:
     # 1. Bracketed speaker tag: [Ayase] "...", 【拓巳】..., （綾瀬）...
     m = re.match(r'^[【\[\(\<（][^】\]\)\>）]{1,20}[】\]\)\>）]\s*(.+)$', t, re.DOTALL)
     if m:
@@ -147,8 +147,7 @@ def resolve_lnk(lnk_path):
 
 def get_pe_architecture(exe_path):
     """
-    Directly reads the PE header Machine field from an executable on disk.
-    100% immune to Windows runtime permissions or WOW64 inspection errors.
+    Reads machine architecture directly from the executable PE header on disk.
     0x014C -> x86 (32-bit)
     0x8664 / 0xAA64 -> x64 (64-bit)
     """
@@ -1478,10 +1477,7 @@ class LunaHookService:
                 self._is_translating = False
 
     def trigger_stage2_translation(self):
-        """
-        Manually translates the current Stage 1 (e.g. English) sentence to Stage 2 (Turkish)
-        when the user presses the shortcut key or clicks the translate button.
-        """
+        """Translates the active Stage 1 sentence to Stage 2 on manual trigger."""
         with self.debounce_lock:
             if self._is_translating:
                 log_sys("[WARN] [LunaHook Dual] Stage 1 translation in progress. Ignoring Stage 2 trigger.")
