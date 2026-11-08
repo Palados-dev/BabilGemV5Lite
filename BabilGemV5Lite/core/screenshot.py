@@ -323,18 +323,21 @@ def take_dual_screenshot():
             # Determine if text is detected
             has_text = False
             total_chars = 0
+            has_cjk = False
+            from core.text_utils import is_cjk_char
             if res and res[0]:
                 img_h = raw_img_np.shape[0]
-                # cleaned_boxes = [box for box in res[0] if not is_box_hud_or_junk(box[1][0], box[0], img_h)]
                 cleaned_boxes = res[0]
                 valid_boxes = []
                 for box in cleaned_boxes:
                     pts, (text, conf) = box
                     txt = text.strip()
-                    clean = "".join(c for c in txt if c.isalnum())
+                    clean = "".join(c for c in txt if c.isalnum() or is_cjk_char(c))
                     if clean and (conf is None or conf >= 0.25):
                         valid_boxes.append(box)
                         total_chars += len(clean)
+                        if any(is_cjk_char(c) for c in clean):
+                            has_cjk = True
                 res[0] = valid_boxes
                 has_text = len(valid_boxes) > 0
 
@@ -346,7 +349,8 @@ def take_dual_screenshot():
 
             cg_enabled = getattr(state, "screenshot_cg_mode_enabled", True)
             min_chars = getattr(state, "screenshot_cg_min_chars", 10)
-            is_cg = cg_enabled and (total_chars < min_chars)
+            # In Japanese/CJK texts, sentences are information-dense; if genuine CJK characters are detected, treat as dialogue.
+            is_cg = cg_enabled and (not has_text or (total_chars < min_chars and not has_cjk))
 
             if is_cg:
                 # CG Mode: Save raw image without overlay processing when text count is below threshold.

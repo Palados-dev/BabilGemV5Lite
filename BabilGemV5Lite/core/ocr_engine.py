@@ -1668,8 +1668,8 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
         else:
             break
 
-    # Keep active font size in state in-memory and update UI spinbox if present (do not write to disk during render)
-    if f_size and f_size >= 12 and getattr(state, "inpaint_font_size", None) != f_size:
+    # Only reflect dynamically computed font size to UI if auto font scaling is enabled
+    if is_auto_font and f_size and f_size >= 12 and getattr(state, "inpaint_font_size", None) != f_size:
         state.inpaint_font_size = f_size
         if getattr(state, "app_instance", None) and hasattr(state.app_instance, "inpaint_font_spin"):
             def _update_spin(sz=f_size):
