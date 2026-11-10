@@ -390,7 +390,7 @@ class BabilApp(QMainWindow):
                 self.nav_buttons[name].setToolTip(tr(tt_key))
 
         if hasattr(self, "sidebar_vram_purge_btn"):
-            self.sidebar_vram_purge_btn.setText("🧹 " + tr("btn_sidebar_purge_vram"))
+            self.sidebar_vram_purge_btn.setText(tr("btn_sidebar_purge_vram"))
             self.sidebar_vram_purge_btn.setToolTip(tr("tt_purge_local_vram"))
 
         for page in getattr(self, "pages", {}).values():
@@ -543,7 +543,7 @@ class BabilApp(QMainWindow):
         sidebar_layout.addWidget(self.sidebar_status_card)
         
         # Bottom-Left Sidebar VRAM Purge Button
-        self.sidebar_vram_purge_btn = QPushButton("🧹 " + tr("btn_sidebar_purge_vram"))
+        self.sidebar_vram_purge_btn = QPushButton(tr("btn_sidebar_purge_vram"))
         self.sidebar_vram_purge_btn.setToolTip(tr("tt_purge_local_vram"))
         self.sidebar_vram_purge_btn.setObjectName("SidebarPurgeVramBtn")
         self.sidebar_vram_purge_btn.setCursor(Qt.PointingHandCursor)
@@ -1053,22 +1053,29 @@ class BabilApp(QMainWindow):
         if hasattr(self, "lunahook_regex_table") and self.lunahook_regex_table:
             self.populate_lunahook_regex_table()
 
-        # Live streams and logs
+        # Live streams and logs (3 columns support)
         if hasattr(self, "lunahook_log_count_badge") and self.lunahook_log_count_badge:
             self.lunahook_log_count_badge.setStyleSheet(f"padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; background-color: {C.get('input_bg', '#1e293b')}; color: {C.get('text_dim', '#94a3b8')};")
         if hasattr(self, "lunahook_log_search") and self.lunahook_log_search:
             self.lunahook_log_search.setStyleSheet(f"background-color: {C.get('input_bg', '#0a0d14')}; border: 1px solid {C.get('border', '#2d3a4f')}; border-radius: 5px; padding: 3px 8px; font-size: 10.5px; min-width: 190px;")
-        if hasattr(self, "lunahook_log_display") and self.lunahook_log_display:
-            self.lunahook_log_display.setStyleSheet(f"""
-                QTextEdit {{
-                    background-color: {C.get('input_bg', '#090b10')};
-                    border: 1px solid {C.get('border', '#1a2233')};
-                    border-radius: 6px;
-                    padding: 6px;
-                    font-family: 'Segoe UI', Consolas;
-                    font-size: 11px;
-                }}
-            """)
+        if hasattr(self, "lbl_col_raw_title") and self.lbl_col_raw_title:
+            self.lbl_col_raw_title.setStyleSheet(f"color: {C.get('cyan', '#38bdf8')}; font-weight: bold; font-size: 11px; padding: 2px 0px;")
+        if hasattr(self, "lbl_col_s1_title") and self.lbl_col_s1_title:
+            self.lbl_col_s1_title.setStyleSheet(f"color: {C.get('accent_hover', '#a5b4fc')}; font-weight: bold; font-size: 11px; padding: 2px 0px;")
+        if hasattr(self, "lbl_col_s2_title") and self.lbl_col_s2_title:
+            self.lbl_col_s2_title.setStyleSheet(f"color: {C.get('green', '#34d399')}; font-weight: bold; font-size: 11px; padding: 2px 0px;")
+        for col_edit in [getattr(self, "lunahook_col_raw", None), getattr(self, "lunahook_col_s1", None), getattr(self, "lunahook_col_s2", None), getattr(self, "lunahook_log_display", None)]:
+            if col_edit:
+                col_edit.setStyleSheet(f"""
+                    QTextEdit {{
+                        background-color: {C.get('input_bg', '#090b10')};
+                        border: 1px solid {C.get('border', '#1a2233')};
+                        border-radius: 6px;
+                        padding: 6px;
+                        font-family: 'Segoe UI', Consolas;
+                        font-size: 11px;
+                    }}
+                """)
 
         # Settings page screenshot labels
         if hasattr(self, "lbl_screenshot_cg_lossless_note") and self.lbl_screenshot_cg_lossless_note:

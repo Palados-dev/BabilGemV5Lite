@@ -1324,7 +1324,7 @@ class LunaHookService:
                             state.last_lunahook_stage2_text = stage2_out
                             state.last_turkish_translation = stage2_out
                             state.last_translated_text = stage2_out
-                            log_trans(f"[LunaHook Dual Auto] [{s2_name}] {stage2_out} [{total_elapsed:.2f}s]")
+                            log_trans(stage2_out)
 
                             inpaint_ctx = None
                             if inpaint_future is not None:
@@ -1368,7 +1368,7 @@ class LunaHookService:
                         state.last_lunahook_stage2_text = ""
                         state.last_turkish_translation = stage1_out
                         state.last_translated_text = stage1_out
-                        log_trans(f"[LunaHook S1 {s1_tgt.upper()}] [{s1_name}] {stage1_out} [{t_s1_elapsed:.2f}s]")
+                        log_trans(stage1_out)
 
                         inpaint_ctx = None
                         if inpaint_future is not None:
@@ -1429,7 +1429,7 @@ class LunaHookService:
                     state.last_lunahook_stage2_text = tr_out
                     state.last_turkish_translation = tr_out
                     state.last_translated_text = tr_out
-                    log_trans(f"[LunaHook] [{eng_name}] {tr_out} [{t_elapsed:.2f}s]")
+                    log_trans(tr_out)
 
                     if getattr(state, "word_learning_enabled", False) or getattr(state, "in_game_word_translate", False):
                         try:
@@ -1522,7 +1522,7 @@ class LunaHookService:
             state.last_lunahook_stage2_text = stage2_out
             state.last_turkish_translation = stage2_out
             state.last_translated_text = stage2_out
-            log_trans(f"[LunaHook Stage 2 {s2_tgt.upper()}] [{s2_name}] {stage2_out} [{t_s2_elapsed:.2f}s]")
+            log_trans(stage2_out)
 
             self._dispatch_output_to_screen(stage2_out, seq_id=current_seq, is_stage2=True)
 

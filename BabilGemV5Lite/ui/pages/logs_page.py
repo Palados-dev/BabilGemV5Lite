@@ -457,7 +457,10 @@ class LogsPage(BasePage):
                         QTimer.singleShot(2500, lambda: self.ocr_modal_status.setText(""))
                     return copy_action
 
-                copy_fn = make_copy_handler(item_text, copy_lbl, item_id)
+                # Strip metadata tags so only clean translation text is copied
+                clean_card_text = re.sub(r"^(?:\[LunaHook[^\]]*\]\s*)+(?:\[[^\]]+\]\s*)*", "", item_text, flags=re.IGNORECASE)
+                clean_card_text = re.sub(r"\s*\[\d+(?:\.\d+)?s\]$", "", clean_card_text).strip() or item_text
+                copy_fn = make_copy_handler(clean_card_text, copy_lbl, item_id)
                 card.mousePressEvent = copy_fn
                 
                 scroll_layout.addWidget(card)
@@ -580,7 +583,10 @@ class LogsPage(BasePage):
         """)
         def copy_all():
             if state.trans_history:
-                all_text = "\n\n".join([f"[{item['id']}] {item['text']}" for item in state.trans_history])
+                def _strip_tags(txt):
+                    cleaned = re.sub(r"^(?:\[LunaHook[^\]]*\]\s*)+(?:\[[^\]]+\]\s*)*", "", txt, flags=re.IGNORECASE)
+                    return re.sub(r"\s*\[\d+(?:\.\d+)?s\]$", "", cleaned).strip() or txt
+                all_text = "\n\n".join([f"[{item['id']}] {_strip_tags(item['text'])}" for item in state.trans_history])
                 QApplication.clipboard().setText(all_text)
                 self.trans_modal_status.setText(tr("status_all_copied"))
                 QTimer.singleShot(2500, lambda: self.trans_modal_status.setText(""))

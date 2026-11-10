@@ -86,6 +86,34 @@ def get_qss(theme_C=None):
         * {{ outline: none; }}
         QMainWindow {{ background-color: transparent; }}
         QDialog {{ background-color: transparent; }}
+
+        /* Context Menus & Popups */
+        QMenu {{
+            background-color: {C["card"]};
+            border: 1px solid {C["border"]};
+            border-radius: 8px;
+            padding: 4px;
+            color: {C["text"]};
+        }}
+        QMenu::item {{
+            background-color: transparent;
+            padding: 6px 20px 6px 12px;
+            border-radius: 5px;
+            color: {C["text"]};
+            font-size: 12px;
+        }}
+        QMenu::item:selected {{
+            background-color: {C["card_hover"]};
+            color: {C["accent"]};
+        }}
+        QMenu::item:disabled {{
+            color: {C["text_muted"]};
+        }}
+        QMenu::separator {{
+            height: 1px;
+            background-color: {C["border"]};
+            margin: 4px 6px;
+        }}
         QFrame#AppRootFrame, QFrame#DialogRootFrame {{
             background-color: {C["bg"]};
             border: 1px solid {C["border"]};

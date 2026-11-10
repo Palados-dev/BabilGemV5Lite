@@ -1638,7 +1638,7 @@ class ToolsPage(BasePage):
         if hasattr(self, "lbl_active_model"):
             self.lbl_active_model.setText(tr("lbl_active_model"))
         if hasattr(self, "btn_delete_active_model"):
-            self.btn_delete_active_model.setText(f"🗑️ {tr('btn_delete_model')}")
+            self.btn_delete_active_model.setText(tr("btn_delete_model"))
         if hasattr(self, "btn_load_unload_vram"):
             is_loaded = False
             try:

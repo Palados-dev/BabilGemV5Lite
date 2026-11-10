@@ -791,24 +791,6 @@ class LunaHookPage(BasePage):
 
         live_toolbar.addStretch()
 
-        self.lunahook_btn_copy_latest = QPushButton(tr("lunahook_btn_copy_latest"))
-        self.lunahook_btn_copy_latest.setStyleSheet("padding: 2px 7px; font-size: 10px; min-height: 22px;")
-        self.lunahook_btn_copy_latest.setCursor(Qt.PointingHandCursor)
-        self.lunahook_btn_copy_latest.clicked.connect(self.on_lunahook_copy_latest)
-        live_toolbar.addWidget(self.lunahook_btn_copy_latest)
-
-        self.lunahook_btn_copy_all = QPushButton(tr("lunahook_btn_copy_all"))
-        self.lunahook_btn_copy_all.setStyleSheet("padding: 2px 7px; font-size: 10px; min-height: 22px;")
-        self.lunahook_btn_copy_all.setCursor(Qt.PointingHandCursor)
-        self.lunahook_btn_copy_all.clicked.connect(self.on_lunahook_copy_all)
-        live_toolbar.addWidget(self.lunahook_btn_copy_all)
-
-        self.lunahook_btn_clear_log = QPushButton(tr("lunahook_btn_clear_log"))
-        self.lunahook_btn_clear_log.setStyleSheet("padding: 2px 7px; font-size: 10px; min-height: 22px;")
-        self.lunahook_btn_clear_log.setCursor(Qt.PointingHandCursor)
-        self.lunahook_btn_clear_log.clicked.connect(self.on_lunahook_clear_log)
-        live_toolbar.addWidget(self.lunahook_btn_clear_log)
-
         self.lunahook_cb_autoscroll = QCheckBox(tr("lunahook_cb_autoscroll"))
         self.lunahook_cb_autoscroll.setChecked(True)
         self.lunahook_cb_autoscroll.setStyleSheet("font-size: 10px;")
@@ -816,10 +798,30 @@ class LunaHookPage(BasePage):
 
         self.card_lunahook_live.body_layout.addLayout(live_toolbar)
 
-        self.lunahook_log_display = QTextEdit()
-        self.lunahook_log_display.setReadOnly(True)
-        self.lunahook_log_display.setMinimumHeight(170)
-        self.lunahook_log_display.setStyleSheet(f"""
+        # 3-column layout container for Live dialogue and translation stream
+        cols_layout = QHBoxLayout()
+        cols_layout.setSpacing(8)
+
+        # Column 1: LunaHook Raw Text (Ham Metin)
+        col1_box = QVBoxLayout()
+        col1_box.setSpacing(4)
+        col1_hdr = QHBoxLayout()
+        self.lbl_col_raw_title = QLabel(tr("lunahook_col_raw_title"))
+        self.lbl_col_raw_title.setCursor(Qt.PointingHandCursor)
+        self.lbl_col_raw_title.setToolTip(tr("lunahook_col_raw_tt"))
+        self.lbl_col_raw_title.setStyleSheet(f"color: {C.get('cyan', '#38bdf8')}; font-weight: bold; font-size: 11px; padding: 2px 0px;")
+        self.lbl_col_raw_title.mousePressEvent = lambda e: self.show_lunahook_raw_history()
+        self.lbl_col_raw_count = QLabel("(0)")
+        self.lbl_col_raw_count.setStyleSheet(f"color: {C.get('text_dim', '#94a3b8')}; font-size: 10px; font-weight: bold;")
+        col1_hdr.addWidget(self.lbl_col_raw_title)
+        col1_hdr.addWidget(self.lbl_col_raw_count)
+        col1_hdr.addStretch()
+        col1_box.addLayout(col1_hdr)
+
+        self.lunahook_col_raw = QTextEdit()
+        self.lunahook_col_raw.setReadOnly(True)
+        self.lunahook_col_raw.setMinimumHeight(240)
+        self.lunahook_col_raw.setStyleSheet(f"""
             QTextEdit {{
                 background-color: {C.get('input_bg', '#090b10')};
                 border: 1px solid {C.get('border', '#1a2233')};
@@ -829,12 +831,80 @@ class LunaHookPage(BasePage):
                 font-size: 11px;
             }}
         """)
-        self.card_lunahook_live.body_layout.addWidget(self.lunahook_log_display)
+        col1_box.addWidget(self.lunahook_col_raw)
+        cols_layout.addLayout(col1_box, 1)
+
+        # Column 2: Dual Translation Stage 1 Engine Output
+        col2_box = QVBoxLayout()
+        col2_box.setSpacing(4)
+        col2_hdr = QHBoxLayout()
+        self.lbl_col_s1_title = QLabel(tr("lunahook_col_s1_title"))
+        self.lbl_col_s1_title.setCursor(Qt.PointingHandCursor)
+        self.lbl_col_s1_title.setToolTip(tr("lunahook_col_s1_tt"))
+        self.lbl_col_s1_title.setStyleSheet(f"color: {C.get('accent_hover', '#a5b4fc')}; font-weight: bold; font-size: 11px; padding: 2px 0px;")
+        self.lbl_col_s1_title.mousePressEvent = lambda e: self.show_lunahook_s1_history()
+        self.lbl_col_s1_count = QLabel("(0)")
+        self.lbl_col_s1_count.setStyleSheet(f"color: {C.get('text_dim', '#94a3b8')}; font-size: 10px; font-weight: bold;")
+        col2_hdr.addWidget(self.lbl_col_s1_title)
+        col2_hdr.addWidget(self.lbl_col_s1_count)
+        col2_hdr.addStretch()
+        col2_box.addLayout(col2_hdr)
+
+        self.lunahook_col_s1 = QTextEdit()
+        self.lunahook_col_s1.setReadOnly(True)
+        self.lunahook_col_s1.setMinimumHeight(240)
+        self.lunahook_col_s1.setStyleSheet(f"""
+            QTextEdit {{
+                background-color: {C.get('input_bg', '#090b10')};
+                border: 1px solid {C.get('border', '#1a2233')};
+                border-radius: 6px;
+                padding: 6px;
+                font-family: 'Segoe UI', Consolas;
+                font-size: 11px;
+            }}
+        """)
+        col2_box.addWidget(self.lunahook_col_s1)
+        cols_layout.addLayout(col2_box, 1)
+
+        # Column 3: Dual Translation Stage 2 Engine Output
+        col3_box = QVBoxLayout()
+        col3_box.setSpacing(4)
+        col3_hdr = QHBoxLayout()
+        self.lbl_col_s2_title = QLabel(tr("lunahook_col_s2_title"))
+        self.lbl_col_s2_title.setCursor(Qt.PointingHandCursor)
+        self.lbl_col_s2_title.setToolTip(tr("lunahook_col_s2_tt"))
+        self.lbl_col_s2_title.setStyleSheet(f"color: {C.get('green', '#34d399')}; font-weight: bold; font-size: 11px; padding: 2px 0px;")
+        self.lbl_col_s2_title.mousePressEvent = lambda e: self.show_lunahook_s2_history()
+        self.lbl_col_s2_count = QLabel("(0)")
+        self.lbl_col_s2_count.setStyleSheet(f"color: {C.get('text_dim', '#94a3b8')}; font-size: 10px; font-weight: bold;")
+        col3_hdr.addWidget(self.lbl_col_s2_title)
+        col3_hdr.addWidget(self.lbl_col_s2_count)
+        col3_hdr.addStretch()
+        col3_box.addLayout(col3_hdr)
+
+        self.lunahook_col_s2 = QTextEdit()
+        self.lunahook_col_s2.setReadOnly(True)
+        self.lunahook_col_s2.setMinimumHeight(240)
+        self.lunahook_col_s2.setStyleSheet(f"""
+            QTextEdit {{
+                background-color: {C.get('input_bg', '#090b10')};
+                border: 1px solid {C.get('border', '#1a2233')};
+                border-radius: 6px;
+                padding: 6px;
+                font-family: 'Segoe UI', Consolas;
+                font-size: 11px;
+            }}
+        """)
+        col3_box.addWidget(self.lunahook_col_s2)
+        cols_layout.addLayout(col3_box, 1)
+
+        self.card_lunahook_live.body_layout.addLayout(cols_layout)
         scroll_layout.addWidget(self.card_lunahook_live)
 
         # Backward compatibility alias references
-        self.textractor_orig_display = self.lunahook_log_display
-        self.textractor_trans_display = self.lunahook_log_display
+        self.lunahook_log_display = self.lunahook_col_s2
+        self.textractor_orig_display = self.lunahook_col_raw
+        self.textractor_trans_display = self.lunahook_col_s2
         self.card_textractor_live = self.card_lunahook_live
 
         scroll.setWidget(scroll_content)
@@ -982,9 +1052,11 @@ class LunaHookPage(BasePage):
                 tr("lunahook_col_delete")
             ])
 
-        # Live Card
+        # Live Card & 3 Columns
         if hasattr(self, "card_lunahook_live") and self.card_lunahook_live.hdr_label:
             self.card_lunahook_live.hdr_label.setText(tr("lunahook_log_title"))
+        if hasattr(self, "lunahook_log_search"):
+            self.lunahook_log_search.setPlaceholderText(tr("lunahook_log_search_ph"))
         if hasattr(self, "lunahook_btn_copy_latest"):
             self.lunahook_btn_copy_latest.setText(tr("lunahook_btn_copy_latest"))
         if hasattr(self, "lunahook_btn_copy_all"):
@@ -993,6 +1065,15 @@ class LunaHookPage(BasePage):
             self.lunahook_btn_clear_log.setText(tr("lunahook_btn_clear_log"))
         if hasattr(self, "lunahook_cb_autoscroll"):
             self.lunahook_cb_autoscroll.setText(tr("lunahook_cb_autoscroll"))
+        if hasattr(self, "lbl_col_raw_title"):
+            self.lbl_col_raw_title.setText(tr("lunahook_col_raw_title"))
+            self.lbl_col_raw_title.setToolTip(tr("lunahook_col_raw_tt"))
+        if hasattr(self, "lbl_col_s1_title"):
+            self.lbl_col_s1_title.setText(tr("lunahook_col_s1_title"))
+            self.lbl_col_s1_title.setToolTip(tr("lunahook_col_s1_tt"))
+        if hasattr(self, "lbl_col_s2_title"):
+            self.lbl_col_s2_title.setText(tr("lunahook_col_s2_title"))
+            self.lbl_col_s2_title.setToolTip(tr("lunahook_col_s2_tt"))
         if hasattr(self, "textractor_clear_btn"): self.textractor_clear_btn.setText("✕ " + tr("btn_clear"))
         if hasattr(self, "textractor_install_btn"): self.textractor_install_btn.setText("⚡ " + tr("lunahook_btn_install"))
         if hasattr(self, "_update_textractor_install_status"): self._update_textractor_install_status()
@@ -1120,17 +1201,25 @@ class LunaHookPage(BasePage):
             self.lunahook_log_count_badge.setStyleSheet(f"padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; background-color: {C.get('input_bg', '#1e293b')}; color: {C.get('text_dim', '#94a3b8')};")
         if hasattr(self, "lunahook_log_search") and self.lunahook_log_search:
             self.lunahook_log_search.setStyleSheet(f"background-color: {C.get('input_bg', '#0a0d14')}; border: 1px solid {C.get('border', '#2d3a4f')}; border-radius: 5px; padding: 3px 8px; font-size: 10.5px; min-width: 190px;")
-        if hasattr(self, "lunahook_log_display") and self.lunahook_log_display:
-            self.lunahook_log_display.setStyleSheet(f"""
-                QTextEdit {{
-                    background-color: {C.get('input_bg', '#090b10')};
-                    border: 1px solid {C.get('border', '#1a2233')};
-                    border-radius: 6px;
-                    padding: 6px;
-                    font-family: 'Segoe UI', Consolas;
-                    font-size: 11px;
-                }}
-            """)
+        if hasattr(self, "lbl_col_raw_title"):
+            self.lbl_col_raw_title.setStyleSheet(f"color: {C.get('cyan', '#38bdf8')}; font-weight: bold; font-size: 11px; padding: 2px 0px;")
+        if hasattr(self, "lbl_col_s1_title"):
+            self.lbl_col_s1_title.setStyleSheet(f"color: {C.get('accent_hover', '#a5b4fc')}; font-weight: bold; font-size: 11px; padding: 2px 0px;")
+        if hasattr(self, "lbl_col_s2_title"):
+            self.lbl_col_s2_title.setStyleSheet(f"color: {C.get('green', '#34d399')}; font-weight: bold; font-size: 11px; padding: 2px 0px;")
+
+        for col_edit in [getattr(self, "lunahook_col_raw", None), getattr(self, "lunahook_col_s1", None), getattr(self, "lunahook_col_s2", None)]:
+            if col_edit:
+                col_edit.setStyleSheet(f"""
+                    QTextEdit {{
+                        background-color: {C.get('input_bg', '#090b10')};
+                        border: 1px solid {C.get('border', '#1a2233')};
+                        border-radius: 6px;
+                        padding: 6px;
+                        font-family: 'Segoe UI', Consolas;
+                        font-size: 11px;
+                    }}
+                """)
 
 
     def _build_textractor(self):
@@ -1866,7 +1955,9 @@ class LunaHookPage(BasePage):
         latest = self.lunahook_log_entries[-1]
         text_to_copy = latest.get("stage2") or latest.get("stage1") or latest.get("orig", "")
         if text_to_copy:
-            QApplication.clipboard().setText(text_to_copy)
+            # Copy clean dialogue text without metadata tags
+            clean_text = self._strip_lunahook_tags(text_to_copy)
+            QApplication.clipboard().setText(clean_text)
             if getattr(state, "overlay_instance", None):
                 state.overlay_instance.show_message(tr("lunahook_log_copied"), 2.0)
 
@@ -1877,15 +1968,14 @@ class LunaHookPage(BasePage):
         lines = []
         for e in entries:
             ts = e.get("time", "")
-            hook = e.get("hook", "")
-            orig = e.get("orig", "")
-            s1 = e.get("stage1", "")
-            s2 = e.get("stage2", "")
-            lines.append(f"[{ts}] [{hook}]")
-            if orig: lines.append(f"  JA: {orig}")
-            if s1: lines.append(f"  EN: {s1}")
-            if s2: lines.append(f"  TR: {s2}")
-            lines.append("")
+            orig = self._strip_lunahook_tags(e.get("orig", ""))
+            s1 = self._strip_lunahook_tags(e.get("stage1", ""))
+            s2 = self._strip_lunahook_tags(e.get("stage2", ""))
+            parts = [f"[{ts}]"]
+            if orig: parts.append(f"JA: {orig}")
+            if s1: parts.append(f"EN: {s1}")
+            if s2: parts.append(f"TR: {s2}")
+            lines.append(" | ".join(parts))
         full_text = "\n".join(lines)
         QApplication.clipboard().setText(full_text)
         if getattr(state, "overlay_instance", None):
@@ -1893,78 +1983,396 @@ class LunaHookPage(BasePage):
 
     def on_lunahook_clear_log(self):
         self.lunahook_log_entries.clear()
-        self.lunahook_log_display.clear()
-        self.lunahook_log_count_badge.setText(tr("lunahook_log_count", count=0))
+        if hasattr(self, "lunahook_col_raw") and self.lunahook_col_raw:
+            self.lunahook_col_raw.clear()
+        if hasattr(self, "lunahook_col_s1") and self.lunahook_col_s1:
+            self.lunahook_col_s1.clear()
+        if hasattr(self, "lunahook_col_s2") and self.lunahook_col_s2:
+            self.lunahook_col_s2.clear()
+        self._update_column_counters()
+
+    def _strip_lunahook_tags(self, text):
+        if not text:
+            return ""
+        cleaned = re.sub(r"^(?:\[LunaHook[^\]]*\]\s*)+(?:\[[^\]]+\]\s*)*", "", text, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*\[\d+(?:\.\d+)?s\]$", "", cleaned)
+        return cleaned.strip()
+
+    def _update_column_counters(self):
+        entries = getattr(self, "lunahook_log_entries", [])
+        raw_c = sum(1 for e in entries if e.get("orig"))
+        s1_c = sum(1 for e in entries if e.get("stage1"))
+        s2_c = sum(1 for e in entries if e.get("stage2"))
+        if hasattr(self, "lbl_col_raw_count"): self.lbl_col_raw_count.setText(f"({raw_c})")
+        if hasattr(self, "lbl_col_s1_count"): self.lbl_col_s1_count.setText(f"({s1_c})")
+        if hasattr(self, "lbl_col_s2_count"): self.lbl_col_s2_count.setText(f"({s2_c})")
+        if hasattr(self, "lunahook_log_count_badge"):
+            self.lunahook_log_count_badge.setText(tr("lunahook_log_count", count=len(entries)))
 
     def _filter_lunahook_logs(self, query):
         q = (query or "").strip().lower()
-        self.lunahook_log_display.clear()
+        if hasattr(self, "lunahook_col_raw") and self.lunahook_col_raw: self.lunahook_col_raw.clear()
+        if hasattr(self, "lunahook_col_s1") and self.lunahook_col_s1: self.lunahook_col_s1.clear()
+        if hasattr(self, "lunahook_col_s2") and self.lunahook_col_s2: self.lunahook_col_s2.clear()
         for e in self.lunahook_log_entries:
             if q:
                 combined = f"{e.get('orig','')} {e.get('stage1','')} {e.get('stage2','')} {e.get('hook','')}".lower()
                 if q not in combined:
                     continue
-            self._render_log_entry_html(e)
+            self._render_log_entry_to_columns(e)
 
-    def _render_log_entry_html(self, entry):
+    def _render_log_entry_to_columns(self, entry):
         import html
         import theme
         C = theme.get_colors()
 
         ts = entry.get("time", "")
-        hook = html.escape(entry.get("hook", "Hook"))
-        orig = html.escape(entry.get("orig", ""))
+        hook = html.escape(entry.get("hook", "Hook") or "Hook")
+        orig = html.escape(entry.get("orig", "") or "")
         stage1 = html.escape(entry.get("stage1", "") or "")
         stage2 = html.escape(entry.get("stage2", "") or "")
-        is_manual = entry.get("is_manual", False)
 
         border_col = C.get("border", "#1a2233")
         muted_col = C.get("text_dim", "#94a3b8")
         cyan_col = C.get("cyan", "#38bdf8")
         green_col = C.get("green", "#34d399")
 
-        hk_name = (state.global_binds.get("lunahook_dual_translate") or "F9").upper()
-        if is_manual:
-            meta_badge = f'<span style="color:#34d399; font-weight:bold;">{tr("lunahook_log_manual_badge", lang="TR", key=hk_name)}</span>'
-        else:
-            meta_badge = f'<span style="color:{muted_col};">Hook: {hook}</span>'
-
         timing = entry.get("timing", {})
         s1_t = timing.get("s1_elapsed")
         s2_t = timing.get("s2_elapsed")
-        tot_t = timing.get("total_elapsed")
-        s1_engine = timing.get("s1_engine") or ""
-        s2_engine = timing.get("s2_engine") or ""
-        single_engine = timing.get("engine") or ""
-        s1_tgt = (timing.get("s1_tgt") or getattr(state, "lunahook_stage1_tgt", "en")).upper()
-        s2_tgt = (timing.get("s2_tgt") or getattr(state, "lunahook_stage2_tgt", "tr")).upper()
-        s1_src = (timing.get("s1_src") or getattr(state, "lunahook_stage1_src", "ja")).upper()
+        s1_engine = html.escape(timing.get("s1_engine") or "")
+        s2_engine = html.escape(timing.get("s2_engine") or timing.get("engine") or "")
 
-        tot_badge = f'<span style="color:#38bdf8; font-size:10px; margin-left:6px; font-weight:600;">[{tot_t:.2f}s]</span>' if (tot_t is not None and tot_t > 0) else ''
+        # 1. Render Column 1: Raw Hooked Text
+        if orig and hasattr(self, "lunahook_col_raw") and self.lunahook_col_raw:
+            col1_html = f'<div style="margin-bottom: 6px; padding: 4px 6px; background-color: #0b0e15; border: 1px solid {border_col}; border-radius: 5px;">'
+            col1_html += f'<div style="font-size: 10px; color: {muted_col}; margin-bottom: 2px;">[{ts}] <span style="color: #64748b;">Hook: {hook}</span></div>'
+            col1_html += f'<div style="color: {cyan_col}; font-size: 11px; line-height: 1.3;">{orig}</div>'
+            col1_html += '</div>'
+            self.lunahook_col_raw.append(col1_html)
 
-        entry_html = f'<div style="margin-bottom: 7px; padding: 5px 8px; background-color: #10131d; border: 1px solid {border_col}; border-radius: 5px;">'
-        entry_html += f'<div style="display:flex; justify-content:space-between; font-size:10px; color:{muted_col}; margin-bottom: 2px;">'
-        entry_html += f'<span>[{ts}] {meta_badge}</span>{tot_badge}</div>'
-        entry_html += f'<div style="color:{cyan_col}; font-size:11px; margin-bottom: 1px;">[{s1_src}] <b>{tr("lunahook_log_source")}</b> {orig}</div>'
+        # 2. Render Column 2: Dual Translation Stage 1 Engine Output
+        if stage1 and hasattr(self, "lunahook_col_s1") and self.lunahook_col_s1:
+            s1_badge = f' <span style="color:#64748b;">[{s1_t:.2f}s]</span>' if (s1_t is not None and s1_t > 0) else ''
+            s1_eng_badge = f' <span style="color:#818cf8; font-weight:600;">[{s1_engine}]</span>' if s1_engine else ''
+            col2_html = f'<div style="margin-bottom: 6px; padding: 4px 6px; background-color: #0b0e15; border: 1px solid {border_col}; border-radius: 5px;">'
+            col2_html += f'<div style="font-size: 10px; color: {muted_col}; margin-bottom: 2px;">[{ts}]{s1_eng_badge}{s1_badge}</div>'
+            col2_html += f'<div style="color: #c7d2fe; font-size: 11px; line-height: 1.3;">{stage1}</div>'
+            col2_html += '</div>'
+            self.lunahook_col_s1.append(col2_html)
 
-        if stage1:
-            s1_badge = f' <span style="color:#94a3b8; font-size:10px; font-weight:normal;">[{s1_t:.2f}s]</span>' if (s1_t is not None and s1_t > 0) else ''
-            s1_eng_badge = f' <span style="color:#818cf8; font-size:10px; font-weight:600;">[{s1_engine}]</span>' if s1_engine else ''
-            entry_html += f'<div style="color:#a5b4fc; font-size:11px; margin-bottom: 1px;">[{s1_tgt}] <b>{tr("lunahook_log_stage1", lang=s1_tgt)}</b>{s1_eng_badge} {stage1}{s1_badge}</div>'
+        # 3. Render Column 3: Dual Translation Stage 2 Engine Output
+        if stage2 and hasattr(self, "lunahook_col_s2") and self.lunahook_col_s2:
+            s2_badge = f' <span style="color:#64748b;">[{s2_t:.2f}s]</span>' if (s2_t is not None and s2_t > 0) else ''
+            s2_eng_badge = f' <span style="color:#34d399; font-weight:600;">[{s2_engine}]</span>' if s2_engine else ''
+            col3_html = f'<div style="margin-bottom: 6px; padding: 4px 6px; background-color: #0b0e15; border: 1px solid {border_col}; border-radius: 5px;">'
+            col3_html += f'<div style="font-size: 10px; color: {muted_col}; margin-bottom: 2px;">[{ts}]{s2_eng_badge}{s2_badge}</div>'
+            col3_html += f'<div style="color: {green_col}; font-weight: 600; font-size: 11.5px; line-height: 1.3;">{stage2}</div>'
+            col3_html += '</div>'
+            self.lunahook_col_s2.append(col3_html)
 
-        if stage2:
-            s2_badge = f' <span style="color:#94a3b8; font-size:10px; font-weight:normal;">[{s2_t:.2f}s]</span>' if (s2_t is not None and s2_t > 0) else ''
-            eff_eng = s2_engine or single_engine
-            s2_eng_badge = f' <span style="color:#34d399; font-size:10px; font-weight:600;">[{eff_eng}]</span>' if eff_eng else ''
-            lbl_tag = tr("lunahook_log_stage2", lang=s2_tgt) if stage1 else tr("lunahook_log_trans", default="Çeviri")
-            entry_html += f'<div style="color:{green_col}; font-weight:bold; font-size:11.5px;">[{s2_tgt}] <b>{lbl_tag}</b>{s2_eng_badge} {stage2}{s2_badge}</div>'
-
-        entry_html += '</div>'
-        self.lunahook_log_display.append(entry_html)
-
+        # Autoscroll
         if getattr(self, "lunahook_cb_autoscroll", None) and self.lunahook_cb_autoscroll.isChecked():
-            sb = self.lunahook_log_display.verticalScrollBar()
-            sb.setValue(sb.maximum())
+            for ed in (getattr(self, "lunahook_col_raw", None), getattr(self, "lunahook_col_s1", None), getattr(self, "lunahook_col_s2", None)):
+                if ed:
+                    sb = ed.verticalScrollBar()
+                    sb.setValue(sb.maximum())
+
+    def _render_log_entry_html(self, entry):
+        # Backward-compatibility alias
+        self._render_log_entry_to_columns(entry)
+
+    def _show_column_history_modal(self, col_key):
+        import theme
+        C = theme.get_colors()
+
+        if col_key == "raw":
+            dlg_attr = "_lunahook_raw_dialog"
+            modal_title = tr("lunahook_modal_raw_title")
+            modal_sub_tpl = tr("lunahook_modal_raw_sub")
+            accent_col = C.get("cyan", "#38bdf8")
+            items = [
+                {"id": i + 1, "time": e.get("time", ""), "meta": f"[Hook: {e.get('hook', 'Hook')}]", "text": e.get("orig", "")}
+                for i, e in enumerate(self.lunahook_log_entries) if e.get("orig")
+            ]
+        elif col_key == "s1":
+            dlg_attr = "_lunahook_s1_dialog"
+            modal_title = tr("lunahook_modal_s1_title")
+            modal_sub_tpl = tr("lunahook_modal_s1_sub")
+            accent_col = C.get("accent_hover", "#a5b4fc")
+            items = []
+            for i, e in enumerate(self.lunahook_log_entries):
+                if e.get("stage1"):
+                    t_info = e.get("timing", {})
+                    eng = t_info.get("s1_engine") or ""
+                    elap = t_info.get("s1_elapsed")
+                    t_str = f" [{elap:.2f}s]" if elap else ""
+                    meta_str = f"[{eng}]{t_str}" if eng else ""
+                    items.append({"id": i + 1, "time": e.get("time", ""), "meta": meta_str, "text": e.get("stage1", "")})
+        else:
+            dlg_attr = "_lunahook_s2_dialog"
+            modal_title = tr("lunahook_modal_s2_title")
+            modal_sub_tpl = tr("lunahook_modal_s2_sub")
+            accent_col = C.get("green", "#34d399")
+            items = []
+            for i, e in enumerate(self.lunahook_log_entries):
+                if e.get("stage2"):
+                    t_info = e.get("timing", {})
+                    eng = t_info.get("s2_engine") or t_info.get("engine") or ""
+                    elap = t_info.get("s2_elapsed")
+                    t_str = f" [{elap:.2f}s]" if elap else ""
+                    meta_str = f"[{eng}]{t_str}" if eng else ""
+                    items.append({"id": i + 1, "time": e.get("time", ""), "meta": meta_str, "text": e.get("stage2", "")})
+
+        existing_dialog = getattr(self, dlg_attr, None)
+        if existing_dialog and existing_dialog.isVisible():
+            if existing_dialog.isMinimized():
+                existing_dialog.showNormal()
+            existing_dialog.raise_()
+            existing_dialog.activateWindow()
+            if hasattr(existing_dialog, "refresh_history"):
+                existing_dialog.refresh_history()
+            return
+
+        dialog = CustomDialog(self, title=modal_title, badge="v5.0 Lite", show_min=True, show_max=True)
+        setattr(self, dlg_attr, dialog)
+        dialog.setWindowTitle(modal_title)
+        dialog.resize(600, 650)
+        dialog.setMinimumSize(480, 480)
+        dialog.apply_dialog_theme(C, get_qss())
+
+        main_layout = dialog.content_layout
+
+        # Header
+        hdr_layout = QHBoxLayout()
+        title_lbl = QLabel(modal_title)
+        title_lbl.setStyleSheet(f"color: {accent_col}; font-weight: 700; font-size: 18px; letter-spacing: 0.5px; background: transparent;")
+        hdr_layout.addWidget(title_lbl)
+        hdr_layout.addStretch()
+        main_layout.addLayout(hdr_layout)
+
+        # Subtitle & Status
+        sub_layout = QHBoxLayout()
+        modal_subtitle = QLabel(modal_sub_tpl.replace("{count}", str(len(items))))
+        modal_subtitle.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px; background: transparent;")
+        sub_layout.addWidget(modal_subtitle)
+        sub_layout.addStretch()
+
+        modal_status = QLabel("")
+        modal_status.setStyleSheet(f"color: {accent_col}; font-weight: 600; font-size: 12px; background: transparent;")
+        sub_layout.addWidget(modal_status)
+        main_layout.addLayout(sub_layout)
+
+        sep = QFrame()
+        sep.setFixedHeight(1)
+        sep.setStyleSheet(f"background-color: {C['border']}; margin: 2px 0px;")
+        main_layout.addWidget(sep)
+
+        # Toolbar: Search & Action Buttons
+        ctrl_layout = QHBoxLayout()
+        ctrl_layout.setSpacing(8)
+
+        search_input = QLineEdit()
+        search_input.setPlaceholderText(tr("lunahook_log_search_ph"))
+        search_input.setStyleSheet(f"""
+            QLineEdit {{
+                background-color: {C['input_bg']};
+                border: 1px solid {C['border']};
+                border-radius: 8px;
+                padding: 6px 12px;
+                color: {C['text']};
+                font-size: 12px;
+            }}
+            QLineEdit:focus {{
+                border-color: {C['accent']};
+            }}
+        """)
+        ctrl_layout.addWidget(search_input, 1)
+
+        copy_all_btn = QPushButton(tr("lunahook_btn_copy_all"))
+        copy_all_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {C['card']};
+                border: 1px solid {C['border']};
+                border-radius: 8px;
+                color: {C['text']};
+                padding: 6px 12px;
+                font-size: 12px;
+                font-weight: 500;
+            }}
+            QPushButton:hover {{
+                background-color: {C['card_hover']};
+                border-color: {accent_col};
+                color: {accent_col};
+            }}
+        """)
+
+        def copy_all_action():
+            if items:
+                all_text = "\n".join([item["text"].strip() for item in items if item["text"].strip()])
+                QApplication.clipboard().setText(all_text)
+                modal_status.setText(tr("lunahook_log_copied"))
+                QTimer.singleShot(2500, lambda: modal_status.setText(""))
+        copy_all_btn.clicked.connect(copy_all_action)
+        ctrl_layout.addWidget(copy_all_btn)
+
+        clear_btn = QPushButton(tr("lunahook_btn_clear_log"))
+        clear_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {C['card']};
+                border: 1px solid {C['border']};
+                border-radius: 8px;
+                color: {C['red']};
+                padding: 6px 12px;
+                font-size: 12px;
+                font-weight: 500;
+            }}
+            QPushButton:hover {{
+                background-color: {C['card_hover']};
+                border-color: {C['red']};
+            }}
+        """)
+
+        def clear_action():
+            if col_key == "raw":
+                for e in self.lunahook_log_entries: e["orig"] = ""
+                if hasattr(self, "lunahook_col_raw") and self.lunahook_col_raw: self.lunahook_col_raw.clear()
+            elif col_key == "s1":
+                for e in self.lunahook_log_entries: e["stage1"] = ""
+                if hasattr(self, "lunahook_col_s1") and self.lunahook_col_s1: self.lunahook_col_s1.clear()
+            else:
+                for e in self.lunahook_log_entries: e["stage2"] = ""
+                if hasattr(self, "lunahook_col_s2") and self.lunahook_col_s2: self.lunahook_col_s2.clear()
+            items.clear()
+            dialog.refresh_history()
+            self._update_column_counters()
+            modal_status.setText(tr("lunahook_btn_clear_log"))
+            QTimer.singleShot(2000, lambda: modal_status.setText(""))
+        clear_btn.clicked.connect(clear_action)
+        ctrl_layout.addWidget(clear_btn)
+
+        main_layout.addLayout(ctrl_layout)
+
+        # Scroll Area for history item cards
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setStyleSheet(f"background-color: {C['bg']}; border: none;")
+
+        scroll_content = QWidget()
+        scroll_content.setStyleSheet(f"background-color: {C['bg']};")
+        scroll_layout = QVBoxLayout(scroll_content)
+        scroll_layout.setContentsMargins(0, 4, 4, 4)
+        scroll_layout.setSpacing(8)
+
+        card_widgets = []
+
+        def build_items():
+            while scroll_layout.count():
+                child = scroll_layout.takeAt(0)
+                if child.widget():
+                    child.widget().deleteLater()
+            card_widgets.clear()
+
+            modal_subtitle.setText(modal_sub_tpl.replace("{count}", str(len(items))))
+
+            if not items:
+                empty_lbl = QLabel(tr("lunahook_empty_history"))
+                empty_lbl.setAlignment(Qt.AlignCenter)
+                empty_lbl.setStyleSheet(f"color: {C['text_dim']}; font-size: 13px; margin-top: 50px; background: transparent;")
+                scroll_layout.addWidget(empty_lbl)
+                scroll_layout.addStretch()
+                return
+
+            for itm in items:
+                itm_id = itm["id"]
+                itm_time = itm.get("time", "")
+                itm_meta = itm.get("meta", "")
+                itm_text = itm.get("text", "")
+
+                card = QFrame()
+                card.setObjectName("Card")
+                card.setCursor(Qt.PointingHandCursor)
+                card_l = QVBoxLayout(card)
+                card_l.setContentsMargins(12, 10, 12, 10)
+                card_l.setSpacing(6)
+
+                hdr = QHBoxLayout()
+                hdr.setContentsMargins(0, 0, 0, 0)
+
+                badge = QLabel(f"#{itm_id}")
+                badge.setStyleSheet(f"background-color: {C.get('card_hover', '#1e2536')}; color: {accent_col}; font-weight: bold; font-size: 11px; border-radius: 4px; padding: 2px 8px; border: 1px solid {C['border']};")
+                hdr.addWidget(badge)
+
+                if itm_time:
+                    t_lbl = QLabel(f"[{itm_time}]")
+                    t_lbl.setStyleSheet(f"color: {C['text_muted']}; font-size: 11px; background: transparent;")
+                    hdr.addWidget(t_lbl)
+
+                if itm_meta:
+                    m_lbl = QLabel(itm_meta)
+                    m_lbl.setStyleSheet(f"color: {C['text_dim']}; font-size: 10.5px; background: transparent;")
+                    hdr.addWidget(m_lbl)
+
+                hdr.addStretch()
+
+                copy_lbl = QLabel(tr("lbl_copy"))
+                copy_lbl.setStyleSheet(f"color: {C['text_dim']}; font-size: 11px; font-weight: 500; background: transparent;")
+                hdr.addWidget(copy_lbl)
+
+                card_l.addLayout(hdr)
+
+                body_lbl = QLabel(itm_text)
+                body_lbl.setWordWrap(True)
+                body_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                body_lbl.setStyleSheet(f"color: {C['text']}; font-size: 13px; line-height: 1.35; background: transparent;")
+                card_l.addWidget(body_lbl)
+
+                def make_copy_fn(clean_str, lbl_widget, card_id):
+                    def copy_action(event=None):
+                        QApplication.clipboard().setText(clean_str)
+                        lbl_widget.setText(tr("lbl_copied"))
+                        lbl_widget.setStyleSheet(f"color: {C['green']}; font-size: 11px; font-weight: bold; background: transparent;")
+                        modal_status.setText(f"#{card_id} " + tr("lunahook_log_copied"))
+                        QTimer.singleShot(1500, lambda: (lbl_widget.setText(tr("lbl_copy")), lbl_widget.setStyleSheet(f"color: {C['text_dim']}; font-size: 11px; font-weight: 500; background: transparent;")))
+                        QTimer.singleShot(2500, lambda: modal_status.setText(""))
+                    return copy_action
+
+                card.mousePressEvent = make_copy_fn(itm_text, copy_lbl, itm_id)
+                scroll_layout.addWidget(card)
+                card_widgets.append((card, itm_text))
+
+            scroll_layout.addStretch()
+            if search_input.text():
+                filter_items(search_input.text())
+
+        build_items()
+        dialog.refresh_history = build_items
+
+        scroll.setWidget(scroll_content)
+        main_layout.addWidget(scroll, 1)
+
+        def filter_items(query_str):
+            q = query_str.lower().strip()
+            for card, text_val in card_widgets:
+                if not q or q in text_val.lower():
+                    card.show()
+                else:
+                    card.hide()
+
+        search_input.textChanged.connect(filter_items)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def show_lunahook_raw_history(self):
+        self._show_column_history_modal("raw")
+
+    def show_lunahook_s1_history(self):
+        self._show_column_history_modal("s1")
+
+    def show_lunahook_s2_history(self):
+        self._show_column_history_modal("s2")
 
     def _on_service_thread_discovered(self, thread_info):
         def _ui_update():
@@ -2001,8 +2409,14 @@ class LunaHookPage(BasePage):
                 self._filter_lunahook_logs(self.lunahook_log_search.text())
             else:
                 self.lunahook_log_entries.append(entry)
-                self._render_log_entry_html(entry)
-                self.lunahook_log_count_badge.setText(tr("lunahook_log_count", count=len(self.lunahook_log_entries)))
+                self._render_log_entry_to_columns(entry)
+                self._update_column_counters()
+
+            # Refresh modals if open
+            for dlg_name in ["_lunahook_raw_dialog", "_lunahook_s1_dialog", "_lunahook_s2_dialog"]:
+                active_dlg = getattr(self, dlg_name, None)
+                if active_dlg and active_dlg.isVisible() and hasattr(active_dlg, "refresh_history"):
+                    active_dlg.refresh_history()
 
         state.ui_queue.put(_ui_update)
 
