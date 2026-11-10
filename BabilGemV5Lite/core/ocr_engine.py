@@ -1760,7 +1760,7 @@ class InpaintContext:
         self.err = err
 
 
-def prepare_lunahook_inpaint_context(seq_id=None, region=None, is_only_dots=False):
+def prepare_lunahook_inpaint_context(seq_id=None, region=None, is_only_dots=False, is_stage2=False):
     """
     Captures the dedicated LunaHook inpaint dialogue region, detects text boxes via fast detection
     (without CRNN recognition score filtering), dilates the mask, and inpaints original characters.
@@ -1791,8 +1791,9 @@ def prepare_lunahook_inpaint_context(seq_id=None, region=None, is_only_dots=Fals
             th = int(region[3] - region[1])
             geom = [tx, ty, tw, th]
 
-            # Safely capture game dialogue screen
-            frame = capture_screen(region=region, hide_overlays=True, restore_overlays=True)
+            # Suppress overlay restoration on Stage 2 to prevent flickering previous overlay text
+            restore_ov = False if is_stage2 else True
+            frame = capture_screen(region=region, hide_overlays=True, restore_overlays=restore_ov)
             if frame is None or frame.size == 0:
                 log_sys("[WARN] [LunaHook Inpaint] Failed to capture region frame.")
                 return InpaintContext(failed=True, err="capture_failed", seq_id=seq_id, geom=geom)
@@ -1837,9 +1838,14 @@ def prepare_lunahook_inpaint_context(seq_id=None, region=None, is_only_dots=Fals
                 text_groups = group_text_lines(valid_boxes)
 
             if not text_groups:
+                clean_img = frame.copy()
+                state.lunahook_clean_bg = clean_img.copy()
+                state.lunahook_clean_bg_seq_id = seq_id or getattr(state, "lunahook_current_sequence_id", 0)
+                state.lunahook_last_text_groups = []
+                state.lunahook_last_geom = geom
                 return InpaintContext(
                     frame=frame,
-                    clean_img=frame.copy(),
+                    clean_img=clean_img,
                     text_groups=[],
                     geom=geom,
                     seq_id=seq_id,
@@ -1925,7 +1931,7 @@ def finish_lunahook_inpaint_render(translated_text, inpaint_ctx, seq_id=None, is
             if clean_bg is not None and clean_bg.shape[:2] == (th, tw):
                 clean_img = clean_bg.copy()
             else:
-                captured = capture_screen(region=region, hide_overlays=True, restore_overlays=True)
+                captured = capture_screen(region=region, hide_overlays=True, restore_overlays=False)
                 clean_img = captured if (captured is not None and captured.size > 0) else np.full((th, tw, 3), 20, dtype=np.uint8)
             inpaint_ctx = InpaintContext(
                 frame=clean_img,
@@ -1975,6 +1981,12 @@ def finish_lunahook_inpaint_render(translated_text, inpaint_ctx, seq_id=None, is
             # Preserve tight alpha mask from draw_lunahook_inpaint_text;
             # areas outside active text band (character limbs, clothing, artwork) remain 100% transparent.
             new_patch = t_img_rgba
+
+            # Cache cleaned background and metadata to guarantee instant Stage 2 envelope reuse
+            state.lunahook_clean_bg = clean_img.copy()
+            state.lunahook_clean_bg_seq_id = seq_id or getattr(state, "lunahook_current_sequence_id", 0)
+            state.lunahook_last_text_groups = text_groups
+            state.lunahook_last_geom = geom
 
             state.accumulated_inpaint_canvas = new_patch
             state.accumulated_envelopes = [envelope]
@@ -2047,8 +2059,9 @@ def render_lunahook_inpaint(translated_text, is_stage2=False, seq_id=None, is_on
 
     # Fast path for Stage 2 Dual Translate: Reuse Stage 1 cleaned background & envelopes
     cached_bg = getattr(state, "lunahook_clean_bg", None)
-    cached_seq = getattr(state, "lunahook_clean_bg_seq_id", 0)
-    if is_stage2 and cached_bg is not None and (seq_id is None or cached_seq == seq_id) and getattr(state, "lunahook_last_geom", None) == geom:
+    cached_geom = getattr(state, "lunahook_last_geom", None)
+    is_geom_match = (cached_geom == geom) or (cached_bg is not None and cached_bg.shape[:2] == (th, tw))
+    if is_stage2 and cached_bg is not None and is_geom_match:
         ctx = InpaintContext(
             frame=None,
             clean_img=cached_bg.copy(),
@@ -2062,8 +2075,8 @@ def render_lunahook_inpaint(translated_text, is_stage2=False, seq_id=None, is_on
         return
 
     if is_stage2:
-        # Stage 2 called without cached background: prepare fresh inpaint context instead of falling back to subtitle box
-        inpaint_ctx = prepare_lunahook_inpaint_context(seq_id=seq_id, region=region, is_only_dots=is_only_dots)
+        # Fallback for Stage 2 without cached background: prepare context without restoring old overlay
+        inpaint_ctx = prepare_lunahook_inpaint_context(seq_id=seq_id, region=region, is_only_dots=is_only_dots, is_stage2=True)
         finish_lunahook_inpaint_render(clean_text, inpaint_ctx, seq_id=seq_id, is_only_dots=is_only_dots)
         return
 

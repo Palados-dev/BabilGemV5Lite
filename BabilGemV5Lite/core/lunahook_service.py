@@ -1213,9 +1213,7 @@ class LunaHookService:
 
                 state.last_lunahook_orig_text = final_text
                 state.last_lunahook_thread_info = t_info
-                # Invalidate stale inpaint background cache and canvases from prior sentence sequences
-                state.lunahook_clean_bg = None
-                state.lunahook_clean_bg_seq_id = 0
+                # Clear previous canvas envelopes for new translation pass
                 state.accumulated_inpaint_canvas = None
                 state.accumulated_envelopes = []
                 state.last_rendered_envelopes = []
