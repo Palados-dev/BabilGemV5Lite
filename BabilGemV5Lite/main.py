@@ -151,6 +151,10 @@ def main():
         splash.set_status("splash_loading_models", 90, "AOT-GAN DirectML")
         import core.manga_aot_utils as manga_aot_utils
         manga_aot_utils.load_manga_aot()
+    elif getattr(state, "inpaint_engine", "") == "lama":
+        splash.set_status("splash_loading_models", 90, "LaMa DirectML")
+        import core.lama_utils as lama_utils
+        lama_utils.load_lama()
 
     if getattr(state, "auto_load_local_model", False) and (
         getattr(state, "translation_engine", "").startswith("local_")

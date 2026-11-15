@@ -1112,6 +1112,23 @@ class BabilApp(QMainWindow):
                 self.live_inpaint_cb.blockSignals(True)
                 self.live_inpaint_cb.setChecked(getattr(state, "live_inpaint_mode", False))
                 self.live_inpaint_cb.blockSignals(False)
+            if hasattr(self, "pages") and "lunahook" in self.pages:
+                luna_p = self.pages["lunahook"]
+                curr_inp_eng = getattr(state, "inpaint_engine", "manga_aot")
+                rb_map = {
+                    "cv2": getattr(luna_p, "inpaint_engine_cv2_rb", None),
+                    "manga_aot": getattr(luna_p, "inpaint_engine_aot_rb", None),
+                    "lama": getattr(luna_p, "inpaint_engine_lama_rb", None),
+                }
+                for rb in rb_map.values():
+                    if rb is not None:
+                        rb.blockSignals(True)
+                target_rb = rb_map.get(curr_inp_eng) or rb_map.get("manga_aot")
+                if target_rb is not None:
+                    target_rb.setChecked(True)
+                for rb in rb_map.values():
+                    if rb is not None:
+                        rb.blockSignals(False)
             if hasattr(self, 'live_keep_visible_cb'):
                 self.live_keep_visible_cb.blockSignals(True)
                 self.live_keep_visible_cb.setChecked(getattr(state, "live_sub_keep_visible", False))

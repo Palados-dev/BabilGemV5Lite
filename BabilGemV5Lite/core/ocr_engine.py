@@ -208,8 +208,8 @@ def toggle_ocr_engine():
 
 def perform_inpaint(frame, current_mask):
     """
-    Performs image inpainting using AI AOT-GAN (DirectML GPU) or fast OpenCV Telea algorithm (CPU)
-    based on state.inpaint_engine.
+    Performs image inpainting using AOT-GAN (DirectML), LaMa (DirectML),
+    or fast OpenCV Telea (CPU) based on state.inpaint_engine.
     """
     if current_mask is None or current_mask.size == 0 or np.count_nonzero(current_mask) == 0:
         return frame.copy()
@@ -314,6 +314,117 @@ def perform_inpaint(frame, current_mask):
                 return cleaned
             except Exception as e:
                 log_sys(f"[ERROR] [AOT-GAN] Inpainting failed: {e}")
+
+    # 1b. AI LaMa Inpainting (DirectML GPU - 512x512 context window with Gaussian blend)
+    elif engine == "lama":
+        if getattr(state, "lama_inpaint", None) is None and not getattr(state, "lama_loading", False):
+            import core.lama_utils as lama_utils
+            lama_utils.load_lama()
+
+        if getattr(state, "lama_inpaint", None) is not None and not getattr(state, "lama_loading", False):
+            try:
+                cleaned = frame.copy()
+                img_h, img_w = frame.shape[:2]
+
+                kernel_group = cv2.getStructuringElement(cv2.MORPH_RECT, (16, 8))
+                group_mask = cv2.dilate(dilated_full_mask, kernel_group, iterations=1)
+                contours, _ = cv2.findContours(group_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+                padding = 12
+                raw_rects = []
+                for cnt in contours:
+                    x, y, w, h = cv2.boundingRect(cnt)
+                    x1 = max(0, x - padding)
+                    y1 = max(0, y - padding)
+                    x2 = min(img_w, x + w + padding)
+                    y2 = min(img_h, y + h + padding)
+                    if (x2 - x1) >= 5 and (y2 - y1) >= 5:
+                        raw_rects.append([x1, y1, x2, y2])
+
+                merged_rects = []
+                for rect in raw_rects:
+                    rx1, ry1, rx2, ry2 = rect
+                    merged = False
+                    for idx, m in enumerate(merged_rects):
+                        mx1, my1, mx2, my2 = m
+                        gap_x = max(0, max(rx1 - mx2, mx1 - rx2))
+                        gap_y = max(0, max(ry1 - my2, my1 - my2))
+                        if gap_x <= 32 and gap_y <= 14:
+                            ux1, uy1 = min(mx1, rx1), min(my1, ry1)
+                            ux2, uy2 = max(mx2, rx2), max(my2, ry2)
+                            area_sum = ((mx2 - mx1) * (my2 - my1)) + ((rx2 - rx1) * (ry2 - ry1))
+                            area_union = (ux2 - ux1) * (uy2 - uy1)
+                            fits_window = max(ux2 - ux1, uy2 - uy1) <= 512
+                            if fits_window or area_union <= max(area_sum * 1.6, 65536):
+                                merged_rects[idx] = [ux1, uy1, ux2, uy2]
+                                merged = True
+                                break
+                    if not merged:
+                        merged_rects.append(rect)
+
+                feather_dilate_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+                remaining_mask = dilated_full_mask.copy()
+                for x1, y1, x2, y2 in merged_rects:
+                    box_w = x2 - x1
+                    box_h = y2 - y1
+                    if box_w < 5 or box_h < 5:
+                        continue
+
+                    # Expand context symmetrically from real frame so LaMa sees rich surrounding texture
+                    ctx_pad = max(36, min(72, max(box_w, box_h) // 3))
+                    cx1 = max(0, x1 - ctx_pad)
+                    cy1 = max(0, y1 - ctx_pad)
+                    cx2 = min(img_w, x2 + ctx_pad)
+                    cy2 = min(img_h, y2 + ctx_pad)
+
+                    crop_img = cleaned[cy1:cy2, cx1:cx2]
+                    crop_mask = remaining_mask[cy1:cy2, cx1:cx2]
+                    if cv2.countNonZero(crop_mask) == 0:
+                        continue
+
+                    with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
+                        inpainted_crop = state.lama_inpaint(crop_img, crop_mask)
+
+                    if inpainted_crop is not None and inpainted_crop.size > 0:
+                        h_crop, w_crop = crop_img.shape[:2]
+                        if inpainted_crop.shape[:2] != (h_crop, w_crop):
+                            inpainted_crop = cv2.resize(inpainted_crop, (w_crop, h_crop), interpolation=cv2.INTER_LANCZOS4)
+
+                        if len(frame.shape) == 3 and len(inpainted_crop.shape) == 2:
+                            inpainted_crop = cv2.cvtColor(inpainted_crop, cv2.COLOR_GRAY2BGR)
+                        elif len(frame.shape) == 3 and inpainted_crop.shape[2] != frame.shape[2]:
+                            if frame.shape[2] == 3 and inpainted_crop.shape[2] == 4:
+                                inpainted_crop = cv2.cvtColor(inpainted_crop, cv2.COLOR_BGRA2BGR)
+                            elif frame.shape[2] == 4 and inpainted_crop.shape[2] == 3:
+                                inpainted_crop = cv2.cvtColor(inpainted_crop, cv2.COLOR_BGR2BGRA)
+
+                        # Ramp only interior crop edges so text touching frame borders is fully erased
+                        top_r = np.arange(h_crop, dtype=np.float32).clip(0, 10) / 10.0 if cy1 > 0 else np.ones(h_crop, dtype=np.float32)
+                        bot_r = np.arange(h_crop, dtype=np.float32)[::-1].clip(0, 10) / 10.0 if cy2 < img_h else np.ones(h_crop, dtype=np.float32)
+                        left_r = np.arange(w_crop, dtype=np.float32).clip(0, 10) / 10.0 if cx1 > 0 else np.ones(w_crop, dtype=np.float32)
+                        right_r = np.arange(w_crop, dtype=np.float32)[::-1].clip(0, 10) / 10.0 if cx2 < img_w else np.ones(w_crop, dtype=np.float32)
+                        edge_alpha = np.outer(np.minimum(top_r, bot_r), np.minimum(left_r, right_r)).astype(np.float32)
+
+                        # Dilate + Gaussian blur keeps unmasked background 100% original and feathers edges
+                        expanded_mask = cv2.dilate(crop_mask, feather_dilate_kernel, iterations=1)
+                        blur_k = (7, 7) if max(h_crop, w_crop) > 512 else (5, 5)
+                        smooth_mask = cv2.GaussianBlur(expanded_mask, blur_k, 0).astype(np.float32) / 255.0
+
+                        if len(crop_img.shape) == 3:
+                            edge_alpha = np.expand_dims(edge_alpha, axis=-1)
+                            smooth_mask = np.expand_dims(smooth_mask, axis=-1)
+
+                        final_alpha = smooth_mask * edge_alpha
+                        blended_crop = (
+                            inpainted_crop.astype(np.float32) * final_alpha
+                            + crop_img.astype(np.float32) * (1.0 - final_alpha)
+                        ).astype(np.uint8)
+                        cleaned[cy1:cy2, cx1:cx2] = blended_crop
+                        remaining_mask[cy1:cy2, cx1:cx2] = 0
+
+                return cleaned
+            except Exception as e:
+                log_sys(f"[ERROR] [LaMa] Inpainting failed: {e}")
 
     # 2. Fast OpenCV Telea Inpainting (CPU - Bounding-Box Cropped)
     try:
@@ -1555,6 +1666,19 @@ def release_ocr_and_inpaint_vram():
                 pass
             state.manga_aot = None
         state.manga_aot_loading = False
+
+        # 2b. Unload LaMa safely
+        m_lama = getattr(state, "lama_inpaint", None)
+        if m_lama is not None:
+            try:
+                if hasattr(m_lama, "sess"):
+                    m_lama.sess = None
+                if hasattr(m_lama, "enabled"):
+                    m_lama.enabled = False
+            except Exception:
+                pass
+            state.lama_inpaint = None
+        state.lama_loading = False
 
         # 3. Garbage collection
         gc.collect()

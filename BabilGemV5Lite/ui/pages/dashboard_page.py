@@ -250,6 +250,7 @@ class DashboardPage(BasePage):
         toggles_data = [
             ("cv2_inpaint", "mode_cv2_inpaint", "mode_cv2_inpaint_desc", self._qt_cv2inpaint),
             ("manga_aot", "mode_manga_aot", "mode_manga_aot_desc", self._qt_manga_aot),
+            ("lama_inpaint", "mode_lama_inpaint", "mode_lama_inpaint_desc", self._qt_lama),
             ("box_translate", "mode_box_translate", "mode_box_translate_desc", self._qt_box_translate),
             ("live_inpaint", "mode_live_inpaint", "mode_live_inpaint_desc", self._qt_live_inpaint),
             ("live_sub",  "mode_live_sub", "mode_live_sub_desc", self._qt_live),
@@ -312,6 +313,7 @@ class DashboardPage(BasePage):
         toggles_data = [
             ("cv2_inpaint", "mode_cv2_inpaint", "mode_cv2_inpaint_desc"),
             ("manga_aot", "mode_manga_aot", "mode_manga_aot_desc"),
+            ("lama_inpaint", "mode_lama_inpaint", "mode_lama_inpaint_desc"),
             ("box_translate", "mode_box_translate", "mode_box_translate_desc"),
             ("live_inpaint", "mode_live_inpaint", "mode_live_inpaint_desc"),
             ("live_sub",  "mode_live_sub", "mode_live_sub_desc"),
@@ -398,12 +400,36 @@ class DashboardPage(BasePage):
             state.ui_queue.put(lambda: state.out_instance.hide_overlay())
         if getattr(state, "live_inpaint_instance", None):
             state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
+        if getattr(state, "lama_inpaint", None) is not None:
+            import core.lama_utils as lama_utils
+            lama_utils.unload_lama()
+            log_sys("[System] LaMa model cleared from VRAM.")
         log_sys("[System] Inpaint: AOT-GAN")
         if getattr(state, "manga_aot", None) is None:
             def _load():
                 import core.manga_aot_utils as manga_aot_utils
                 manga_aot_utils.load_manga_aot()
             threading.Thread(target=_load, daemon=True).start()
+        config.save_config()
+        self.refresh_dashboard()
+        self._sync_settings()
+
+    def _qt_lama(self):
+        state.use_cv2_inpaint = True
+        state.inpaint_engine = "lama"
+        state.box_refresh_active = False
+        if state.out_instance:
+            state.ui_queue.put(lambda: state.out_instance.hide_overlay())
+        if getattr(state, "live_inpaint_instance", None):
+            state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
+        if getattr(state, "manga_aot", None) is not None:
+            import core.manga_aot_utils as manga_aot_utils
+            manga_aot_utils.unload_manga_aot()
+            log_sys("[System] AOT-GAN model cleared from VRAM.")
+        log_sys("[System] Inpaint: LaMa AI (DirectML)")
+        if getattr(state, "lama_inpaint", None) is None:
+            import core.lama_utils as lama_utils
+            lama_utils.load_lama()
         config.save_config()
         self.refresh_dashboard()
         self._sync_settings()
@@ -417,10 +443,10 @@ class DashboardPage(BasePage):
         if getattr(state, "live_inpaint_instance", None):
             state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
         log_sys("[System] Inpaint: CV2 Inpaint")
-        if getattr(state, "manga_aot", None) is not None:
+        if getattr(state, "manga_aot", None) is not None or getattr(state, "lama_inpaint", None) is not None:
             from core.ocr_engine import release_ocr_and_inpaint_vram
             release_ocr_and_inpaint_vram()
-            log_sys("[System] AOT-GAN model cleared from VRAM.")
+            log_sys("[System] AI Inpaint model cleared from VRAM.")
         config.save_config()
         self.refresh_dashboard()
         self._sync_settings()
@@ -439,10 +465,10 @@ class DashboardPage(BasePage):
         if getattr(state, "live_inpaint_instance", None):
             state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
         log_sys("[System] Inpaint Off: Overlay")
-        if getattr(state, "manga_aot", None) is not None:
+        if getattr(state, "manga_aot", None) is not None or getattr(state, "lama_inpaint", None) is not None:
             from core.ocr_engine import release_ocr_and_inpaint_vram
             release_ocr_and_inpaint_vram()
-            log_sys("[System] AOT-GAN model cleared from VRAM.")
+            log_sys("[System] AI Inpaint model cleared from VRAM.")
         config.save_config()
         self.refresh_dashboard()
         self._sync_settings()
@@ -809,7 +835,7 @@ class DashboardPage(BasePage):
                 self.dash_ocr_count.setText(ocr_cnt_str)
                 self._dash_cache["ocr_cnt"] = ocr_cnt_str
             
-            inpaint_active = getattr(state, "use_cv2_inpaint", True) and (getattr(state, "inpaint_engine", "manga_aot") in ["cv2", "manga_aot"])
+            inpaint_active = getattr(state, "use_cv2_inpaint", True) and (getattr(state, "inpaint_engine", "manga_aot") in ["cv2", "manga_aot", "lama"])
             modes = [
                 ("inpaint", tr("mode_inpaint_label"), inpaint_active),
                 ("live_inpaint", tr("mode_live_inpaint"), getattr(state, "live_inpaint_mode", False)),
@@ -839,6 +865,7 @@ class DashboardPage(BasePage):
                 "live_inpaint": getattr(state, "live_inpaint_mode", False),
                 "cv2_inpaint": getattr(state, "use_cv2_inpaint", True) and getattr(state, "inpaint_engine", "manga_aot") == "cv2",
                 "manga_aot": getattr(state, "use_cv2_inpaint", True) and getattr(state, "inpaint_engine", "manga_aot") == "manga_aot",
+                "lama_inpaint": getattr(state, "use_cv2_inpaint", True) and getattr(state, "inpaint_engine", "manga_aot") == "lama",
                 "box_translate": not getattr(state, "use_cv2_inpaint", True),
                 "tsuki_mod": getattr(state, "live_sub_tsuki_mode", False),
                 "target_word": getattr(state, "word_learning_enabled", False),

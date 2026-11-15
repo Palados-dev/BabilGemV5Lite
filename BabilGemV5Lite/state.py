@@ -32,10 +32,12 @@ chrome_daemon_mode = True
 
 auto_hide_enabled = False
 auto_hide_delay = 1.5
-inpaint_engine = "manga_aot" # "manga_aot" or "cv2"
+inpaint_engine = "manga_aot" # "manga_aot", "lama", or "cv2"
 use_cv2_inpaint = True # True = Inpaint on Screen, False = BoxTranslate (Subtitle Box)
 manga_aot = None
 manga_aot_loading = False
+lama_inpaint = None
+lama_loading = False
 box_refresh_active = False
 box_refresh_blocks = []
 live_subtitle_mode = False

@@ -4,6 +4,25 @@ import state
 from core.manga_aot_onnx import MangaAotONNX
 from ui.logger import log_sys
 
+def unload_manga_aot():
+    """Releases only the AOT-GAN ONNX session from RAM/VRAM without unloading OCR."""
+    import gc
+
+    with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
+        inst = getattr(state, "manga_aot", None)
+        if inst is not None:
+            try:
+                if hasattr(inst, "sess"):
+                    inst.sess = None
+                if hasattr(inst, "enabled"):
+                    inst.enabled = False
+            except Exception:
+                pass
+            state.manga_aot = None
+        state.manga_aot_loading = False
+        gc.collect()
+
+
 def load_manga_aot():
     if getattr(state, "manga_aot", None) is not None or getattr(state, "manga_aot_loading", False):
         return

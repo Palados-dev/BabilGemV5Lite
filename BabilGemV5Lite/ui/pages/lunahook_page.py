@@ -437,20 +437,29 @@ class LunaHookPage(BasePage):
         self.inpaint_engine_aot_rb.setToolTip(tr("lunahook_inpaint_deep_ai_desc"))
         self.inpaint_engine_aot_rb.setStyleSheet("font-size: 11.5px;")
 
+        self.inpaint_engine_lama_rb = QRadioButton(tr("lunahook_inpaint_lama"))
+        self.inpaint_engine_lama_rb.setToolTip(tr("lunahook_inpaint_lama_desc"))
+        self.inpaint_engine_lama_rb.setStyleSheet("font-size: 11.5px;")
+
         self.inpaint_engine_group.addButton(self.inpaint_engine_cv2_rb, 0)
         self.inpaint_engine_group.addButton(self.inpaint_engine_aot_rb, 1)
+        self.inpaint_engine_group.addButton(self.inpaint_engine_lama_rb, 2)
 
         curr_inp_eng = getattr(state, "inpaint_engine", "manga_aot")
         if curr_inp_eng == "cv2":
             self.inpaint_engine_cv2_rb.setChecked(True)
+        elif curr_inp_eng == "lama":
+            self.inpaint_engine_lama_rb.setChecked(True)
         else:
             self.inpaint_engine_aot_rb.setChecked(True)
 
         self.inpaint_engine_cv2_rb.toggled.connect(self.on_lunahook_inpaint_engine_changed)
         self.inpaint_engine_aot_rb.toggled.connect(self.on_lunahook_inpaint_engine_changed)
+        self.inpaint_engine_lama_rb.toggled.connect(self.on_lunahook_inpaint_engine_changed)
 
         inpaint_panel_l.addWidget(self.inpaint_engine_cv2_rb)
         inpaint_panel_l.addWidget(self.inpaint_engine_aot_rb)
+        inpaint_panel_l.addWidget(self.inpaint_engine_lama_rb)
         inpaint_panel_l.addStretch()
 
         self.lunahook_select_region_btn = QPushButton(tr("lunahook_btn_select_region"))
@@ -987,6 +996,9 @@ class LunaHookPage(BasePage):
         if hasattr(self, "inpaint_engine_aot_rb"):
             self.inpaint_engine_aot_rb.setText(tr("lunahook_inpaint_deep_ai"))
             self.inpaint_engine_aot_rb.setToolTip(tr("lunahook_inpaint_deep_ai_desc"))
+        if hasattr(self, "inpaint_engine_lama_rb"):
+            self.inpaint_engine_lama_rb.setText(tr("lunahook_inpaint_lama"))
+            self.inpaint_engine_lama_rb.setToolTip(tr("lunahook_inpaint_lama_desc"))
         if hasattr(self, "lunahook_select_region_btn"): self.lunahook_select_region_btn.setText(tr("lunahook_btn_select_region"))
 
         # Dual Translation Card
@@ -1612,14 +1624,36 @@ class LunaHookPage(BasePage):
             if getattr(state, "out_instance", None):
                 state.out_instance.hide()
 
-    def on_lunahook_inpaint_engine_changed(self):
+    def on_lunahook_inpaint_engine_changed(self, checked=True):
+        if not checked:
+            return
         is_cv2 = hasattr(self, "inpaint_engine_cv2_rb") and self.inpaint_engine_cv2_rb.isChecked()
-        state.inpaint_engine = "cv2" if is_cv2 else "manga_aot"
-        if is_cv2 and getattr(state, "manga_aot", None) is not None:
-            from core.ocr_engine import release_ocr_and_inpaint_vram
-            release_ocr_and_inpaint_vram()
+        is_lama = hasattr(self, "inpaint_engine_lama_rb") and self.inpaint_engine_lama_rb.isChecked()
+        if is_cv2:
+            state.inpaint_engine = "cv2"
+            if getattr(state, "manga_aot", None) is not None or getattr(state, "lama_inpaint", None) is not None:
+                from core.ocr_engine import release_ocr_and_inpaint_vram
+                release_ocr_and_inpaint_vram()
+        elif is_lama:
+            state.inpaint_engine = "lama"
+            if getattr(state, "manga_aot", None) is not None:
+                import core.manga_aot_utils as manga_aot_utils
+                manga_aot_utils.unload_manga_aot()
+            if getattr(state, "lama_inpaint", None) is None:
+                import core.lama_utils as lama_utils
+                lama_utils.load_lama()
+        else:
+            state.inpaint_engine = "manga_aot"
+            if getattr(state, "lama_inpaint", None) is not None:
+                import core.lama_utils as lama_utils
+                lama_utils.unload_lama()
+            if getattr(state, "manga_aot", None) is None:
+                import core.manga_aot_utils as manga_aot_utils
+                manga_aot_utils.load_manga_aot()
         import config
         config.save_config()
+        if hasattr(self, "refresh_dashboard"):
+            self.refresh_dashboard()
 
     def on_lunahook_select_region_clicked(self):
         new_region = select_region("LunaHook Inpaint")
