@@ -481,7 +481,7 @@ def take_dual_screenshot():
                 log_sys(f"[INFO] [Capture] Dual screenshots saved ({ext.upper()} Q={quality}): {processed_path}")
             
             if state.overlay_instance:
-                state.ui_queue.put(lambda: state.overlay_instance.show_message(msg, 0.5))
+                state.ui_queue.put(lambda: state.overlay_instance.show_message(msg))
                 
         except Exception as e:
             import traceback

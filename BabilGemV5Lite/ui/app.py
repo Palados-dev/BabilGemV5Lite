@@ -948,14 +948,6 @@ class BabilApp(QMainWindow):
             self.pages["lunahook"]._update_textractor_install_status()
         if hasattr(self, "textractor_install_btn") and self.textractor_install_btn:
             self.textractor_install_btn.setStyleSheet(f"background-color: {C.get('accent', '#7c5cfc')}; color: white; padding: 4px 10px; font-weight: bold; border-radius: 6px; font-size: 11px;")
-        if hasattr(self, "lunahook_mode_strip") and self.lunahook_mode_strip:
-            self.lunahook_mode_strip.setStyleSheet(f"""
-                background-color: {C.get('input_bg', '#0c0f17')};
-                border: 1px solid {C.get('border', '#1e293b')};
-                border-radius: 6px;
-            """)
-        if hasattr(self, "textractor_mode_info") and self.textractor_mode_info:
-            self.textractor_mode_info.setStyleSheet(f"color: {C.get('text_dim', '#94a3b8')}; font-size: 10px;")
         if hasattr(self, "lunahook_proc_box") and self.lunahook_proc_box:
             self.lunahook_proc_box.setStyleSheet(f"background-color: {C.get('input_bg', '#0c0f17')}; border: 1px solid {C.get('border', '#1e293b')}; border-radius: 8px;")
         if hasattr(self, "lunahook_launch_btn") and self.lunahook_launch_btn:

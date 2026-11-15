@@ -53,6 +53,7 @@ def save_config():
         "word_learning_interval": getattr(state, "word_learning_interval", 5.0),
         "in_game_word_translate": getattr(state, "in_game_word_translate", False),
         "word_overlay_delay": getattr(state, "word_overlay_delay", 1.5),
+        "notification_overlay_delay": getattr(state, "notification_overlay_delay", 1.5),
         "target_word_debounce_delay": getattr(state, "target_word_debounce_delay", 0.4),
         "live_subtitle_keep_alive": getattr(state, "live_subtitle_keep_alive", 1.5),
         "live_subtitle_text_color": getattr(state, "live_subtitle_text_color", "Yellow"),
@@ -238,6 +239,7 @@ def load_config():
                 state.word_learning_interval = data.get("word_learning_interval", 5.0)
                 state.in_game_word_translate = data.get("in_game_word_translate", False)
                 state.word_overlay_delay = data.get("word_overlay_delay", 1.5)
+                state.notification_overlay_delay = float(data.get("notification_overlay_delay", 1.5))
                 state.target_word_debounce_delay = data.get("target_word_debounce_delay", 0.4)
                 state.live_subtitle_keep_alive = data.get("live_subtitle_keep_alive", 1.5)
                 state.live_subtitle_text_color = data.get("live_subtitle_text_color", "Yellow")

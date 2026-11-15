@@ -112,32 +112,6 @@ class LunaHookPage(BasePage):
         self.textractor_install_btn.clicked.connect(self.on_textractor_install_clicked)
         row1_l.addWidget(self.textractor_install_btn)
         top_l.addWidget(row1)
-
-        # Row 2: Dedicated Hook Mode & VRAM Management Banner
-        mode_strip = QWidget()
-        self.lunahook_mode_strip = mode_strip
-        mode_strip_l = QHBoxLayout(mode_strip)
-        mode_strip_l.setContentsMargins(10, 5, 10, 5)
-        mode_strip_l.setSpacing(10)
-        mode_strip.setStyleSheet(f"""
-            background-color: {C.get('card_bg', '#181b24')};
-            border: 1px solid {C.get('border', '#2a2e3d')};
-            border-radius: 6px;
-        """)
-
-        self.textractor_mode_cb = QCheckBox(tr("lunahook_toggle_mode"))
-        self.textractor_mode_cb.setToolTip(tr("lunahook_toggle_mode_desc"))
-        self.textractor_mode_cb.setChecked(getattr(state, "lunahook_mode", getattr(state, "textractor_mode", False)))
-        self.textractor_mode_cb.toggled.connect(self.on_textractor_mode_toggled)
-        self.textractor_mode_cb.setStyleSheet("font-weight: bold; font-size: 11px;")
-        mode_strip_l.addWidget(self.textractor_mode_cb)
-
-        self.textractor_mode_info = QLabel("⚡ " + tr("lunahook_vram_notice"))
-        self.textractor_mode_info.setStyleSheet(f"color: {C.get('text_dim', '#94a3b8')}; font-size: 10px;")
-        mode_strip_l.addWidget(self.textractor_mode_info)
-        mode_strip_l.addStretch()
-
-        top_l.addWidget(mode_strip)
         layout.addWidget(top_bar)
 
         # Scroll Area: vertical scrolling
@@ -947,11 +921,6 @@ class LunaHookPage(BasePage):
         if hasattr(self, "textractor_title_lbl"): self.textractor_title_lbl.setText(tr("lunahook_title"))
         if hasattr(self, "textractor_title_lbl"): self.textractor_title_lbl.setToolTip(tr("lunahook_subtitle"))
         if hasattr(self, "textractor_sub_lbl"): self.textractor_sub_lbl.setText(tr("lunahook_subtitle"))
-        if hasattr(self, "textractor_mode_cb"):
-            self.textractor_mode_cb.setText(tr("lunahook_toggle_mode"))
-            self.textractor_mode_cb.setToolTip(tr("lunahook_toggle_mode_desc"))
-        if hasattr(self, "textractor_mode_info"):
-            self.textractor_mode_info.setText("⚡ " + tr("lunahook_vram_notice"))
         if hasattr(self, "card_lunahook_proc_hooks") and self.card_lunahook_proc_hooks.hdr_label:
             self.card_lunahook_proc_hooks.hdr_label.setText(tr("lunahook_card_proc_hooks"))
         if hasattr(self, "card_textractor_proc") and self.card_textractor_proc.hdr_label:
@@ -1100,14 +1069,6 @@ class LunaHookPage(BasePage):
             self._update_textractor_install_status()
         if hasattr(self, "textractor_install_btn") and self.textractor_install_btn:
             self.textractor_install_btn.setStyleSheet(f"background-color: {C.get('accent', '#7c5cfc')}; color: white; padding: 4px 10px; font-weight: bold; border-radius: 6px; font-size: 11px;")
-        if hasattr(self, "lunahook_mode_strip") and self.lunahook_mode_strip:
-            self.lunahook_mode_strip.setStyleSheet(f"""
-                background-color: {C.get('input_bg', '#0c0f17')};
-                border: 1px solid {C.get('border', '#1e293b')};
-                border-radius: 6px;
-            """)
-        if hasattr(self, "textractor_mode_info") and self.textractor_mode_info:
-            self.textractor_mode_info.setStyleSheet(f"color: {C.get('text_dim', '#94a3b8')}; font-size: 10px;")
         if hasattr(self, "lunahook_proc_box") and self.lunahook_proc_box:
             self.lunahook_proc_box.setStyleSheet(f"background-color: {C.get('input_bg', '#0c0f17')}; border: 1px solid {C.get('border', '#1e293b')}; border-radius: 8px;")
         if hasattr(self, "lunahook_launch_btn") and self.lunahook_launch_btn:
@@ -1263,23 +1224,8 @@ class LunaHookPage(BasePage):
                 self.textractor_status_badge.setStyleSheet(f"padding: 3px 8px; border-radius: 6px; font-weight: bold; font-size: 11px; background-color: {C.get('input_bg', '#1e293b')}; border: 1px solid {C.get('border', '#334155')}; color: {C.get('text_dim', '#94a3b8')};")
 
     def on_textractor_mode_toggled(self, checked):
-        state.lunahook_mode = checked
-        state.textractor_mode = checked
-        import config
-        config.save_config()
-        if checked:
-            if getattr(state, "lunahook_render_mode", "box") != "inpaint":
-                def _purge_worker():
-                    import core.ocr_engine as ocr_eng
-                    ocr_eng.release_ocr_and_inpaint_vram()
-                    if getattr(state, "overlay_instance", None):
-                        state.ui_queue.put(lambda: state.overlay_instance.show_message(tr("lunahook_vram_cleared"), 3.0))
-                    log_sys("[INFO] [LunaHook] Hook mode activated. OCR and Inpaint paused and purged from VRAM.")
-
-                import threading
-                threading.Thread(target=_purge_worker, daemon=True).start()
-        else:
-            log_sys("[INFO] [LunaHook] Hook mode deactivated. Normal OCR mode ready.")
+        # Deprecated UI toggle; retained as a no-op for backward compatibility.
+        pass
 
     def on_textractor_install_clicked(self):
         import core.lunahook_service as ls
@@ -1364,8 +1310,6 @@ class LunaHookPage(BasePage):
                 self.lunahook_launch_btn.setEnabled(True)
                 self.lunahook_launch_btn.setText("▶️ " + tr("lunahook_btn_launch_game"))
                 if ok:
-                    if hasattr(self, "textractor_mode_cb"):
-                        self.textractor_mode_cb.setChecked(True)
                     self.populate_textractor_processes()
                     self._update_textractor_install_status()
                     pid = getattr(state, "lunahook_selected_pid", "")
@@ -1493,8 +1437,6 @@ class LunaHookPage(BasePage):
                 self.textractor_attach_btn.setText("🔗 " + tr("lunahook_attach"))
                 self._update_textractor_install_status()
                 if ok:
-                    if hasattr(self, "textractor_mode_cb"):
-                        self.textractor_mode_cb.setChecked(True)
                     if getattr(state, "overlay_instance", None):
                         state.overlay_instance.show_message(tr("lunahook_msg_attached", proc=pname), 3.0)
                 else:
@@ -1509,8 +1451,6 @@ class LunaHookPage(BasePage):
         from core.lunahook_service import LunaHookService
         ls = LunaHookService.get_instance()
         ls.detach_process()
-        if hasattr(self, "textractor_mode_cb"):
-            self.textractor_mode_cb.setChecked(False)
         self._update_textractor_install_status()
         if getattr(state, "overlay_instance", None):
             state.overlay_instance.show_message(tr("lunahook_msg_detached"), 2.0)
@@ -2565,7 +2505,5 @@ class LunaHookPage(BasePage):
     def _on_service_status_changed(self, connected, msg):
         def _ui_update():
             self._update_textractor_install_status()
-            if hasattr(self, "textractor_mode_cb"):
-                self.textractor_mode_cb.setChecked(getattr(state, "lunahook_mode", False))
         state.ui_queue.put(_ui_update)
 

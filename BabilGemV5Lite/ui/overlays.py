@@ -212,7 +212,9 @@ class OverlayNotification(QWidget):
             self.shadow.setColor(QColor(0, 0, 0, 165))
             self.shadow.setBlurRadius(24)
             
-    def show_message(self, message, duration_s=1.5):
+    def show_message(self, message, duration_s=None):
+        if duration_s is None:
+            duration_s = float(getattr(state, "notification_overlay_delay", 1.5))
         if self.anim_fade_out.state() == QPropertyAnimation.State.Running:
             self.anim_fade_out.stop()
             

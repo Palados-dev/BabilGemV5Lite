@@ -111,6 +111,32 @@ class SettingsPage(BasePage):
         self.lbl_mouse_wheel_adjust_desc.setObjectName("DescLabel")
         self.lbl_mouse_wheel_adjust_desc.setWordWrap(True)
         self.card_ui_lang.body_layout.addWidget(self.lbl_mouse_wheel_adjust_desc)
+        self.card_ui_lang.body_layout.addSpacing(10)
+
+        notif_hdr = QWidget()
+        notif_hdr_lay = QHBoxLayout(notif_hdr)
+        notif_hdr_lay.setContentsMargins(0, 0, 0, 0)
+        self.lbl_notif_duration_title = QLabel(tr("lbl_notif_duration"))
+        self.lbl_notif_duration_title.setObjectName("FieldLabel")
+        notif_hdr_lay.addWidget(self.lbl_notif_duration_title)
+        notif_hdr_lay.addStretch()
+        self.lbl_notif_duration = QLabel(f"{getattr(state, 'notification_overlay_delay', 1.5):.1f} s")
+        self.lbl_notif_duration.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 50px;")
+        self.lbl_notif_duration.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        notif_hdr_lay.addWidget(self.lbl_notif_duration)
+        self.card_ui_lang.body_layout.addWidget(notif_hdr)
+
+        self.notif_duration_slider = QSlider(Qt.Horizontal)
+        self.notif_duration_slider.setRange(5, 50)
+        self.notif_duration_slider.setValue(int(round(getattr(state, "notification_overlay_delay", 1.5) * 10)))
+        self.notif_duration_slider.setToolTip(tr("tt_notif_duration"))
+        self.notif_duration_slider.valueChanged.connect(lambda v: self.on_notif_duration_slider(v / 10.0))
+        self.card_ui_lang.body_layout.addWidget(self.notif_duration_slider)
+
+        self.lbl_notif_duration_desc = QLabel(tr("desc_notif_duration"))
+        self.lbl_notif_duration_desc.setObjectName("DescLabel")
+        self.lbl_notif_duration_desc.setWordWrap(True)
+        self.card_ui_lang.body_layout.addWidget(self.lbl_notif_duration_desc)
         
         self.card_ui_lang.body_layout.addStretch()
         scroll_layout.addWidget(self.card_ui_lang, 0, 0, 1, 2)
@@ -578,6 +604,12 @@ class SettingsPage(BasePage):
             self.cb_mouse_wheel_adjust.setToolTip(tr("tt_mouse_wheel_adjust"))
         if hasattr(self, "lbl_mouse_wheel_adjust_desc"):
             self.lbl_mouse_wheel_adjust_desc.setText(tr("desc_mouse_wheel_adjust"))
+        if hasattr(self, "lbl_notif_duration_title"):
+            self.lbl_notif_duration_title.setText(tr("lbl_notif_duration"))
+        if hasattr(self, "notif_duration_slider"):
+            self.notif_duration_slider.setToolTip(tr("tt_notif_duration"))
+        if hasattr(self, "lbl_notif_duration_desc"):
+            self.lbl_notif_duration_desc.setText(tr("desc_notif_duration"))
         if hasattr(self, "card_ocr") and self.card_ocr.hdr_label: self.card_ocr.hdr_label.setText(tr("card_ocr_model"))
         if hasattr(self, "lbl_active_ocr"): self.lbl_active_ocr.setText(tr("lbl_active_ocr"))
         if hasattr(self, "ocr_tier_om"):
@@ -719,6 +751,8 @@ class SettingsPage(BasePage):
             self.populate_excluded_keys_ui()
         if hasattr(self, "lbl_wl_interval") and self.lbl_wl_interval:
             self.lbl_wl_interval.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 50px;")
+        if hasattr(self, "lbl_notif_duration") and self.lbl_notif_duration:
+            self.lbl_notif_duration.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 50px;")
         if hasattr(self, "lbl_word_delay") and self.lbl_word_delay:
             self.lbl_word_delay.setStyleSheet(f"color: {C['green']}; font-weight: bold; min-width: 50px;")
         if hasattr(self, "_update_ocr_engine_desc"):
@@ -1382,5 +1416,10 @@ class SettingsPage(BasePage):
     def on_word_delay_slider(self, val):
         state.word_overlay_delay = round(val, 1)
         self.lbl_word_delay.setText(f"{state.word_overlay_delay:.1f} s")
+        config.save_config()
+
+    def on_notif_duration_slider(self, val):
+        state.notification_overlay_delay = round(val, 1)
+        self.lbl_notif_duration.setText(f"{state.notification_overlay_delay:.1f} s")
         config.save_config()
 

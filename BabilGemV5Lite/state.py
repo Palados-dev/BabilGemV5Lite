@@ -81,6 +81,7 @@ target_word_excluded_keys = ["w", "a", "s", "d"]
 word_learning_interval = 5.0
 in_game_word_translate = False
 word_overlay_delay = 1.5
+notification_overlay_delay = 1.5
 target_word_debounce_delay = 0.4
 word_pool = []
 word_map = {}
