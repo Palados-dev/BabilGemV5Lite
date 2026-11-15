@@ -152,7 +152,12 @@ def render_inpaint_patch_text(crop_pil, tr_text, original_boxes, rel_x_offset=0,
     
     heights = [abs(b[0][3][1] - b[0][0][1]) for b in original_boxes]
     median_h = int(np.median(heights)) if heights else 24
-    font_size = max(13, min(42, int(median_h * 0.90)))
+    is_auto_font = getattr(state, "inpaint_font_size_auto", True)
+    user_font_size = int(getattr(state, "inpaint_font_size", 22) or 22)
+    if not is_auto_font and user_font_size >= 8:
+        font_size = user_font_size
+    else:
+        font_size = max(13, min(42, int(median_h * 0.90)))
     
     outline_enabled = getattr(state, "trans_font_stroke", True)
     outline_width = getattr(state, "trans_stroke_width", 2) if outline_enabled else 0
@@ -160,12 +165,13 @@ def render_inpaint_patch_text(crop_pil, tr_text, original_boxes, rel_x_offset=0,
     text_color = getattr(state, "trans_text_color", "#ffffff")
     
     words = tr_text.split()
-    target_width = max(30, img_w - 16)
+    target_width = max(20, img_w - 16)
     
-    while font_size >= 10:
+    while font_size >= 8:
         font = get_pil_font(font_family, font_size, is_bold)
         wrapped_lines = []
         current_line = []
+        max_line_w = 0
         for word in words:
             test_line = ' '.join(current_line + [word]) if current_line else word
             bbox = font.getbbox(test_line)
@@ -174,16 +180,24 @@ def render_inpaint_patch_text(crop_pil, tr_text, original_boxes, rel_x_offset=0,
                 current_line.append(word)
             else:
                 if current_line:
-                    wrapped_lines.append(' '.join(current_line))
+                    joined = ' '.join(current_line)
+                    jb = font.getbbox(joined)
+                    max_line_w = max(max_line_w, (jb[2] - jb[0]) if jb else len(joined) * font_size * 0.6)
+                    wrapped_lines.append(joined)
                     current_line = [word]
                 else:
+                    wb = font.getbbox(word)
+                    max_line_w = max(max_line_w, (wb[2] - wb[0]) if wb else len(word) * font_size * 0.6)
                     wrapped_lines.append(word)
         if current_line:
-            wrapped_lines.append(' '.join(current_line))
+            joined = ' '.join(current_line)
+            jb = font.getbbox(joined)
+            max_line_w = max(max_line_w, (jb[2] - jb[0]) if jb else len(joined) * font_size * 0.6)
+            wrapped_lines.append(joined)
             
         line_height = int(font_size * 1.3)
         total_text_h = len(wrapped_lines) * line_height
-        if total_text_h > (img_h - 6) and font_size > 10:
+        if (total_text_h > (img_h - 6) or max_line_w > target_width) and font_size > 8:
             font_size -= 1
         else:
             break
@@ -196,7 +210,7 @@ def render_inpaint_patch_text(crop_pil, tr_text, original_boxes, rel_x_offset=0,
     for line in wrapped_lines:
         bbox = font.getbbox(line)
         line_w = (bbox[2] - bbox[0]) if bbox else len(line) * font_size * 0.6
-        line_x = max(6, min(14, int((img_w - line_w) / 2)))
+        line_x = max(4, min(int((img_w - line_w) / 2), max(4, img_w - line_w - 4)))
         
         if outline_enabled and outline_width > 0:
             draw.text(

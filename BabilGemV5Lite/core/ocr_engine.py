@@ -1258,10 +1258,22 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
             first_box = group[0]
             first_line_x = int(min(first_box[0][0][0], first_box[0][3][0]))
             first_line_y = int(min(first_box[0][0][1], first_box[0][1][1]))
-            
-            f_size = max(12, min(45, int(np.median(heights) * 0.85)))
-            
-            while f_size > 8:
+
+            is_auto_font = getattr(state, "inpaint_font_size_auto", True)
+            user_font_size = int(getattr(state, "inpaint_font_size", 22) or 22)
+            if not is_auto_font and user_font_size >= 8:
+                f_size = user_font_size
+            else:
+                f_size = max(12, min(45, int(np.median(heights) * 0.85)))
+
+            margin_x = 4
+            margin_y = 4
+            wrapped_lines = []
+            text_start_x = margin_x
+            start_y = margin_y
+            total_text_h = 0
+
+            while f_size >= 8:
                 if font_family == "Default":
                     font = QFont("Segoe UI")
                 else:
@@ -1272,29 +1284,28 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
                 font.setStyleStrategy(QFont.PreferAntialias)
                 p.setFont(font)
                 fm = p.fontMetrics()
-                
+
                 if is_dialogue_mode:
-                    text_start_x = first_line_x
+                    text_start_x = max(margin_x, min(first_line_x, max(margin_x, img_w - 24)))
+                    available_right = max(20, img_w - text_start_x - margin_x)
                     box_width = max(max_x - text_start_x, max_x - min_x, 100)
-                    available_right = img_w - text_start_x - 10
-                    box_width = min(box_width, available_right)
-                    box_width = max(60, box_width)
+                    box_width = max(20, min(box_width, available_right))
                 else:
                     ocr_box_width = max_x - min_x
                     full_text_width = fm.horizontalAdvance(tr_text)
                     original_line_count = max(len(group), 1)
                     ideal_width = int(full_text_width / original_line_count)
-                    available_right = img_w - min_x - 10
-                    
-                    text_start_x = min_x
+                    text_start_x = max(margin_x, min(min_x, max(margin_x, img_w - 24)))
+                    available_right = max(20, img_w - text_start_x - margin_x)
+
                     box_width = max(ocr_box_width, min(ideal_width, available_right))
                     if box_width < ideal_width:
-                        shift_left = min(ideal_width - box_width, max(0, min_x - 5))
+                        shift_left = min(ideal_width - box_width, max(0, text_start_x - margin_x))
                         if shift_left > 0:
                             text_start_x -= shift_left
-                            box_width = min(ideal_width, img_w - text_start_x - 10)
-                    box_width = max(50, box_width)
-                
+                            box_width = min(ideal_width, img_w - text_start_x - margin_x)
+                    box_width = max(20, min(box_width, img_w - text_start_x - margin_x))
+
                 words = tr_text.split()
                 wrapped_lines = []
                 current_line = []
@@ -1310,16 +1321,32 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
                             wrapped_lines.append(word)
                 if current_line:
                     wrapped_lines.append(' '.join(current_line))
-                    
+
+                max_rendered_w = max((fm.horizontalAdvance(l) for l in wrapped_lines), default=0)
                 total_text_h = len(wrapped_lines) * (fm.height() + 4)
-                if total_text_h > (max_y - min_y + 15) and f_size > 9:
+
+                raw_start_y = first_line_y if is_dialogue_mode else min_y
+                if is_auto_font:
+                    start_y = max(margin_y, min(raw_start_y, max(margin_y, img_h - margin_y - fm.height())))
+                    fits_box_h = total_text_h <= (max_y - min_y + 15)
+                    fits_region_h = (start_y + total_text_h + fm.descent()) <= (img_h - margin_y)
+                else:
+                    # Keep manual font size inside the region by shifting start_y upward if needed before shrinking.
+                    max_start_y = max(margin_y, img_h - total_text_h - fm.descent() - margin_y)
+                    start_y = max(margin_y, min(raw_start_y, max_start_y))
+                    fits_box_h = True
+                    fits_region_h = (start_y + total_text_h + fm.descent()) <= (img_h - margin_y)
+
+                fits_region_w = (text_start_x + max_rendered_w) <= (img_w - margin_x)
+                if (not fits_box_h or not fits_region_h or not fits_region_w) and f_size > 8:
                     f_size -= 1
                 else:
                     break
-                
-            start_y = first_line_y if is_dialogue_mode else min_y
+
             curr_y = start_y + fm.ascent()
             max_line_w = 0
+            p.save()
+            p.setClipRect(0, 0, img_w, img_h)
             for line in wrapped_lines:
                 line_x = text_start_x
                 line_w = fm.horizontalAdvance(line)
@@ -1332,11 +1359,13 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
                 p.fillPath(path, brush)
                 
                 curr_y += fm.height() + 4
+            p.restore()
 
-            env_lx = min(min_x, text_start_x)
-            env_rx = text_start_x + max_line_w
-            env_by = start_y + total_text_h + fm.descent() + 6
-            rendered_envelopes.append((env_lx, min_y, max(max_x, env_rx), max(max_y, env_by)))
+            env_lx = max(0, min(min_x, text_start_x))
+            env_ty = max(0, min(min_y, start_y))
+            env_rx = min(img_w, max(max_x, text_start_x + max_line_w))
+            env_by = min(img_h, max(max_y, start_y + total_text_h + fm.descent()))
+            rendered_envelopes.append((env_lx, env_ty, env_rx, env_by))
 
         state.last_rendered_envelopes = rendered_envelopes
 
@@ -1905,10 +1934,11 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
             if 10 <= box_min_y <= int(img_h * 0.45):
                 pad_top = int(box_min_y)
 
-    # 2. Text layout boundaries: Use the full reading width of the dialogue box
+    # 2. Text layout boundaries: Use the full reading width of the dialogue box clamped to region
+    pad_left = max(4, min(pad_left, max(4, img_w - 24)))
     dialogue_reading_w = max(img_w - pad_left - 24, int(box_max_x - pad_left))
-    box_width = max(100, dialogue_reading_w)
-    usable_h = max(35, img_h - 16)
+    box_width = max(20, min(dialogue_reading_w, img_w - pad_left - 6))
+    usable_h = max(20, img_h - 12)
 
     # 3. Typography setup
     font_family = getattr(state, "text_font_family", "Default")
@@ -1935,7 +1965,7 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
     words = tr_text.split()
     wrapped_lines = []
 
-    min_allowed_size = 14 if is_auto_font else max(14, int(target_size * 0.75))
+    min_allowed_size = 8
 
     while f_size >= min_allowed_size:
         font.setPixelSize(f_size)
@@ -1959,7 +1989,10 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
 
         line_spacing = max(3, int(fm.height() * 0.15))
         total_h = len(wrapped_lines) * fm.height() + max(0, len(wrapped_lines) - 1) * line_spacing
-        if total_h > usable_h and f_size > min_allowed_size:
+        max_rendered_w = max((fm.horizontalAdvance(l) for l in wrapped_lines), default=0)
+        fits_w = (pad_left + max_rendered_w) <= (img_w - 6)
+        fits_h = (total_h + fm.descent()) <= usable_h
+        if (not fits_h or not fits_w) and f_size > min_allowed_size:
             f_size -= 1
         else:
             break
@@ -1996,9 +2029,12 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
     p.setFont(font)
     fm = p.fontMetrics()
     line_spacing = max(3, int(fm.height() * 0.15))
+    opt_pad_top = max(4, min(opt_pad_top, max(4, img_h - total_h - fm.descent() - 4)))
 
     curr_y = opt_pad_top + fm.ascent()
     max_line_w = 0
+    p.save()
+    p.setClipRect(0, 0, img_w, img_h)
     for line in wrapped_lines:
         lw = fm.horizontalAdvance(line)
         if lw > max_line_w:
@@ -2009,6 +2045,7 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
             p.strokePath(path, pen)
         p.fillPath(path, brush)
         curr_y += fm.height() + line_spacing
+    p.restore()
 
     p.end()
 
