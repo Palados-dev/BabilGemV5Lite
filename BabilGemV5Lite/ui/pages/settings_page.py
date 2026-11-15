@@ -705,7 +705,39 @@ class SettingsPage(BasePage):
         if theme_C is None and self.main_window is not None:
             return self.main_window.apply_theme()
         C = theme_C or get_current_theme_colors()
-        # Settings page screenshot labels
+        if hasattr(self, "settings_title_lbl") and self.settings_title_lbl:
+            self.settings_title_lbl.setStyleSheet(f"font-size: 24px; font-weight: bold; color: {C['text']}; letter-spacing: 0.5px;")
+        if hasattr(self, "lbl_active_ocr") and self.lbl_active_ocr:
+            self.lbl_active_ocr.setStyleSheet(f"font-weight: bold; font-size: 12px; color: {C['text']};")
+        if hasattr(self, "lbl_target_word_desc") and self.lbl_target_word_desc:
+            self.lbl_target_word_desc.setStyleSheet(f"font-size: 11px; color: {C['text_dim']}; margin-bottom: 6px;")
+        if hasattr(self, "lbl_target_word_excluded_title") and self.lbl_target_word_excluded_title:
+            self.lbl_target_word_excluded_title.setStyleSheet(f"font-weight: 600; font-size: 12px; color: {C['text']}; margin-top: 6px;")
+        if hasattr(self, "lbl_target_word_excluded_desc") and self.lbl_target_word_excluded_desc:
+            self.lbl_target_word_excluded_desc.setStyleSheet(f"font-size: 11px; color: {C['text_dim']}; margin-bottom: 4px;")
+        if hasattr(self, "populate_excluded_keys_ui"):
+            self.populate_excluded_keys_ui()
+        if hasattr(self, "lbl_wl_interval") and self.lbl_wl_interval:
+            self.lbl_wl_interval.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 50px;")
+        if hasattr(self, "lbl_word_delay") and self.lbl_word_delay:
+            self.lbl_word_delay.setStyleSheet(f"color: {C['green']}; font-weight: bold; min-width: 50px;")
+        if hasattr(self, "_update_ocr_engine_desc"):
+            self._update_ocr_engine_desc()
+        if hasattr(self, "lbl_screenshot_quality_val") and self.lbl_screenshot_quality_val:
+            self.lbl_screenshot_quality_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 50px;")
+        if hasattr(self, "lbl_screenshot_lossless_note") and self.lbl_screenshot_lossless_note:
+            self.lbl_screenshot_lossless_note.setStyleSheet(f"color: {C['cyan']}; font-size: 11px;")
+        if hasattr(self, "_update_screenshot_path_status"):
+            self._update_screenshot_path_status()
+        if hasattr(self, "_update_screenshot_format_desc"):
+            self._update_screenshot_format_desc()
+        if hasattr(self, "_update_screenshot_safe_zones"):
+            self._update_screenshot_safe_zones()
+        if hasattr(self, "screenshot_fmt_combo") and self.screenshot_fmt_combo:
+            self.screenshot_fmt_combo.update()
+        if hasattr(self, "screenshot_cg_fmt_combo") and self.screenshot_cg_fmt_combo:
+            self.screenshot_cg_fmt_combo.update()
+        # Settings page CG screenshot labels
         if hasattr(self, "lbl_screenshot_cg_lossless_note") and self.lbl_screenshot_cg_lossless_note:
             self.lbl_screenshot_cg_lossless_note.setStyleSheet(f"color: {C['cyan']}; font-size: 11px;")
         if hasattr(self, "lbl_screenshot_cg_quality_val") and self.lbl_screenshot_cg_quality_val:

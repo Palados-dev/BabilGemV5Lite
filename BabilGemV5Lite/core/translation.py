@@ -121,23 +121,29 @@ def is_cdp_port_ready(port=9222):
     except Exception:
         return False
 
-def maintain_babil_chrome_profile(chrome_dir: str):
-    """Prunes cache, crash dumps, and telemetry from Chrome profile directory while preserving session storage and cookies."""
+def maintain_babil_chrome_profile(chrome_dir: str, preserve_shader_caches: bool = True):
+    """
+    Prunes bloat telemetry and oversized HTTP caches from a Chrome profile directory
+    while preserving cookies, session storage, and (by default) GPU/shader caches.
+    """
     if not chrome_dir or not os.path.exists(chrome_dir):
         return
 
     try:
-        # Cache and telemetry directories safe to prune.
+        # Telemetry and model bloat directories safe to prune on startup.
         safe_remove_dirs = [
             "optimization_guide_model_store",      # Chrome AI/ML models (150-300MB)
             "OptimizationGuideModelsManifest",     # ML manifest
             "component_crx_cache",                 # CRX update downloads (100-250MB)
             "Crashpad",                            # Crash dumps & metrics
             "BrowserMetrics",                      # .pma telemetry dumps (50-150MB)
-            "GrShaderCache",                       # GPU Skia shader cache
-            "ShaderCache",                         # GPU Angle shader cache
-            "GPUPersistentCache",                  # GPU persistent cache
         ]
+        if not preserve_shader_caches:
+            safe_remove_dirs.extend([
+                "GrShaderCache",                   # GPU Skia shader cache
+                "ShaderCache",                     # GPU Angle shader cache
+                "GPUPersistentCache",              # GPU persistent cache
+            ])
 
         for rel_d in safe_remove_dirs:
             target = os.path.join(chrome_dir, rel_d)
@@ -157,16 +163,17 @@ def maintain_babil_chrome_profile(chrome_dir: str):
                 except Exception:
                     pass
 
-        # 3. GPU / Shader caches inside Default folder (strictly avoiding Cookies & Local Storage)
+        # 3. Default subfolder maintenance (preserve cookies, storage, and shader caches by default)
         default_dir = os.path.join(chrome_dir, "Default")
         if os.path.exists(default_dir):
-            for sub in ("GPUCache", "DawnWebGPUCache", "DawnGraphiteCache"):
-                target = os.path.join(default_dir, sub)
-                if os.path.exists(target):
-                    try:
-                        shutil.rmtree(target, ignore_errors=True)
-                    except Exception:
-                        pass
+            if not preserve_shader_caches:
+                for sub in ("GPUCache", "DawnWebGPUCache", "DawnGraphiteCache"):
+                    target = os.path.join(default_dir, sub)
+                    if os.path.exists(target):
+                        try:
+                            shutil.rmtree(target, ignore_errors=True)
+                        except Exception:
+                            pass
 
             # Clear HTTP cache folder if size exceeds threshold.
             cache_dir = os.path.join(default_dir, "Cache")
@@ -198,6 +205,45 @@ def maintain_babil_chrome_profile(chrome_dir: str):
                     pass
     except Exception as e:
         log_sys(f"[DEBUG] [ChromeMaintenance] Safe prune note: {e}")
+
+
+def clear_chrome_shader_caches(stop_running: bool = True) -> int:
+    """
+    Manually deletes Chrome GPU and shader cache directories across BabelChrome profiles
+    while keeping cookies and session storage intact. Returns count of removed folders.
+    """
+    if stop_running:
+        try:
+            stop_google(force=True)
+        except Exception:
+            pass
+
+    removed = 0
+    base_dir = get_writable_dir()
+    shader_rel_dirs = (
+        "GrShaderCache",
+        "ShaderCache",
+        "GPUPersistentCache",
+        os.path.join("Default", "GPUCache"),
+        os.path.join("Default", "DawnWebGPUCache"),
+        os.path.join("Default", "DawnGraphiteCache"),
+    )
+    for folder_name in ("BabelChrome", "BabelChrome_S2"):
+        prof_dir = os.path.join(base_dir, folder_name)
+        if not os.path.exists(prof_dir):
+            continue
+        for rel in shader_rel_dirs:
+            target = os.path.join(prof_dir, rel)
+            if os.path.exists(target):
+                try:
+                    shutil.rmtree(target, ignore_errors=False)
+                    removed += 1
+                except Exception:
+                    shutil.rmtree(target, ignore_errors=True)
+                    if not os.path.exists(target):
+                        removed += 1
+    log_sys(f"[INFO] [ChromeMaintenance] Manually cleared {removed} Chrome GPU/shader cache directory(s).")
+    return removed
 
 class BrowserService:
     def __init__(self, name: str, port: int, profile_folder: str):
@@ -390,14 +436,21 @@ class BrowserService:
                     try:
                         from core.window_utils import apply_daemon_mode_to_chrome
                         last_count = 0
-                        for _ in range(70):
+                        stable_ticks = 0
+                        for _ in range(30):
                             if not getattr(state, "chrome_daemon_mode", True):
                                 break
                             count = apply_daemon_mode_to_chrome(target_pid, daemon_mode=True)
-                            if count > 0 and count != last_count:
-                                log_sys(f"[INFO] [{port_tag}:ChromeDaemon] Hidden {count} window(s) from taskbar.")
-                                last_count = count
-                            time.sleep(0.3)
+                            if count > 0:
+                                if count != last_count:
+                                    log_sys(f"[INFO] [{port_tag}:ChromeDaemon] Hidden {count} window(s) from taskbar.")
+                                    last_count = count
+                                    stable_ticks = 0
+                                else:
+                                    stable_ticks += 1
+                                    if stable_ticks >= 4:
+                                        break
+                            time.sleep(0.35)
                     except Exception:
                         pass
 
@@ -712,7 +765,7 @@ def is_chrome_needed():
 
 _chrome_lifecycle_lock = threading.Lock()
 
-def start_google(target_engine=None):
+def start_google(target_engine=None, eager_s2=False):
     with _chrome_lifecycle_lock:
         dual = getattr(state, "lunahook_dual_translate_enabled", False)
         if dual:
@@ -723,20 +776,23 @@ def start_google(target_engine=None):
             s2_src = getattr(state, "lunahook_stage2_src", "en")
             s2_tgt = getattr(state, "lunahook_stage2_tgt", "tr")
 
-            # Stage 1 & Stage 2 Concurrent Chrome startup
             workers = []
-            if s1 in ("google", "yandex_chrome", "google2"):
+            s1_uses_chrome = s1 in ("google", "yandex_chrome", "google2")
+            s2_uses_chrome = s2 in ("google", "yandex_chrome", "google2")
+
+            if s1_uses_chrome:
                 e1 = "google" if s1 == "google2" else s1
                 workers.append(threading.Thread(target=browser_service_s1.start, kwargs={"engine": e1, "src_lang": s1_src, "target_lang": s1_tgt}, daemon=True))
             else:
                 if getattr(state, "translation_engine", "") not in ("google", "yandex_chrome"):
                     browser_service_s1.stop()
 
-            # Stage 2 Chrome check (Opens 2nd Chrome on port 9223)
-            if s2 in ("google", "yandex_chrome", "google2"):
+            # Defer launching the 2nd Chrome unless S1 does not use Chrome or eager_s2 is requested;
+            # raw_browser_js_translate(stage=2) auto-starts S2 on first Stage 2 call.
+            if s2_uses_chrome and (eager_s2 or not s1_uses_chrome):
                 e2 = "google" if s2 == "google2" else s2
                 workers.append(threading.Thread(target=browser_service_s2.start, kwargs={"engine": e2, "src_lang": s2_src, "target_lang": s2_tgt}, daemon=True))
-            else:
+            elif not s2_uses_chrome:
                 browser_service_s2.stop(force=True)
 
             for w in workers:

@@ -78,13 +78,19 @@ def colorize_log_line(line, theme_C=None):
         return f'<span style="color: {color}; font-size: 12px;"> {icon} {escaped_msg}</span>'
 
 
-def get_qss(theme_C=None):
+def get_qss(theme_C=None, translucent_main=True):
     """Generates the complete application QSS stylesheet based on resolved theme colors."""
     C = theme_C if theme_C is not None else get_current_theme_colors()
     chk_icon_path = os.path.join(os.path.dirname(__file__), "assets", "checkmark.png").replace("\\", "/")
+    main_bg = "transparent" if translucent_main else C["bg"]
+    root_radius = "12px" if translucent_main else "0px"
+    root_border = f"1px solid {C['border']}" if translucent_main else "none"
+    sidebar_radius = "12px" if translucent_main else "0px"
     return f"""
-        * {{ outline: none; }}
-        QMainWindow {{ background-color: transparent; }}
+        QPushButton, QToolButton, QCheckBox, QRadioButton, QComboBox,
+        QLineEdit, QSpinBox, QDoubleSpinBox, QSlider, QTabBar::tab,
+        QTextEdit, QListWidget, QTableWidget {{ outline: none; }}
+        QMainWindow {{ background-color: {main_bg}; }}
         QDialog {{ background-color: transparent; }}
 
         /* Context Menus & Popups */
@@ -116,8 +122,8 @@ def get_qss(theme_C=None):
         }}
         QFrame#AppRootFrame, QFrame#DialogRootFrame {{
             background-color: {C["bg"]};
-            border: 1px solid {C["border"]};
-            border-radius: 12px;
+            border: {root_border};
+            border-radius: {root_radius};
         }}
         QFrame#AppRootFrame[maximized="true"], QFrame#DialogRootFrame[maximized="true"] {{
             border: none;
@@ -167,7 +173,7 @@ def get_qss(theme_C=None):
         QFrame#Sidebar {{
             background-color: {C["sidebar"]};
             border-right: 1px solid {C["border"]};
-            border-bottom-left-radius: 12px;
+            border-bottom-left-radius: {sidebar_radius};
         }}
         QFrame#Sidebar[maximized="true"] {{
             border-bottom-left-radius: 0px;
@@ -178,10 +184,6 @@ def get_qss(theme_C=None):
             background-color: {C["card"]};
             border: 1px solid {C["border"]};
             border-radius: 14px;
-        }}
-        QFrame#Card:hover {{
-            background-color: {C["card_hover"]};
-            border: 1px solid {C["border_light"]};
         }}
         
         /* ═══════ Buttons ═══════ */

@@ -5,13 +5,14 @@ Houses the frameless main window, custom titlebar, responsive sidebar,
 page routing engine, dynamic attribute resolver, and theme management.
 """
 
+import sys
 import time
 import os
 import re
 import html
+import importlib
 import threading
 import ctypes
-import keyboard
 import keyboard
 
 import PySide6.QtCore as QtCore
@@ -41,7 +42,6 @@ from ui.overlays import OverlayNotification
 from ui.titlebar import CustomTitleBar, CustomDialog
 import core.input_sim as input_sim
 import core.translation as trans_mod
-from core.ocr_engine import process_translation_overlay, translate_now, toggle_ocr_engine
 
 # Re-exports from styles
 from ui.styles import (
@@ -59,11 +59,20 @@ from ui.components import (
     toggle_auto_hide, toggle_bg_clean, toggle_input_lock, toggle_auto_mode
 )
 
-# Page modules
-from ui.pages import (
-    DashboardPage, SettingsPage, AppearancePage, LunaHookPage,
-    Anime4KPage, LiveSubPage, KeybindsPage, ToolsPage, LogsPage
-)
+# Lazy page import specs: only dashboard and logs are constructed on boot.
+_PAGE_SPECS = {
+    "dashboard": ("ui.pages.dashboard_page", "DashboardPage"),
+    "settings": ("ui.pages.settings_page", "SettingsPage"),
+    "appearance": ("ui.pages.appearance_page", "AppearancePage"),
+    "lunahook": ("ui.pages.lunahook_page", "LunaHookPage"),
+    "textractor": ("ui.pages.lunahook_page", "LunaHookPage"),
+    "anime4k": ("ui.pages.anime4k_page", "Anime4KPage"),
+    "livesub": ("ui.pages.livesub_page", "LiveSubPage"),
+    "keybinds": ("ui.pages.keybinds_page", "KeybindsPage"),
+    "tools": ("ui.pages.tools_page", "ToolsPage"),
+    "logs": ("ui.pages.logs_page", "LogsPage"),
+}
+_PAGE_CLASS_BY_NAME = {cls_name: mod_path for mod_path, cls_name in _PAGE_SPECS.values()}
 
 __all__ = [
     "BabilApp",
@@ -117,7 +126,10 @@ class BabilApp(QMainWindow):
         self.resize(1180, 760)
         self.setMinimumSize(980, 620)
         self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        # On Windows 11+, native DWM rounded corners avoid CPU UpdateLayeredWindow repaints.
+        self._use_translucent = not (sys.platform == "win32" and sys.getwindowsversion().build >= 22000)
+        if self._use_translucent:
+            self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.all_cards = []
 
         # Apply active theme on launch
@@ -125,7 +137,7 @@ class BabilApp(QMainWindow):
         preset = getattr(state, "theme_preset", "default_dark")
         custom_map = getattr(state, "custom_dark_colors" if branch == "dark" else "custom_light_colors", {})
         update_theme_colors(theme.get_resolved_theme(branch, preset, custom_map))
-        self.setStyleSheet(get_qss(C))
+        self.setStyleSheet(get_qss(C, translucent_main=self._use_translucent))
 
         # Central Root Container
         self.central_widget = QWidget()
@@ -182,50 +194,89 @@ class BabilApp(QMainWindow):
         self.hf_download_widgets = {}
         self.ex_key_btns = {}
 
-        # Page registry & class map
+        # Page registry: build only Dashboard and Logs at boot; all other pages load lazily on first visit.
         self.pages = {}
-        self._page_classes = {
-            "dashboard": DashboardPage,
-            "settings": SettingsPage,
-            "appearance": AppearancePage,
-            "lunahook": LunaHookPage,
-            "textractor": LunaHookPage,
-            "anime4k": Anime4KPage,
-            "livesub": LiveSubPage,
-            "keybinds": KeybindsPage,
-            "tools": ToolsPage,
-            "logs": LogsPage,
-        }
-
-        # Instantiate all page widgets
-        for name in ["dashboard", "settings", "keybinds", "tools", "lunahook", "anime4k", "livesub", "logs", "appearance"]:
-            page_inst = self._page_classes[name](main_window=self)
-            self.pages[name] = page_inst
-            self.pages_stack.addWidget(page_inst)
-        self.pages["textractor"] = self.pages["lunahook"]
+        self._ensure_page("dashboard")
+        self._ensure_page("logs")
 
         # Initial setups
         self.apply_keybindings()
         self.show_page("dashboard")
         self.retranslate_ui()
+        self._apply_dwm_corner_preference()
 
         self.refresh_timer = QTimer(self)
-        self.refresh_timer.timeout.connect(self.refresh_dashboard)
+        self.refresh_timer.timeout.connect(self._on_refresh_timer)
         self.refresh_timer.start(2000)
+
+    def _apply_dwm_corner_preference(self):
+        """Applies Windows 11 native DWM rounded corners when translucent window mode is disabled."""
+        if getattr(self, "_use_translucent", True) or sys.platform != "win32":
+            return
+        try:
+            hwnd = int(self.winId())
+            pref = 1 if self.isMaximized() else 2  # DWMWCP_DONOTROUND=1, DWMWCP_ROUND=2
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(ctypes.c_int(pref)), 4)
+        except Exception:
+            pass
+
+    def _on_refresh_timer(self):
+        """Skips periodic dashboard polling while the main window is hidden or minimized."""
+        if not self.isVisible() or self.isMinimized():
+            return
+        self.refresh_dashboard()
+
+    def _ensure_page(self, name):
+        """Lazily imports, constructs, themes, and registers a page widget on demand."""
+        canonical = "lunahook" if name == "textractor" else name
+        if canonical in self.pages:
+            if name == "textractor" and "textractor" not in self.pages:
+                self.pages["textractor"] = self.pages["lunahook"]
+            return self.pages[canonical]
+
+        spec = _PAGE_SPECS.get(canonical)
+        if not spec:
+            return None
+
+        mod_path, cls_name = spec
+        mod = importlib.import_module(mod_path)
+        page_cls = getattr(mod, cls_name)
+        page_inst = page_cls(main_window=self)
+        self.pages[canonical] = page_inst
+        if canonical == "lunahook":
+            self.pages["textractor"] = page_inst
+        self.pages_stack.addWidget(page_inst)
+
+        # Sync only the newly instantiated page without triggering sibling lazy pages
+        if canonical not in ("dashboard", "logs"):
+            if hasattr(page_inst, "apply_theme") and callable(page_inst.apply_theme):
+                page_inst.apply_theme(C)
+            if hasattr(page_inst, "retranslate_ui"):
+                page_inst.retranslate_ui()
+            if canonical in ("tools", "lunahook", "settings"):
+                self._update_dynamic_theme_styles()
+            if canonical in ("settings", "tools", "livesub", "lunahook"):
+                self._sync_settings()
+        return page_inst
 
     def __getattr__(self, name):
         """Resolve attributes and methods dynamically across child pages and proxy maps."""
         if "pages" in self.__dict__:
-            # 1. Search instantiated pages for direct attributes or class methods
+            # 1. Search instantiated pages for direct attributes or class methods (deduplicated)
+            seen_ids = set()
             for page in self.pages.values():
+                pid = id(page)
+                if pid in seen_ids:
+                    continue
+                seen_ids.add(pid)
                 if name in page.__dict__ or hasattr(type(page), name):
                     return getattr(page, name)
 
-        # 2. Check METHOD_TO_PAGE_MAP for dynamic proxy dispatch
+        # 2. Check METHOD_TO_PAGE_MAP for dynamic proxy dispatch (lazy-builds page when called)
         if name in METHOD_TO_PAGE_MAP:
             target_page_name = METHOD_TO_PAGE_MAP[name]
             def dynamic_proxy(*args, **kwargs):
-                page_inst = self.pages.get(target_page_name)
+                page_inst = self.pages.get(target_page_name) or self._ensure_page(target_page_name)
                 if page_inst is not None and hasattr(page_inst, name):
                     return getattr(page_inst, name)(*args, **kwargs)
                 raise AttributeError(f"Page '{target_page_name}' does not implement method '{name}'")
@@ -258,9 +309,11 @@ class BabilApp(QMainWindow):
             return self.pages["keybinds"].populate_keybinds()
 
     def apply_keybindings(self):
-        """Delegates hotkey registration and system hooks."""
+        """Registers hotkeys and system hooks without requiring KeybindsPage UI."""
         if "keybinds" in self.pages:
             return self.pages["keybinds"].apply_keybindings()
+        from ui.components.actions import apply_configured_keybindings
+        apply_configured_keybindings(self)
 
     def start_listen_global(self, *args, **kwargs):
         """Delegates global key listening."""
@@ -321,6 +374,10 @@ class BabilApp(QMainWindow):
         """Purges active local LLM from GPU VRAM."""
         if "tools" in self.pages:
             return self.pages["tools"].on_purge_local_vram()
+        from core.local_llm_engine import get_local_engine
+        get_local_engine().unload_model()
+        if getattr(state, "overlay_instance", None):
+            state.ui_queue.put(lambda: state.overlay_instance.show_message(tr("msg_vram_purged")))
 
     def refresh_anime4k_hotkey_labels(self):
         """Refreshes hotkey status labels for Anime4K scaler."""
@@ -359,20 +416,22 @@ class BabilApp(QMainWindow):
 
     def toggle_engine_service(self):
         """Toggles translation engine backend service."""
-        if "tools" in self.pages:
-            return self.pages["tools"].toggle_engine_service()
+        page = self.pages.get("tools") or self._ensure_page("tools")
+        if page:
+            return page.toggle_engine_service()
 
     def toggle_local_model_vram(self):
         """Loads or unloads the active local LLM."""
-        if "tools" in self.pages:
-            return self.pages["tools"].toggle_local_model_vram()
+        page = self.pages.get("tools") or self._ensure_page("tools")
+        if page:
+            return page.toggle_local_model_vram()
 
     def trigger_input_lock(self):
         """Toggles global mouse/keyboard input lock."""
         toggle_input_lock()
 
     def retranslate_ui(self):
-        """Retranslates sidebar navigation and dispatches retranslation to all pages."""
+        """Retranslates sidebar navigation and dispatches retranslation to instantiated pages."""
         nav_keys = [
             ("dashboard",  "nav_dashboard",  "tt_nav_dashboard"),
             ("settings",   "nav_settings",   "tt_nav_settings"),
@@ -393,7 +452,12 @@ class BabilApp(QMainWindow):
             self.sidebar_vram_purge_btn.setText(tr("btn_sidebar_purge_vram"))
             self.sidebar_vram_purge_btn.setToolTip(tr("tt_purge_local_vram"))
 
+        seen_ids = set()
         for page in getattr(self, "pages", {}).values():
+            pid = id(page)
+            if pid in seen_ids:
+                continue
+            seen_ids.add(pid)
             if hasattr(page, "retranslate_ui"):
                 page.retranslate_ui()
 
@@ -424,6 +488,7 @@ class BabilApp(QMainWindow):
             self.sidebar.setProperty("maximized", "true" if is_max else "false")
             self.sidebar.style().unpolish(self.sidebar)
             self.sidebar.style().polish(self.sidebar)
+        self._apply_dwm_corner_preference()
 
     def closeEvent(self, event):
         try:
@@ -572,28 +637,14 @@ class BabilApp(QMainWindow):
 
     def show_page(self, name):
         if name not in self.pages:
-            builders = {
-                "dashboard": self._build_dashboard,
-                "settings": self._build_settings,
-                "appearance": self._build_appearance,
-                "livesub": self._build_livesub,
-                "lunahook": self._build_lunahook,
-                "textractor": self._build_lunahook,
-                "anime4k": self._build_anime4k,
-                "keybinds": self._build_keybinds,
-                "logs": self._build_logs,
-                "tools": self._build_tools,
-            }
-            if name in builders:
-                builders[name]()
+            self._ensure_page(name)
                 
         for pname, btn in self.nav_buttons.items():
-            if pname == name:
-                btn.setProperty("active", "true")
-            else:
-                btn.setProperty("active", "false")
-            btn.style().unpolish(btn)
-            btn.style().polish(btn)
+            target_val = "true" if pname == name else "false"
+            if btn.property("active") != target_val:
+                btn.setProperty("active", target_val)
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
             
         if name in self.pages:
             self.pages_stack.setCurrentWidget(self.pages[name])
@@ -658,7 +709,7 @@ class BabilApp(QMainWindow):
         update_theme_colors(resolved)
         
         # 1. Update Window StyleSheet & Title Bar
-        self.setStyleSheet(get_qss())
+        self.setStyleSheet(get_qss(C, translucent_main=getattr(self, "_use_translucent", True)))
         if hasattr(self, "title_bar") and self.title_bar:
             self.title_bar.apply_theme(C)
         self._update_window_frame_style()
@@ -741,70 +792,15 @@ class BabilApp(QMainWindow):
         if hasattr(self, "lbl_sys_title") and self.lbl_sys_title:
             self.lbl_sys_title.setStyleSheet(f"color: {C['yellow']}; font-weight: 600; font-size: 14px;")
             
-        # 5. Update other page titles
+        # 5. Update instantiated page titles and shared label styles (lazy pages update in page.apply_theme)
         for title_attr in ["settings_title_lbl", "appearance_title_lbl", "livesub_title_lbl", "kb_title_lbl", "logs_title_lbl", "tools_title_lbl", "anime4k_title_lbl", "textractor_title_lbl"]:
             if hasattr(self, title_attr):
                 lbl = getattr(self, title_attr)
                 if lbl:
                     lbl.setStyleSheet(f"font-size: 24px; font-weight: bold; color: {C['text']}; letter-spacing: 0.5px;")
-                    
-        # Anime4K theme update
-        if hasattr(self, "_update_anime4k_btn_theme"):
-            self._update_anime4k_btn_theme()
 
-                    
-        # 6. Update Settings page labels and Slider Value Labels
         if hasattr(self, "lbl_ui_lang") and self.lbl_ui_lang:
             self.lbl_ui_lang.setStyleSheet(f"font-weight: bold; font-size: 13px; color: {C['text']};")
-        if hasattr(self, "lbl_active_engine") and self.lbl_active_engine:
-            self.lbl_active_engine.setStyleSheet(f"font-weight: bold; font-size: 12px; color: {C['text']};")
-        if hasattr(self, "lbl_chrome_path") and self.lbl_chrome_path:
-            self.lbl_chrome_path.setStyleSheet(f"color: {C['text_dim']}; font-size: 11px; margin-top: 4px;")
-        if hasattr(self, "lbl_active_ocr") and self.lbl_active_ocr:
-            self.lbl_active_ocr.setStyleSheet(f"font-weight: bold; font-size: 12px; color: {C['text']};")
-        if hasattr(self, "lbl_pm_note") and self.lbl_pm_note:
-            self.lbl_pm_note.setStyleSheet(f"font-size: 11px; color: {C['text_dim']};")
-        if hasattr(self, "lbl_target_word_desc") and self.lbl_target_word_desc:
-            self.lbl_target_word_desc.setStyleSheet(f"font-size: 11px; color: {C['text_dim']}; margin-bottom: 6px;")
-        if hasattr(self, "lbl_target_word_excluded_title") and self.lbl_target_word_excluded_title:
-            self.lbl_target_word_excluded_title.setStyleSheet(f"font-weight: 600; font-size: 12px; color: {C['text']}; margin-top: 6px;")
-        if hasattr(self, "lbl_target_word_excluded_desc") and self.lbl_target_word_excluded_desc:
-            self.lbl_target_word_excluded_desc.setStyleSheet(f"font-size: 11px; color: {C['text_dim']}; margin-bottom: 4px;")
-        if hasattr(self, "populate_excluded_keys_ui"):
-            self.populate_excluded_keys_ui()
-            
-        if hasattr(self, "lbl_hide_delay") and self.lbl_hide_delay:
-            self.lbl_hide_delay.setStyleSheet(f"color: {C['yellow']}; font-weight: bold; min-width: 50px;")
-        if hasattr(self, "lbl_wl_interval") and self.lbl_wl_interval:
-            self.lbl_wl_interval.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 50px;")
-        if hasattr(self, "lbl_word_delay") and self.lbl_word_delay:
-            self.lbl_word_delay.setStyleSheet(f"color: {C['green']}; font-weight: bold; min-width: 50px;")
-        if hasattr(self, "lbl_live_ocr_delay") and self.lbl_live_ocr_delay:
-            self.lbl_live_ocr_delay.setStyleSheet(f"color: {C['cyan']}; font-weight: bold;")
-        if hasattr(self, "lbl_live_font_size") and self.lbl_live_font_size:
-            self.lbl_live_font_size.setStyleSheet(f"color: {C['cyan']}; font-weight: bold;")
-        if hasattr(self, "lbl_trans_stroke_width") and self.lbl_trans_stroke_width:
-            self.lbl_trans_stroke_width.setStyleSheet(f"color: {C['cyan']}; font-weight: bold; min-width: 20px;")
-        if hasattr(self, "_update_trans_engine_desc"):
-            self._update_trans_engine_desc()
-        if hasattr(self, "_update_ocr_engine_desc"):
-            self._update_ocr_engine_desc()
-            
-        # Update Screenshot card styling
-        if hasattr(self, "lbl_screenshot_quality_val") and self.lbl_screenshot_quality_val:
-            self.lbl_screenshot_quality_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 50px;")
-        if hasattr(self, "lbl_screenshot_lossless_note") and self.lbl_screenshot_lossless_note:
-            self.lbl_screenshot_lossless_note.setStyleSheet(f"color: {C['cyan']}; font-size: 11px;")
-        if hasattr(self, "_update_screenshot_path_status"):
-            self._update_screenshot_path_status()
-        if hasattr(self, "_update_screenshot_format_desc"):
-            self._update_screenshot_format_desc()
-        if hasattr(self, "_update_screenshot_safe_zones"):
-            self._update_screenshot_safe_zones()
-        if hasattr(self, "screenshot_fmt_combo") and self.screenshot_fmt_combo:
-            self.screenshot_fmt_combo.update()
-        if hasattr(self, "screenshot_cg_fmt_combo") and self.screenshot_cg_fmt_combo:
-            self.screenshot_cg_fmt_combo.update()
             
         # 7. Update Minimap canvas
         if hasattr(self, "dash_minimap") and self.dash_minimap:
@@ -849,12 +845,17 @@ class BabilApp(QMainWindow):
                 entry = f'<div style="margin-bottom: 6px; padding: 4px 0; border-bottom: 1px solid {border_col};"><span style="color: {muted_col}; font-size: 11px;">[{ts}]</span> <span style="color: {green_col}; font-size: 11px;">🌐</span> {content}</div>'
                 self.trans_log.append(entry)
                 
-        # 10. Refresh Keybinds if populated
-        if hasattr(self, "kb_scroll_layout") and self.kb_scroll_layout:
-            self.populate_keybinds()
+        # 10. Refresh Keybinds only if KeybindsPage is already instantiated
+        if "keybinds" in self.pages and getattr(self.pages["keybinds"], "kb_scroll_layout", None):
+            self.pages["keybinds"].populate_keybinds()
             
         self._update_dynamic_theme_styles()
+        seen_ids = set()
         for page in getattr(self, "pages", {}).values():
+            pid = id(page)
+            if pid in seen_ids:
+                continue
+            seen_ids.add(pid)
             if hasattr(page, "apply_theme") and callable(page.apply_theme):
                 page.apply_theme(C)
         self.update()
@@ -903,11 +904,13 @@ class BabilApp(QMainWindow):
         if hasattr(self, "custom_status_lbl") and self.custom_status_lbl:
             self.custom_status_lbl.setStyleSheet(f"color: {C['text_muted']}; font-size: 10px;")
 
-        # Re-apply button colors
-        if hasattr(self, "refresh_local_models_ui"):
-            self.refresh_local_models_ui()
-        if hasattr(self, "_update_vram_status_ui"):
-            self._update_vram_status_ui()
+        # Re-apply button colors only if ToolsPage is already instantiated
+        if "tools" in self.pages:
+            tools_p = self.pages["tools"]
+            if not getattr(tools_p, "_initial_scan_pending", False) and hasattr(tools_p, "refresh_local_models_ui"):
+                tools_p.refresh_local_models_ui()
+            if hasattr(tools_p, "_update_vram_status_ui"):
+                tools_p._update_vram_status_ui()
 
         # Text style and appearance
         if hasattr(self, "inpaint_font_spin") and self.inpaint_font_spin:
@@ -935,14 +938,14 @@ class BabilApp(QMainWindow):
         if hasattr(self, "lbl_screenshot_speed_val") and self.lbl_screenshot_speed_val:
             self.lbl_screenshot_speed_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 40px;")
 
-        # Active box toggle tab buttons
-        if hasattr(self, "_set_box_tab") and hasattr(self, "btn_tab_luna") and self.btn_tab_luna:
+        # Active box toggle tab buttons (only if ToolsPage is already instantiated)
+        if "tools" in self.pages and getattr(self.pages["tools"], "btn_tab_luna", None):
             active_tab = getattr(state, "active_box_type", "luna")
-            self._set_box_tab(active_tab)
+            self.pages["tools"]._set_box_tab(active_tab)
 
-        # --- 3. LunaHook / Textractor Page Components ---
-        if hasattr(self, "_update_textractor_install_status"):
-            self._update_textractor_install_status()
+        # --- 3. LunaHook / Textractor Page Components (only if instantiated) ---
+        if "lunahook" in self.pages:
+            self.pages["lunahook"]._update_textractor_install_status()
         if hasattr(self, "textractor_install_btn") and self.textractor_install_btn:
             self.textractor_install_btn.setStyleSheet(f"background-color: {C.get('accent', '#7c5cfc')}; color: white; padding: 4px 10px; font-weight: bold; border-radius: 6px; font-size: 11px;")
         if hasattr(self, "lunahook_mode_strip") and self.lunahook_mode_strip:
@@ -1050,8 +1053,8 @@ class BabilApp(QMainWindow):
             self.lunahook_quick_add_box.setStyleSheet(f"background-color: {C.get('input_bg', '#0c0f17')}; border: 1px solid {C.get('border', '#1e293b')}; border-radius: 8px;")
         if hasattr(self, "lunahook_regex_btn_add") and self.lunahook_regex_btn_add:
             self.lunahook_regex_btn_add.setStyleSheet(f"background-color: {C.get('accent', '#7c5cfc')}; color: white; padding: 4px 12px; font-weight: bold; border-radius: 6px; font-size: 11px; min-height: 26px;")
-        if hasattr(self, "lunahook_regex_table") and self.lunahook_regex_table:
-            self.populate_lunahook_regex_table()
+        if "lunahook" in self.pages and getattr(self.pages["lunahook"], "lunahook_regex_table", None):
+            self.pages["lunahook"].populate_lunahook_regex_table()
 
         # Live streams and logs (3 columns support)
         if hasattr(self, "lunahook_log_count_badge") and self.lunahook_log_count_badge:
@@ -1134,8 +1137,8 @@ class BabilApp(QMainWindow):
                 self.target_word_block_cb.blockSignals(True)
                 self.target_word_block_cb.setChecked(getattr(state, "target_word_block_keyboard", True))
                 self.target_word_block_cb.blockSignals(False)
-            if hasattr(self, 'populate_excluded_keys_ui'):
-                self.populate_excluded_keys_ui()
+            if "settings" in self.pages and hasattr(self.pages["settings"], 'populate_excluded_keys_ui'):
+                self.pages["settings"].populate_excluded_keys_ui()
             if hasattr(self, 'trans_engine_combo'):
                 self.trans_engine_combo.blockSignals(True)
                 try:
@@ -1194,4 +1197,15 @@ class BabilApp(QMainWindow):
                 self.live_sub_bg_menu.blockSignals(False)
         except Exception:
             pass
+
+
+def __getattr__(name):
+    """Lazily resolves re-exported page classes on attribute access."""
+    mod_path = _PAGE_CLASS_BY_NAME.get(name)
+    if mod_path:
+        mod = importlib.import_module(mod_path)
+        cls = getattr(mod, name)
+        globals()[name] = cls
+        return cls
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

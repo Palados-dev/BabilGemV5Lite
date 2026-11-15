@@ -1,27 +1,32 @@
 # -*- coding: utf-8 -*-
 """
 Tower of Babel - UI Pages Package
-Exports all modular page widgets.
+Lazily imports and exports modular page widgets to keep startup fast.
 """
 
-from ui.pages.dashboard_page import DashboardPage
-from ui.pages.settings_page import SettingsPage
-from ui.pages.appearance_page import AppearancePage
-from ui.pages.lunahook_page import LunaHookPage
-from ui.pages.anime4k_page import Anime4KPage
-from ui.pages.livesub_page import LiveSubPage
-from ui.pages.keybinds_page import KeybindsPage
-from ui.pages.tools_page import ToolsPage
-from ui.pages.logs_page import LogsPage
+import importlib
 
-__all__ = [
-    "DashboardPage",
-    "SettingsPage",
-    "AppearancePage",
-    "LunaHookPage",
-    "Anime4KPage",
-    "LiveSubPage",
-    "KeybindsPage",
-    "ToolsPage",
-    "LogsPage",
-]
+_PAGE_CLASS_MAP = {
+    "DashboardPage": "ui.pages.dashboard_page",
+    "SettingsPage": "ui.pages.settings_page",
+    "AppearancePage": "ui.pages.appearance_page",
+    "LunaHookPage": "ui.pages.lunahook_page",
+    "Anime4KPage": "ui.pages.anime4k_page",
+    "LiveSubPage": "ui.pages.livesub_page",
+    "KeybindsPage": "ui.pages.keybinds_page",
+    "ToolsPage": "ui.pages.tools_page",
+    "LogsPage": "ui.pages.logs_page",
+}
+
+__all__ = list(_PAGE_CLASS_MAP.keys())
+
+
+def __getattr__(name):
+    """Lazily resolves page classes on attribute access."""
+    mod_path = _PAGE_CLASS_MAP.get(name)
+    if mod_path:
+        mod = importlib.import_module(mod_path)
+        cls = getattr(mod, name)
+        globals()[name] = cls
+        return cls
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

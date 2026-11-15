@@ -1,8 +1,3 @@
-try:
-    import pyanime4k
-except Exception:
-    pass
-
 import logging
 logging.getLogger("ppocr").setLevel(logging.ERROR)
 
@@ -28,8 +23,6 @@ import faulthandler
 
 warnings.filterwarnings("ignore")
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
-os.environ["QT_OPENGL"] = "software"
-os.environ["QT_WIDGETS_RHI"] = "0"
 os.environ["QT_QPA_PLATFORM"] = "windows:nodirectwrite"
 
 # --- Global Crash Handler ---
@@ -64,15 +57,10 @@ sys.excepthook = global_exception_handler
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QTimer, Qt, QObject, Signal, Slot
 
-# Import our custom modules
+# Keep pre-splash imports minimal so BabilSplashScreen appears immediately on launch
 import state
 import config
 from ui.splash import BabilSplashScreen
-import core.input_sim as input_sim
-import core.ocr_engine as ocr_engine
-from ui.app import BabilApp
-from ui.overlays import Output, OverlayNotification, LiveInpaintOutput, LunaHookOutput
-from ui.logger import log_sys
 
 class QueueProcessor(QObject):
     def __init__(self):
@@ -115,28 +103,37 @@ class QueueProcessor(QObject):
 def main():
     # 1. Load active user configuration
     config.load_config()
-    
-    # 2. Create QApplication
+
+    # 2. Create QApplication and present splash immediately before heavy imports
     app = QApplication(sys.argv)
-    
-    # 3. Display splash screen
     splash = BabilSplashScreen()
     splash.show()
-    app.processEvents()
+    splash.set_status("splash_starting", 8)
+
+    # 3. Load heavy backend, OCR, and UI modules with real step progress
+    splash.set_status("splash_loading_core", 22, "PySide6 / OpenCV / DirectML / RapidOCR")
+    try:
+        import pyanime4k  # noqa: F401
+    except Exception:
+        pass
+    import core.input_sim as input_sim
+    import core.ocr_engine as ocr_engine
+    from ui.app import BabilApp
+    from ui.overlays import Output, OverlayNotification, LiveInpaintOutput, LunaHookOutput
+    from ui.logger import log_sys
 
     # 4. Initialize UI and Queue Processor
-    splash.set_status("splash_loading_ui", 35)
-    
+    splash.set_status("splash_loading_ui", 50, "Dashboard & Logs")
     processor = QueueProcessor()
     state.processor = processor
-
     state.app_instance = BabilApp()
-    
+
+    splash.set_status("splash_loading_overlays", 72, "HUD & Subtitle Layers")
     state.out_instance = Output()
     state.luna_out_instance = LunaHookOutput()
     state.live_inpaint_instance = LiveInpaintOutput()
     state.overlay_instance = OverlayNotification()
-    
+
     state.cached_overlay_hwnds = [
         int(state.out_instance.winId()),
         int(state.luna_out_instance.winId()),
@@ -145,22 +142,20 @@ def main():
     ]
 
     # 5. Initialize background workers & AI engine pre-warming
-    splash.set_status("splash_loading_models", 70)
-    
+    splash.set_status("splash_loading_workers", 84, "Hotkeys & Background Pipeline")
     threading.Thread(target=input_sim.mouse_listener, daemon=True).start()
     threading.Thread(target=input_sim.typing_tracker_loop, daemon=True).start()
     threading.Thread(target=ocr_engine.background_worker_loop, daemon=True).start()
 
     if getattr(state, "inpaint_engine", "") == "manga_aot":
+        splash.set_status("splash_loading_models", 90, "AOT-GAN DirectML")
         import core.manga_aot_utils as manga_aot_utils
         manga_aot_utils.load_manga_aot()
 
-    import core.translation as trans_mod
-    if getattr(state, "auto_start_chrome", False) and trans_mod.is_chrome_needed():
-        splash.set_status("splash_loading_chrome", 88)
-        threading.Thread(target=trans_mod.start_google, daemon=True).start()
-
-    if getattr(state, "auto_load_local_model", False) and (getattr(state, "translation_engine", "").startswith("local_") or getattr(state, "translation_engine", "") == "local_llm"):
+    if getattr(state, "auto_load_local_model", False) and (
+        getattr(state, "translation_engine", "").startswith("local_")
+        or getattr(state, "translation_engine", "") == "local_llm"
+    ):
         def _bg_load_local_model():
             try:
                 from core.local_llm_engine import get_local_engine
@@ -182,18 +177,16 @@ def main():
             pass
     threading.Thread(target=_prepare_magpie_config, daemon=True).start()
 
-    # 6. Close splash screen and show main window
+    # 6. Close splash screen and present main window first
     splash.finish(state.app_instance)
 
-    # 7. Post-launch safety daemon check: ensures Chrome taskbar icon is reliably hidden on boot
-    def _post_launch_daemon_check():
-        import time
-        from core.window_utils import apply_daemon_mode_to_chrome
-        for _ in range(25):
-            time.sleep(1.0)
-            if getattr(state, "chrome_daemon_mode", True):
-                apply_daemon_mode_to_chrome(daemon_mode=True)
-    threading.Thread(target=_post_launch_daemon_check, daemon=True).start()
+    # Defer background Chrome startup slightly after UI display so first paint & clicks stay snappy
+    import core.translation as trans_mod
+    if getattr(state, "auto_start_chrome", False) and trans_mod.is_chrome_needed():
+        def _delayed_chrome_start():
+            if getattr(state, "auto_start_chrome", False) and trans_mod.is_chrome_needed():
+                threading.Thread(target=trans_mod.start_google, daemon=True).start()
+        QTimer.singleShot(1400, _delayed_chrome_start)
 
     sys.exit(app.exec())
 

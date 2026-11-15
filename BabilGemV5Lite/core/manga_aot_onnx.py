@@ -5,6 +5,34 @@ import onnxruntime as ort
 import traceback
 from ui.logger import log_sys
 
+# Fixed canonical buckets (multiples of 64) ordered by area so DirectML reuses GPU memory heaps.
+_AOT_CANONICAL_BUCKETS = (
+    (128, 256),
+    (128, 512),
+    (256, 512),
+    (512, 512),
+    (256, 1024),
+    (768, 512),
+    (512, 1024),
+    (768, 1280),
+)
+_AOT_MAX_H = 768
+_AOT_MAX_W = 1280
+
+
+def _select_aot_bucket(h, w):
+    """Selects the smallest-area canonical (H, W) bucket that fits (h, w)."""
+    best = _AOT_CANONICAL_BUCKETS[-1]
+    best_area = best[0] * best[1]
+    for bh, bw in _AOT_CANONICAL_BUCKETS:
+        if bh >= h and bw >= w:
+            area = bh * bw
+            if area < best_area:
+                best = (bh, bw)
+                best_area = area
+    return best
+
+
 class MangaAotONNX:
     def __init__(self, model_path=None):
         self.sess = None
@@ -87,13 +115,28 @@ class MangaAotONNX:
                 mask_gray = mask.copy()
             _, mask_bin = cv2.threshold(mask_gray, 127, 255, cv2.THRESH_BINARY)
 
-            # Pad dimensions to multiples of 64 for model compatibility and shader cache efficiency.
-            STEP_SIZE = 64
-            pad_h = (STEP_SIZE - origin_h % STEP_SIZE) % STEP_SIZE
-            pad_w = (STEP_SIZE - origin_w % STEP_SIZE) % STEP_SIZE
-            
-            img_padded = cv2.copyMakeBorder(img_rgb, 0, pad_h, 0, pad_w, cv2.BORDER_REFLECT_101)
-            mask_padded = cv2.copyMakeBorder(mask_bin, 0, pad_h, 0, pad_w, cv2.BORDER_CONSTANT, value=0)
+            # Proportionally downscale oversized crops so inputs always fit canonical DirectML buckets.
+            scale = 1.0
+            if origin_h > _AOT_MAX_H or origin_w > _AOT_MAX_W:
+                scale = min(_AOT_MAX_H / float(origin_h), _AOT_MAX_W / float(origin_w))
+                work_w = max(1, int(round(origin_w * scale)))
+                work_h = max(1, int(round(origin_h * scale)))
+                work_img = cv2.resize(img_rgb, (work_w, work_h), interpolation=cv2.INTER_AREA)
+                work_mask = cv2.resize(mask_bin, (work_w, work_h), interpolation=cv2.INTER_NEAREST)
+                _, work_mask = cv2.threshold(work_mask, 127, 255, cv2.THRESH_BINARY)
+            else:
+                work_h, work_w = origin_h, origin_w
+                work_img = img_rgb
+                work_mask = mask_bin
+
+            bucket_h, bucket_w = _select_aot_bucket(work_h, work_w)
+            pad_h = bucket_h - work_h
+            pad_w = bucket_w - work_w
+
+            # Reflect-101 requires pad < source dimension; fall back to edge replication for tiny crops.
+            border_mode = cv2.BORDER_REFLECT_101 if (pad_h < work_h and pad_w < work_w) else cv2.BORDER_REPLICATE
+            img_padded = cv2.copyMakeBorder(work_img, 0, pad_h, 0, pad_w, border_mode)
+            mask_padded = cv2.copyMakeBorder(work_mask, 0, pad_h, 0, pad_w, cv2.BORDER_CONSTANT, value=0)
 
             # 4. Normalization: Image -> [-1, 1], Mask -> [0, 1] float32 (1, C, H, W)
             img_float = (img_padded.astype(np.float32) / 127.5) - 1.0
@@ -115,8 +158,10 @@ class MangaAotONNX:
             # Convert to BGR format
             out_bgr = cv2.cvtColor(out_uint8, cv2.COLOR_RGB2BGR)
             
-            # Crop padding to retrieve original size
-            result = out_bgr[0:origin_h, 0:origin_w]
+            # Crop bucket padding and restore original crop dimensions if downscaled
+            result = out_bgr[0:work_h, 0:work_w]
+            if scale < 1.0:
+                result = cv2.resize(result, (origin_w, origin_h), interpolation=cv2.INTER_LINEAR)
             return result
 
         except Exception as e:

@@ -200,6 +200,10 @@ def simulate_keypress(key_name):
 
 def mouse_listener():
     user32 = ctypes.windll.user32
+    try:
+        import win32gui
+    except Exception:
+        win32gui = None
     state_dict = {}
     last_left_state = False
     click_times = []
@@ -213,20 +217,19 @@ def mouse_listener():
                     is_pressed = (user32.GetAsyncKeyState(vk) & 0x8000) != 0
                     was_pressed = state_dict.get(vk, False)
                     if is_pressed and not was_pressed and not simulating:
-                        cb()
+                        # Dispatch binding asynchronously so heavy callbacks never stall polling.
+                        threading.Thread(target=cb, daemon=True).start()
                     state_dict[vk] = is_pressed
             except Exception:
                 pass
                 
             # 2. Triple click on live subtitle area detection
             try:
-                if getattr(state, "live_subtitle_mode", False):
+                if getattr(state, "live_subtitle_mode", False) and win32gui is not None:
                     # Check left mouse button (0x01)
                     left_pressed = (user32.GetAsyncKeyState(0x01) & 0x8000) != 0
                     if left_pressed and not last_left_state and not simulating:
                         # Left mouse button down event.
-                        # Get cursor pos
-                        import win32gui
                         cursor_pos = win32gui.GetCursorPos()
                         geom = getattr(state, "live_sub_geom", None)
                         if geom:
@@ -492,8 +495,12 @@ _blocked_keys_down = set()
 _held_keys = set()
 
 def typing_tracker_loop():
+    cached_excluded_raw = None
+    cached_excluded_set = set()
+
     def on_key(e):
         global _blocked_keys_down, _held_keys
+        nonlocal cached_excluded_raw, cached_excluded_set
         try:
             if getattr(state, "_is_simulating", False) or getattr(state, "is_assigning_hotkey", False):
                 return True
@@ -561,12 +568,16 @@ def typing_tracker_loop():
 
             # Check if key is excluded from keyboard blocking (pass-through keys)
             excluded_raw = getattr(state, "target_word_excluded_keys", ["w", "a", "s", "d"])
-            if isinstance(excluded_raw, str):
-                excluded_set = {k.strip().lower() for k in excluded_raw.split(",") if k.strip()}
-            elif isinstance(excluded_raw, (list, tuple, set)):
-                excluded_set = {str(k).strip().lower() for k in excluded_raw if str(k).strip()}
-            else:
-                excluded_set = set()
+            raw_sig = tuple(excluded_raw) if isinstance(excluded_raw, (list, set)) else excluded_raw
+            if raw_sig != cached_excluded_raw:
+                if isinstance(excluded_raw, str):
+                    cached_excluded_set = {k.strip().lower() for k in excluded_raw.split(",") if k.strip()}
+                elif isinstance(excluded_raw, (list, tuple, set)):
+                    cached_excluded_set = {str(k).strip().lower() for k in excluded_raw if str(k).strip()}
+                else:
+                    cached_excluded_set = set()
+                cached_excluded_raw = raw_sig
+            excluded_set = cached_excluded_set
                 
             is_excluded = (char_lower in excluded_set or norm_char in excluded_set or char in excluded_set)
 

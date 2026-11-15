@@ -301,7 +301,9 @@ class Anime4KPage(BasePage):
         if theme_C is None and self.main_window is not None:
             return self.main_window.apply_theme()
         C = theme_C or get_current_theme_colors()
-        pass
+        if hasattr(self, "anime4k_title_lbl") and self.anime4k_title_lbl:
+            self.anime4k_title_lbl.setStyleSheet(f"font-size: 24px; font-weight: bold; color: {C['text']}; letter-spacing: 0.5px;")
+        self._update_anime4k_btn_theme()
 
     def refresh_anime4k_hotkey_labels(self):
         try:

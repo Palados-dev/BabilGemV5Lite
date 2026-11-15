@@ -923,9 +923,9 @@ class LunaHookPage(BasePage):
             saved_arch = getattr(state, "lunahook_target_arch", "x64")
             self.lunahook_drop_zone.set_game(saved_exe, saved_arch)
 
-        # Initial populations
+        # Initial populations (defer game process enumeration off the UI thread)
         self._update_textractor_install_status()
-        self.populate_textractor_processes()
+        self.populate_textractor_processes_async()
         self.refresh_lunahook_shortcut_btn()
 
     def _build_lunahook(self):
@@ -1367,11 +1367,38 @@ class LunaHookPage(BasePage):
         import threading
         threading.Thread(target=_worker, daemon=True).start()
 
+    def populate_textractor_processes_async(self):
+        """Enumerates game processes off the UI thread and updates the combo box on completion."""
+        import threading
+
+        def _worker():
+            try:
+                import core.lunahook_service as ls
+                procs = ls.list_game_processes()
+            except Exception:
+                procs = []
+
+            def _apply():
+                try:
+                    self._apply_textractor_processes_list(procs)
+                except RuntimeError:
+                    pass
+
+            if hasattr(state, "ui_queue"):
+                state.ui_queue.put(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def populate_textractor_processes(self):
         import core.lunahook_service as ls
+        procs = ls.list_game_processes()
+        self._apply_textractor_processes_list(procs)
+
+    def _apply_textractor_processes_list(self, procs):
+        if not hasattr(self, "textractor_proc_combo") or self.textractor_proc_combo is None:
+            return
         self.textractor_proc_combo.blockSignals(True)
         self.textractor_proc_combo.clear()
-        procs = ls.list_game_processes()
         sel_idx = -1
         last_proc = getattr(state, "lunahook_selected_process", getattr(state, "textractor_selected_process", ""))
         dropped_exe = getattr(state, "lunahook_selected_exe", "")
@@ -1588,6 +1615,9 @@ class LunaHookPage(BasePage):
     def on_lunahook_inpaint_engine_changed(self):
         is_cv2 = hasattr(self, "inpaint_engine_cv2_rb") and self.inpaint_engine_cv2_rb.isChecked()
         state.inpaint_engine = "cv2" if is_cv2 else "manga_aot"
+        if is_cv2 and getattr(state, "manga_aot", None) is not None:
+            from core.ocr_engine import release_ocr_and_inpaint_vram
+            release_ocr_and_inpaint_vram()
         import config
         config.save_config()
 

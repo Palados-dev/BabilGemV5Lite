@@ -232,21 +232,43 @@ def perform_inpaint(frame, current_mask):
                 # Group nearby words with a compact kernel strictly within line bounds
                 kernel_group = cv2.getStructuringElement(cv2.MORPH_RECT, (12, 6))
                 group_mask = cv2.dilate(dilated_full_mask, kernel_group, iterations=1)
-                
+
                 contours, _ = cv2.findContours(group_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-                
+
+                # Collect padded bounding boxes and coalesce overlapping or adjacent ones
+                padding = 10
+                img_h, img_w = frame.shape[:2]
+                raw_rects = []
                 for cnt in contours:
                     x, y, w, h = cv2.boundingRect(cnt)
-                    
-                    # Tight padding (10px) preserves boundary context without sampling external artwork
-                    padding = 10
-                    img_h, img_w = frame.shape[:2]
-                    
                     x1 = max(0, x - padding)
                     y1 = max(0, y - padding)
                     x2 = min(img_w, x + w + padding)
                     y2 = min(img_h, y + h + padding)
-                    
+                    if (x2 - x1) >= 5 and (y2 - y1) >= 5:
+                        raw_rects.append([x1, y1, x2, y2])
+
+                merged_rects = []
+                for rect in raw_rects:
+                    rx1, ry1, rx2, ry2 = rect
+                    merged = False
+                    for idx, m in enumerate(merged_rects):
+                        mx1, my1, mx2, my2 = m
+                        gap_x = max(0, max(rx1 - mx2, mx1 - rx2))
+                        gap_y = max(0, max(ry1 - my2, my1 - my2))
+                        if gap_x <= 16 and gap_y <= 6:
+                            ux1, uy1 = min(mx1, rx1), min(my1, ry1)
+                            ux2, uy2 = max(mx2, rx2), max(my2, ry2)
+                            area_sum = ((mx2 - mx1) * (my2 - my1)) + ((rx2 - rx1) * (ry2 - ry1))
+                            area_union = (ux2 - ux1) * (uy2 - uy1)
+                            if area_union <= max(area_sum * 1.6, 65536):
+                                merged_rects[idx] = [ux1, uy1, ux2, uy2]
+                                merged = True
+                                break
+                    if not merged:
+                        merged_rects.append(rect)
+
+                for x1, y1, x2, y2 in merged_rects:
                     if (x2 - x1) >= 5 and (y2 - y1) >= 5:
                         crop_img = cleaned[y1:y2, x1:x2]
                         crop_mask = dilated_full_mask[y1:y2, x1:x2]
@@ -586,13 +608,21 @@ def get_rapidocr_instance():
 
         if os.path.exists(lang_model_path) and os.path.exists(lang_dict_path):
             log_sys(f"[INFO] [OCR] Loading language-specific PP-OCR model for '{req_lang}'...")
-            _ocr_instance = RapidOCR(text_score=0.5, use_cls=False, max_side_len=4096, rec_model_path=lang_model_path, rec_keys_path=lang_dict_path)
+            _ocr_instance = RapidOCR(
+                text_score=0.5,
+                use_cls=False,
+                det_limit_type="max",
+                det_limit_side_len=1280,
+                rec_model_path=lang_model_path,
+                rec_keys_path=lang_dict_path,
+            )
         elif os.path.exists(det_v6_path) and os.path.exists(rec_v6_path):
             log_sys(f"[INFO] [OCR] PP-OCRv6 {req_tier.capitalize()} (DirectML GPU) initialized for language: {req_lang.upper()}")
             kwargs = {
                 "text_score": 0.5,
                 "use_cls": False,
-                "max_side_len": 4096,
+                "det_limit_type": "max",
+                "det_limit_side_len": 1280,
                 "det_model_path": det_v6_path,
                 "rec_model_path": rec_v6_path
             }
@@ -602,7 +632,12 @@ def get_rapidocr_instance():
             if hasattr(_ocr_instance, 'text_det') and hasattr(_ocr_instance.text_det, 'postprocess_op'):
                 _ocr_instance.text_det.postprocess_op.unclip_ratio = 1.22
         else:
-            _ocr_instance = RapidOCR(text_score=0.5, use_cls=False, max_side_len=4096)
+            _ocr_instance = RapidOCR(
+                text_score=0.5,
+                use_cls=False,
+                det_limit_type="max",
+                det_limit_side_len=1280,
+            )
             if hasattr(_ocr_instance, 'text_det') and hasattr(_ocr_instance.text_det, 'postprocess_op'):
                 _ocr_instance.text_det.postprocess_op.unclip_ratio = 1.22
             log_sys(f"[INFO] [OCR] RapidOCR engine initialized for language: {req_lang.upper()}")
@@ -611,19 +646,28 @@ def get_rapidocr_instance():
         _current_ocr_tier = req_tier
     return _ocr_instance
 
+def _prepare_ocr_image(img, max_side_cap):
+    """Proportionally downscales an image if its longest edge exceeds max_side_cap."""
+    if img is None or img.size == 0 or max_side_cap <= 0:
+        return img, 1.0
+    h, w = img.shape[:2]
+    max_side = max(h, w)
+    if max_side <= max_side_cap:
+        return img, 1.0
+    scale_factor = float(max_side_cap) / float(max_side)
+    new_w = max(1, int(round(w * scale_factor)))
+    new_h = max(1, int(round(h * scale_factor)))
+    resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
+    return resized, scale_factor
+
 class OCRWrapper:
     def ocr(self, img, cls=False):
         try:
-            scale_factor = 1.0
-            if getattr(state, "rapidocr_fast_mode", True):
-                h, w = img.shape[:2]
-                max_side = max(h, w)
-                if max_side > 736:
-                    scale_factor = 736.0 / max_side
-                    img = cv2.resize(img, (int(w * scale_factor), int(h * scale_factor)), interpolation=cv2.INTER_LINEAR)
+            max_cap = 736 if getattr(state, "rapidocr_fast_mode", True) else 1280
+            proc_img, scale_factor = _prepare_ocr_image(img, max_cap)
 
             with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
-                r_res, _ = get_rapidocr_instance()(img, use_cls=cls)
+                r_res, _ = get_rapidocr_instance()(proc_img, use_cls=cls)
             
             if r_res:
                 if scale_factor != 1.0:
@@ -651,13 +695,17 @@ def detect_text_boxes_fast(img):
     if img is None or img.size == 0:
         return [None]
     try:
+        proc_img, scale_factor = _prepare_ocr_image(img, 1280)
         with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
-            r_res, _ = get_rapidocr_instance()(img, use_det=True, use_cls=False, use_rec=True, det_limit_type="max", det_limit_side_len=1280)
+            r_res, _ = get_rapidocr_instance()(proc_img, use_det=True, use_cls=False, use_rec=True)
         if r_res:
+            inv_scale = (1.0 / scale_factor) if scale_factor != 1.0 else 1.0
             dt_boxes = []
             for item in r_res:
                 if isinstance(item, (list, tuple)) and len(item) >= 2:
                     pts = item[0]
+                    if inv_scale != 1.0 and pts:
+                        pts = [[pt[0] * inv_scale, pt[1] * inv_scale] for pt in pts]
                     if len(item) == 3:
                         text, score = str(item[1]), float(item[2])
                     elif isinstance(item[1], (tuple, list)) and len(item[1]) >= 2:

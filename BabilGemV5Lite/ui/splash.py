@@ -127,13 +127,20 @@ class BabilSplashScreen(QWidget):
         self.status_lbl.setStyleSheet(f"color: {c_dim};")
         self.status_lbl.setWordWrap(True)
         card_layout.addWidget(self.status_lbl)
+
+        # Optional secondary detail line for active step diagnostics
+        self.detail_lbl = QLabel("")
+        self.detail_lbl.setFont(QFont("Segoe UI", 8))
+        self.detail_lbl.setStyleSheet(f"color: {c_dim};")
+        self.detail_lbl.setVisible(False)
+        card_layout.addWidget(self.detail_lbl)
         
         # Progress Bar
         self.pbar = QProgressBar()
         self.pbar.setFixedHeight(6)
         self.pbar.setTextVisible(False)
         self.pbar.setRange(0, 100)
-        self.pbar.setValue(15)
+        self.pbar.setValue(10)
         self.pbar.setStyleSheet(f"""
             QProgressBar {{
                 background-color: {c_input};
@@ -149,14 +156,21 @@ class BabilSplashScreen(QWidget):
         
         outer_layout.addWidget(self.container)
 
-    def set_status(self, text_or_key, progress=None):
-        """Update status message and optional progress percentage (0-100)."""
+    def set_status(self, text_or_key, progress=None, detail=None):
+        """Update status message, optional detail subtext, and progress percentage (0-100)."""
         msg = tr(text_or_key)
         self.status_lbl.setText(msg)
+        if detail:
+            self.detail_lbl.setText(str(detail))
+            self.detail_lbl.setVisible(True)
+        else:
+            self.detail_lbl.setVisible(False)
         if progress is not None:
             self.pbar.setValue(int(progress))
         from PySide6.QtWidgets import QApplication
-        QApplication.processEvents()
+        app = QApplication.instance()
+        if app:
+            app.processEvents()
 
     def finish(self, main_window):
         """Close splash screen and present main window."""

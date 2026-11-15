@@ -277,6 +277,32 @@ class ToolsPage(BasePage):
         self.btn_chrome.setObjectName("PrimaryBtn")
         self.btn_chrome.clicked.connect(self.on_select_chrome_button)
         self.card_chrome.body_layout.addWidget(self.btn_chrome)
+
+        self.btn_clear_chrome_cache = QPushButton(tr("btn_clear_chrome_cache"))
+        self.btn_clear_chrome_cache.setToolTip(tr("tt_clear_chrome_cache"))
+        self.btn_clear_chrome_cache.setStyleSheet(f"""
+            QPushButton {{
+                background: {C.get('card', '#252525')};
+                border: 1px solid {C['border']};
+                color: {C['text']};
+                padding: 5px 12px;
+                border-radius: 6px;
+            }}
+            QPushButton:hover {{
+                background: {C.get('card_hover', C['input_bg'])};
+                border-color: {C['accent']};
+            }}
+            QPushButton:pressed {{
+                background: {C['input_bg']};
+            }}
+            QPushButton:disabled {{
+                color: {C['text_dim']};
+                border-color: {C['border']};
+            }}
+        """)
+        self.btn_clear_chrome_cache.setCursor(Qt.PointingHandCursor)
+        self.btn_clear_chrome_cache.clicked.connect(self.on_clear_chrome_cache_click)
+        self.card_chrome.body_layout.addWidget(self.btn_clear_chrome_cache)
         
         self.auto_start_chrome_cb = QCheckBox(tr("cb_auto_start_chrome"))
         self.auto_start_chrome_cb.setToolTip(tr("tt_auto_chrome"))
@@ -1088,12 +1114,26 @@ class ToolsPage(BasePage):
         scroll.setWidget(scroll_content)
         layout.addWidget(scroll)
         
-        self.update_font_combo()
+        # Defer heavy font enumeration and local model folder scans until right after first frame
+        curr_font = getattr(state, "text_font_family", "Default") or "Default"
+        for cb_name in ("text_font_om", "luna_font_om"):
+            cb = getattr(self, cb_name, None)
+            if cb is not None and cb.count() == 0:
+                cb.blockSignals(True)
+                cb.addItem(curr_font)
+                cb.setCurrentText(curr_font)
+                cb.blockSignals(False)
         self.text_font_om.currentTextChanged.connect(self.on_text_font_change)
         self.update_trans_preview()
         self._set_box_tab(getattr(state, "active_box_type", "luna"))
-        self.refresh_local_models_ui()
+        self._initial_scan_pending = True
         self.apply_theme(C)
+        QTimer.singleShot(0, self.update_font_combo)
+        QTimer.singleShot(0, self._finish_initial_local_model_scan)
+
+    def _finish_initial_local_model_scan(self):
+        self._initial_scan_pending = False
+        self.refresh_local_models_ui()
 
     def _build_interactive_translation(self, scroll_content, scroll_layout):
         """Builds interactive translation panel with source/target text inputs and controls."""
@@ -1620,6 +1660,9 @@ class ToolsPage(BasePage):
         if hasattr(self, "btn_chrome"):
             self.btn_chrome.setText(tr("btn_select_chrome"))
             self.btn_chrome.setToolTip(tr("tt_btn_chrome"))
+        if hasattr(self, "btn_clear_chrome_cache"):
+            self.btn_clear_chrome_cache.setText(tr("btn_clear_chrome_cache"))
+            self.btn_clear_chrome_cache.setToolTip(tr("tt_clear_chrome_cache"))
         if hasattr(self, "auto_start_chrome_cb"):
             self.auto_start_chrome_cb.setText(tr("cb_auto_start_chrome"))
             self.auto_start_chrome_cb.setToolTip(tr("tt_auto_chrome"))
@@ -1647,7 +1690,7 @@ class ToolsPage(BasePage):
             except Exception:
                 pass
             self.btn_load_unload_vram.setText(f"🧹 {tr('btn_unload_model')}" if is_loaded else f"⚡ {tr('btn_load_model')}")
-        if hasattr(self, "refresh_local_models_ui"):
+        if hasattr(self, "refresh_local_models_ui") and not getattr(self, "_initial_scan_pending", False):
             self.refresh_local_models_ui()
 
     def apply_theme(self, theme_C=None):
@@ -1674,10 +1717,44 @@ class ToolsPage(BasePage):
         except Exception:
             pass
 
+        if hasattr(self, "tools_title_lbl") and self.tools_title_lbl:
+            self.tools_title_lbl.setStyleSheet(f"font-size: 24px; font-weight: bold; color: {C['text']}; letter-spacing: 0.5px;")
+        if hasattr(self, "lbl_active_engine") and self.lbl_active_engine:
+            self.lbl_active_engine.setStyleSheet(f"font-weight: bold; font-size: 12px; color: {C['text']};")
+        if hasattr(self, "lbl_chrome_path") and self.lbl_chrome_path:
+            self.lbl_chrome_path.setStyleSheet(f"color: {C['text_dim']}; font-size: 11px; margin-top: 4px;")
+        if hasattr(self, "lbl_pm_note") and self.lbl_pm_note:
+            self.lbl_pm_note.setStyleSheet(f"font-size: 11px; color: {C['text_dim']};")
+        if hasattr(self, "lbl_hide_delay") and self.lbl_hide_delay:
+            self.lbl_hide_delay.setStyleSheet(f"color: {C['yellow']}; font-weight: bold; min-width: 50px;")
+        if hasattr(self, "_update_trans_engine_desc"):
+            self._update_trans_engine_desc()
+
         if hasattr(self, "txt_models_folder") and self.txt_models_folder:
             self.txt_models_folder.setStyleSheet(f"color: {C['text_muted']}; font-size: 11px; padding: 4px 8px; background: {C.get('input_bg', '#1e1e1e')}; border-radius: 4px;")
         if hasattr(self, "btn_browse_models") and self.btn_browse_models:
             self.btn_browse_models.setStyleSheet(f"background: {C.get('card', '#252525')}; border: 1px solid {C['border']}; color: {C['text']}; padding: 4px 12px; border-radius: 4px;")
+        if hasattr(self, "btn_clear_chrome_cache") and self.btn_clear_chrome_cache:
+            self.btn_clear_chrome_cache.setStyleSheet(f"""
+                QPushButton {{
+                    background: {C.get('card', '#252525')};
+                    border: 1px solid {C['border']};
+                    color: {C['text']};
+                    padding: 5px 12px;
+                    border-radius: 6px;
+                }}
+                QPushButton:hover {{
+                    background: {C.get('card_hover', C['input_bg'])};
+                    border-color: {C['accent']};
+                }}
+                QPushButton:pressed {{
+                    background: {C['input_bg']};
+                }}
+                QPushButton:disabled {{
+                    color: {C['text_dim']};
+                    border-color: {C['border']};
+                }}
+            """)
         if hasattr(self, "btn_delete_active_model") and self.btn_delete_active_model:
             self.btn_delete_active_model.setStyleSheet(f"background: {C.get('input_bg', '#1e1e1e')}; color: {C.get('red', '#ff4d4f')}; border: 1px solid {C.get('red', '#ff4d4f')}; padding: 4px 12px; border-radius: 4px; font-weight: bold;")
         if hasattr(self, "btn_purge_vram") and self.btn_purge_vram:
@@ -1693,8 +1770,8 @@ class ToolsPage(BasePage):
         if hasattr(self, "custom_status_lbl") and self.custom_status_lbl:
             self.custom_status_lbl.setStyleSheet(f"color: {C['text_muted']}; font-size: 10px;")
 
-        # Re-apply button colors
-        if hasattr(self, "refresh_local_models_ui"):
+        # Re-apply button colors without duplicating the deferred initial disk scan
+        if hasattr(self, "refresh_local_models_ui") and not getattr(self, "_initial_scan_pending", False):
             self.refresh_local_models_ui()
         if hasattr(self, "_update_vram_status_ui"):
             self._update_vram_status_ui()
@@ -1765,7 +1842,32 @@ class ToolsPage(BasePage):
         if path:
             state.chrome_path = path
             config.save_config()
-            self.lbl_chrome_path.setText(f"Chrome Path: {path}")
+            self.lbl_chrome_path.setText(tr("lbl_chrome_path", path=path))
+
+    def on_clear_chrome_cache_click(self):
+        """Clears Chrome GPU/shader cache directories on user request in a background thread."""
+        if hasattr(self, "btn_clear_chrome_cache") and self.btn_clear_chrome_cache:
+            self.btn_clear_chrome_cache.setEnabled(False)
+
+        def _worker():
+            removed = 0
+            try:
+                import core.translation as trans_mod
+                removed = trans_mod.clear_chrome_shader_caches(stop_running=True)
+            except Exception as ex:
+                log_sys(f"[WARN] [ChromeMaintenance] Failed to clear browser cache: {ex}")
+
+            def _done():
+                if hasattr(self, "btn_clear_chrome_cache") and self.btn_clear_chrome_cache:
+                    self.btn_clear_chrome_cache.setEnabled(True)
+                if getattr(state, "overlay_instance", None):
+                    state.overlay_instance.show_message(tr("msg_chrome_cache_cleared", count=removed))
+                self.refresh_dashboard()
+
+            if hasattr(state, "ui_queue"):
+                state.ui_queue.put(_done)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def on_auto_start_chrome_cb(self):
         state.auto_start_chrome = self.auto_start_chrome_cb.isChecked()
@@ -1952,9 +2054,11 @@ class ToolsPage(BasePage):
                 self.trans_engine_combo.setCurrentText(match_key)
             self.trans_engine_combo.blockSignals(False)
 
-        # Refresh LunaHook dual combos if built
-        if hasattr(self, "lunahook_s1_engine_combo"):
-            self.populate_lunahook_dual_settings()
+        # Refresh LunaHook dual combos only if LunaHookPage is already instantiated
+        if self.main_window and "lunahook" in getattr(self.main_window, "pages", {}):
+            luna_page = self.main_window.pages["lunahook"]
+            if hasattr(luna_page, "lunahook_s1_engine_combo"):
+                luna_page.populate_lunahook_dual_settings()
         
         if hasattr(self, "btn_delete_active_model"):
             self.btn_delete_active_model.setEnabled(bool(scanned))
@@ -2015,7 +2119,7 @@ class ToolsPage(BasePage):
         from core.local_llm_engine import get_local_engine
         get_local_engine().unload_model()
         self._update_vram_status_ui()
-        state.ui_queue.put(lambda: state.overlay_instance.show_message("VRAM Temizlendi ✓"))
+        state.ui_queue.put(lambda: state.overlay_instance.show_message(tr("msg_vram_purged")))
 
     def _update_vram_status_ui(self):
         if not hasattr(self, "lbl_vram_status"):
@@ -2183,7 +2287,7 @@ class ToolsPage(BasePage):
             self._update_vram_status_ui()
             self.refresh_dashboard()
             if getattr(state, "overlay_instance", None):
-                state.ui_queue.put(lambda: state.overlay_instance.show_message("VRAM Temizlendi ✓", 2.0))
+                state.ui_queue.put(lambda: state.overlay_instance.show_message(tr("msg_vram_purged"), 2.0))
         else:
             fname = getattr(state, "local_active_model", "")
             if not fname:
@@ -2227,7 +2331,10 @@ class ToolsPage(BasePage):
         elif active_lang == "hi": recs = ["Nirmala UI", "Mangal"]
         else: recs = ["Segoe UI", "Arial", "Roboto", "Open Sans", "Tahoma", "Trebuchet MS"]
         
-        families = QFontDatabase.families()
+        families = getattr(ToolsPage, "_cached_font_families", None)
+        if families is None:
+            families = list(QFontDatabase.families())
+            ToolsPage._cached_font_families = families
         ws = QFontDatabase.Latin
         if active_lang == "ja": ws = QFontDatabase.Japanese
         elif active_lang == "ko": ws = QFontDatabase.Korean

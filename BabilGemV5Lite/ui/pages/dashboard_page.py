@@ -180,12 +180,25 @@ class DashboardPage(BasePage):
         self.card_c3.body_layout.addWidget(self.dash_total_scans_lbl)
         layout.addWidget(self.card_c3, 1, 2)
 
-        # 4. Modes
+        # 4. Modes (pre-allocated rows updated in-place to avoid layout teardown churn)
         self.card_c4 = self._card(page, tr("card_modes"))
         self.dash_modes_frame = QWidget()
         self.dash_modes_layout = QVBoxLayout(self.dash_modes_frame)
-        self.dash_modes_layout.setContentsMargins(0,0,0,0)
+        self.dash_modes_layout.setContentsMargins(0, 0, 0, 0)
         self.dash_modes_layout.setSpacing(4)
+        self.dash_mode_rows = {}
+        for mode_key in ("inpaint", "live_inpaint", "live_sub", "target_word"):
+            mf = QWidget()
+            ml = QHBoxLayout(mf)
+            ml.setContentsMargins(0, 0, 0, 0)
+            dot = QLabel("●")
+            txt = QLabel("")
+            ml.addWidget(dot)
+            ml.addWidget(txt)
+            ml.addStretch()
+            self.dash_modes_layout.addWidget(mf)
+            self.dash_mode_rows[mode_key] = (dot, txt)
+        self._dash_cache = {}
         self.card_c4.body_layout.addWidget(self.dash_modes_frame)
         layout.addWidget(self.card_c4, 1, 3)
         
@@ -405,13 +418,8 @@ class DashboardPage(BasePage):
             state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
         log_sys("[System] Inpaint: CV2 Inpaint")
         if getattr(state, "manga_aot", None) is not None:
-            with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
-                del state.manga_aot
-                state.manga_aot = None
-                import core.ocr_engine as ocr_eng
-                ocr_eng._ocr_instance = None
-                import gc
-                gc.collect()
+            from core.ocr_engine import release_ocr_and_inpaint_vram
+            release_ocr_and_inpaint_vram()
             log_sys("[System] AOT-GAN model cleared from VRAM.")
         config.save_config()
         self.refresh_dashboard()
@@ -432,13 +440,8 @@ class DashboardPage(BasePage):
             state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
         log_sys("[System] Inpaint Off: Overlay")
         if getattr(state, "manga_aot", None) is not None:
-            with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
-                del state.manga_aot
-                state.manga_aot = None
-                import core.ocr_engine as ocr_eng
-                ocr_eng._ocr_instance = None
-                import gc
-                gc.collect()
+            from core.ocr_engine import release_ocr_and_inpaint_vram
+            release_ocr_and_inpaint_vram()
             log_sys("[System] AOT-GAN model cleared from VRAM.")
         config.save_config()
         self.refresh_dashboard()
@@ -473,13 +476,131 @@ class DashboardPage(BasePage):
             state.ui_queue.put(lambda: state.overlay_instance.show_message(tr("msg_switched_fluid")))
         log_sys(f"[INFO] [Layout] {tr('msg_switched_fluid')}")
 
+    def _sync_dash_vram_btn(self, visible: bool, text: str = "", style_mode: str = ""):
+        """Updates the dashboard local VRAM button only when visibility, text, or theme colors change."""
+        btn = getattr(self, "dash_local_vram_btn", None)
+        if btn is None:
+            return
+        cache = getattr(self, "_dash_cache", None)
+        if cache is None:
+            cache = {}
+            self._dash_cache = cache
+        if not visible:
+            if cache.get("vram_btn_vis") is not False:
+                btn.setVisible(False)
+                cache["vram_btn_vis"] = False
+            return
+
+        theme_sig = (C.get("card"), C.get("red"), C.get("yellow"), C.get("green"))
+        state_key = (visible, text, style_mode, theme_sig)
+        if cache.get("vram_btn_state") == state_key:
+            return
+        if cache.get("vram_btn_vis") is not True:
+            btn.setVisible(True)
+            cache["vram_btn_vis"] = True
+        if cache.get("vram_btn_text") != text:
+            btn.setText(text)
+            cache["vram_btn_text"] = text
+        style_key = (style_mode, theme_sig)
+        if cache.get("vram_btn_style") != style_key:
+            if style_mode == "unload":
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background-color: {C.get('card', '#1e1e1e')};
+                        color: {C.get('red', '#ff4d4f')};
+                        border: 1px solid {C.get('red', '#ff4d4f')};
+                        border-radius: 6px;
+                        padding: 3px 8px;
+                        font-size: 11px;
+                        font-weight: bold;
+                        margin-top: 4px;
+                    }}
+                    QPushButton:hover {{
+                        background-color: {C.get('red', '#ff4d4f')};
+                        color: #ffffff;
+                    }}
+                """)
+            elif style_mode == "loading":
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background-color: {C.get('card', '#1e1e1e')};
+                        color: {C['yellow']};
+                        border: 1px solid {C['yellow']};
+                        border-radius: 6px;
+                        padding: 3px 8px;
+                        font-size: 11px;
+                        font-weight: bold;
+                        margin-top: 4px;
+                    }}
+                """)
+            elif style_mode == "load":
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background-color: {C.get('card', '#1e1e1e')};
+                        color: {C.get('green', '#52c41a')};
+                        border: 1px solid {C.get('green', '#52c41a')};
+                        border-radius: 6px;
+                        padding: 3px 8px;
+                        font-size: 11px;
+                        font-weight: bold;
+                        margin-top: 4px;
+                    }}
+                    QPushButton:hover {{
+                        background-color: {C.get('green', '#52c41a')};
+                        color: #ffffff;
+                    }}
+                """)
+            elif style_mode == "dual_unload":
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background-color: {C.get('card', '#1e1e1e')};
+                        color: {C.get('red', '#ff4d4f')};
+                        border: 1px solid {C.get('red', '#ff4d4f')};
+                        border-radius: 6px;
+                        padding: 5px 10px;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }}
+                    QPushButton:hover {{
+                        background-color: rgba(255, 77, 79, 0.15);
+                    }}
+                """)
+            elif style_mode == "dual_loading":
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background-color: {C.get('card', '#1e1e1e')};
+                        color: {C['yellow']};
+                        border: 1px solid {C['yellow']};
+                        border-radius: 6px;
+                        padding: 5px 10px;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }}
+                """)
+            elif style_mode == "dual_load":
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background-color: {C.get('card', '#1e1e1e')};
+                        color: {C.get('green', '#52c41a')};
+                        border: 1px solid {C.get('green', '#52c41a')};
+                        border-radius: 6px;
+                        padding: 5px 10px;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }}
+                    QPushButton:hover {{
+                        background-color: rgba(82, 196, 26, 0.15);
+                    }}
+                """)
+            cache["vram_btn_style"] = style_key
+        cache["vram_btn_state"] = state_key
+
     def refresh_dashboard(self):
         try:
             eng_code = getattr(state, "translation_engine", "google_api")
             is_single_local = (eng_code in ["local_llm"] or eng_code.startswith("local_"))
             if not is_single_local and not getattr(state, "lunahook_dual_translate_enabled", False):
-                if hasattr(self, "dash_local_vram_btn"):
-                    self.dash_local_vram_btn.setVisible(False)
+                self._sync_dash_vram_btn(False)
             if eng_code == "google_web_rpc":
                 eng_name = "Google Web RPC"
                 status_text = tr("status_ready")
@@ -511,65 +632,15 @@ class DashboardPage(BasePage):
                 if llm_eng.is_model_loaded():
                     status_text = tr("dash_status_loaded")
                     dot_color = C["green"]
-                    if hasattr(self, "dash_local_vram_btn"):
-                        self.dash_local_vram_btn.setVisible(True)
-                        self.dash_local_vram_btn.setText(tr("dash_btn_unload_model"))
-                        self.dash_local_vram_btn.setStyleSheet(f"""
-                            QPushButton {{
-                                background-color: {C.get('card', '#1e1e1e')};
-                                color: {C.get('red', '#ff4d4f')};
-                                border: 1px solid {C.get('red', '#ff4d4f')};
-                                border-radius: 6px;
-                                padding: 3px 8px;
-                                font-size: 11px;
-                                font-weight: bold;
-                                margin-top: 4px;
-                            }}
-                            QPushButton:hover {{
-                                background-color: {C.get('red', '#ff4d4f')};
-                                color: #ffffff;
-                            }}
-                        """)
+                    self._sync_dash_vram_btn(True, tr("dash_btn_unload_model"), "unload")
                 elif getattr(state, "local_vram_status", "unloaded") == "loading":
                     status_text = tr("dash_status_loading")
                     dot_color = C["yellow"]
-                    if hasattr(self, "dash_local_vram_btn"):
-                        self.dash_local_vram_btn.setVisible(True)
-                        self.dash_local_vram_btn.setText(tr("dash_status_loading"))
-                        self.dash_local_vram_btn.setStyleSheet(f"""
-                            QPushButton {{
-                                background-color: {C.get('card', '#1e1e1e')};
-                                color: {C['yellow']};
-                                border: 1px solid {C['yellow']};
-                                border-radius: 6px;
-                                padding: 3px 8px;
-                                font-size: 11px;
-                                font-weight: bold;
-                                margin-top: 4px;
-                            }}
-                        """)
+                    self._sync_dash_vram_btn(True, tr("dash_status_loading"), "loading")
                 else:
                     status_text = tr("dash_status_unloaded")
                     dot_color = C["text_muted"]
-                    if hasattr(self, "dash_local_vram_btn"):
-                        self.dash_local_vram_btn.setVisible(True)
-                        self.dash_local_vram_btn.setText(tr("dash_btn_load_model"))
-                        self.dash_local_vram_btn.setStyleSheet(f"""
-                            QPushButton {{
-                                background-color: {C.get('card', '#1e1e1e')};
-                                color: {C.get('green', '#52c41a')};
-                                border: 1px solid {C.get('green', '#52c41a')};
-                                border-radius: 6px;
-                                padding: 3px 8px;
-                                font-size: 11px;
-                                font-weight: bold;
-                                margin-top: 4px;
-                            }}
-                            QPushButton:hover {{
-                                background-color: {C.get('green', '#52c41a')};
-                                color: #ffffff;
-                            }}
-                        """)
+                    self._sync_dash_vram_btn(True, tr("dash_btn_load_model"), "load")
             elif eng_code == "yandex_chrome":
                 eng_name = "Yandex Translate JS"
                 import core.translation as trans_mod
@@ -634,63 +705,17 @@ class DashboardPage(BasePage):
                     if local_engine.is_model_loaded():
                         status_text = tr("dash_status_loaded")
                         dot_color = C["green"]
-                        if hasattr(self, "dash_local_vram_btn"):
-                            self.dash_local_vram_btn.setVisible(True)
-                            self.dash_local_vram_btn.setText(tr("dash_btn_unload_model"))
-                            self.dash_local_vram_btn.setStyleSheet(f"""
-                                QPushButton {{
-                                    background-color: {C.get('card', '#1e1e1e')};
-                                    color: {C.get('red', '#ff4d4f')};
-                                    border: 1px solid {C.get('red', '#ff4d4f')};
-                                    border-radius: 6px;
-                                    padding: 5px 10px;
-                                    font-size: 11px;
-                                    font-weight: 600;
-                                }}
-                                QPushButton:hover {{
-                                    background-color: rgba(255, 77, 79, 0.15);
-                                }}
-                            """)
+                        self._sync_dash_vram_btn(True, tr("dash_btn_unload_model"), "dual_unload")
                     elif getattr(state, "local_vram_status", "") == "loading":
                         status_text = tr("dash_status_loading")
                         dot_color = C["yellow"]
-                        if hasattr(self, "dash_local_vram_btn"):
-                            self.dash_local_vram_btn.setVisible(True)
-                            self.dash_local_vram_btn.setText(tr("dash_status_loading"))
-                            self.dash_local_vram_btn.setStyleSheet(f"""
-                                QPushButton {{
-                                    background-color: {C.get('card', '#1e1e1e')};
-                                    color: {C['yellow']};
-                                    border: 1px solid {C['yellow']};
-                                    border-radius: 6px;
-                                    padding: 5px 10px;
-                                    font-size: 11px;
-                                    font-weight: 600;
-                                }}
-                            """)
+                        self._sync_dash_vram_btn(True, tr("dash_status_loading"), "dual_loading")
                     else:
                         status_text = tr("dash_status_unloaded")
                         dot_color = C["text_muted"]
-                        if hasattr(self, "dash_local_vram_btn"):
-                            self.dash_local_vram_btn.setVisible(True)
-                            self.dash_local_vram_btn.setText(tr("dash_btn_load_model"))
-                            self.dash_local_vram_btn.setStyleSheet(f"""
-                                QPushButton {{
-                                    background-color: {C.get('card', '#1e1e1e')};
-                                    color: {C.get('green', '#52c41a')};
-                                    border: 1px solid {C.get('green', '#52c41a')};
-                                    border-radius: 6px;
-                                    padding: 5px 10px;
-                                    font-size: 11px;
-                                    font-weight: 600;
-                                }}
-                                QPushButton:hover {{
-                                    background-color: rgba(82, 196, 26, 0.15);
-                                }}
-                            """)
+                        self._sync_dash_vram_btn(True, tr("dash_btn_load_model"), "dual_load")
                 elif s1_e in ("google", "yandex_chrome") or s2_e in ("google", "yandex_chrome"):
-                    if hasattr(self, "dash_local_vram_btn"):
-                        self.dash_local_vram_btn.setVisible(False)
+                    self._sync_dash_vram_btn(False)
                     import core.translation as trans_mod
                     if getattr(trans_mod, "google_ready", False):
                         status_text = tr("status_ready")
@@ -704,17 +729,21 @@ class DashboardPage(BasePage):
                 else:
                     status_text = tr("status_ready")
                     dot_color = C["green"]
-                    if hasattr(self, "dash_local_vram_btn"):
-                        self.dash_local_vram_btn.setVisible(False)
+                    self._sync_dash_vram_btn(False)
             else:
                 if not (eng_code in ["local_llm"] or eng_code.startswith("local_")):
-                    if hasattr(self, "dash_local_vram_btn"):
-                        self.dash_local_vram_btn.setVisible(False)
+                    self._sync_dash_vram_btn(False)
 
-            self.dash_engine_label.setText(eng_name)
-            self.dash_engine_status.setText(status_text)
-            self.dash_engine_status.setStyleSheet(f"color: {dot_color}; font-size: 12px;")
-            self.dash_engine_dot.setStyleSheet(f"color: {dot_color}; font-size: 14px;")
+            if self._dash_cache.get("eng_label") != eng_name:
+                self.dash_engine_label.setText(eng_name)
+                self._dash_cache["eng_label"] = eng_name
+            if self._dash_cache.get("eng_status") != status_text:
+                self.dash_engine_status.setText(status_text)
+                self._dash_cache["eng_status"] = status_text
+            if self._dash_cache.get("eng_dot_color") != dot_color:
+                self.dash_engine_status.setStyleSheet(f"color: {dot_color}; font-size: 12px;")
+                self.dash_engine_dot.setStyleSheet(f"color: {dot_color}; font-size: 14px;")
+                self._dash_cache["eng_dot_color"] = dot_color
             
             # Text Layout Mode & Smart Recommendation
             pm = getattr(state, "placement_mode", "Dialogue Box")
@@ -725,63 +754,84 @@ class DashboardPage(BasePage):
             }
             pm_display = pm_names.get(pm, pm)
             if hasattr(self, "dash_layout_label"):
-                self.dash_layout_label.setText(tr("dash_layout_mode", mode=pm_display))
+                layout_txt = tr("dash_layout_mode", mode=pm_display)
+                if self._dash_cache.get("layout_txt") != layout_txt:
+                    self.dash_layout_label.setText(layout_txt)
+                    self._dash_cache["layout_txt"] = layout_txt
             
             # Display layout recommendation widget for non-Chrome engines
             is_non_chrome = eng_code in ["google_web_rpc", "google_api", "fast_google", "translate_a", "ts_google", "ts_bing", "ts_yandex"]
             needs_recommendation = is_non_chrome and (pm not in ["Accurate Flow", "Dialogue Box"])
             if hasattr(self, "dash_rec_widget"):
-                self.dash_rec_widget.setVisible(needs_recommendation)
-                if hasattr(self, "dash_rec_tip"):
-                    self.dash_rec_tip.setText(tr("layout_rec_tip"))
-                if hasattr(self, "dash_rec_btn"):
-                    self.dash_rec_btn.setText(tr("btn_switch_fluid"))
+                if self._dash_cache.get("rec_vis") != needs_recommendation:
+                    self.dash_rec_widget.setVisible(needs_recommendation)
+                    self._dash_cache["rec_vis"] = needs_recommendation
+                if needs_recommendation:
+                    rec_tip = tr("layout_rec_tip")
+                    rec_btn = tr("btn_switch_fluid")
+                    if self._dash_cache.get("rec_texts") != (rec_tip, rec_btn):
+                        if hasattr(self, "dash_rec_tip"):
+                            self.dash_rec_tip.setText(rec_tip)
+                        if hasattr(self, "dash_rec_btn"):
+                            self.dash_rec_btn.setText(rec_btn)
+                        self._dash_cache["rec_texts"] = (rec_tip, rec_btn)
             
             p = state.profiles[state.current_profile_id]
-            self.dash_profile_label.setText(p["name"])
+            if self._dash_cache.get("prof_name") != p["name"]:
+                self.dash_profile_label.setText(p["name"])
+                self._dash_cache["prof_name"] = p["name"]
             r = p.get("region")
             
             screen = QApplication.primaryScreen().geometry()
             screen_w = screen.width()
             screen_h = screen.height()
             
-            self.dash_minimap.set_region(r, screen_w, screen_h)
+            minimap_key = (tuple(r) if r else None, screen_w, screen_h)
+            if self._dash_cache.get("minimap_key") != minimap_key:
+                self.dash_minimap.set_region(r, screen_w, screen_h)
+                self._dash_cache["minimap_key"] = minimap_key
             
             if r and screen_w > 0 and screen_h > 0:
-                self.dash_region_label.setText(tr("region_set", x1=r[0], y1=r[1], x2=r[2], y2=r[3]))
-                self.dash_region_label.setStyleSheet(f"color: {C['text_dim']}; font-size: 11px;")
+                reg_txt = tr("region_set", x1=r[0], y1=r[1], x2=r[2], y2=r[3])
+                reg_color = C["text_dim"]
             else:
-                self.dash_region_label.setText(tr("region_not_set"))
-                self.dash_region_label.setStyleSheet(f"color: {C['red']}; font-size: 11px;")
+                reg_txt = tr("region_not_set")
+                reg_color = C["red"]
+            if self._dash_cache.get("reg_txt") != reg_txt:
+                self.dash_region_label.setText(reg_txt)
+                self._dash_cache["reg_txt"] = reg_txt
+            if self._dash_cache.get("reg_color") != reg_color:
+                self.dash_region_label.setStyleSheet(f"color: {reg_color}; font-size: 11px;")
+                self._dash_cache["reg_color"] = reg_color
                 
-            self.dash_ocr_count.setText(str(state.ocr_counter))
+            ocr_cnt_str = str(state.ocr_counter)
+            if self._dash_cache.get("ocr_cnt") != ocr_cnt_str:
+                self.dash_ocr_count.setText(ocr_cnt_str)
+                self._dash_cache["ocr_cnt"] = ocr_cnt_str
             
-            # Clear layout
-            while self.dash_modes_layout.count():
-                child = self.dash_modes_layout.takeAt(0)
-                if child.widget():
-                    child.widget().deleteLater()
-                    
             inpaint_active = getattr(state, "use_cv2_inpaint", True) and (getattr(state, "inpaint_engine", "manga_aot") in ["cv2", "manga_aot"])
             modes = [
-                (tr("mode_inpaint_label"), inpaint_active),
-                (tr("mode_live_inpaint"), getattr(state, "live_inpaint_mode", False)),
-                (tr("mode_live_sub"), state.live_subtitle_mode),
-                (tr("mode_target_word"), getattr(state, "word_learning_enabled", False)),
+                ("inpaint", tr("mode_inpaint_label"), inpaint_active),
+                ("live_inpaint", tr("mode_live_inpaint"), getattr(state, "live_inpaint_mode", False)),
+                ("live_sub", tr("mode_live_sub"), state.live_subtitle_mode),
+                ("target_word", tr("mode_target_word"), getattr(state, "word_learning_enabled", False)),
             ]
 
-            for label, active in modes:
-                mf = QWidget()
-                ml = QHBoxLayout(mf)
-                ml.setContentsMargins(0,0,0,0)
-                dot = QLabel("●")
-                dot.setStyleSheet(f"color: {C['green'] if active else C['text_muted']};")
-                txt = QLabel(label)
-                txt.setStyleSheet(f"color: {C['text'] if active else C['text_dim']}; font-size: 12px;")
-                ml.addWidget(dot)
-                ml.addWidget(txt)
-                ml.addStretch()
-                self.dash_modes_layout.addWidget(mf)
+            prev_modes = self._dash_cache.setdefault("modes", {})
+            for mode_key, label, active in modes:
+                row = self.dash_mode_rows.get(mode_key)
+                if not row:
+                    continue
+                dot, txt = row
+                dot_c = C["green"] if active else C["text_muted"]
+                txt_c = C["text"] if active else C["text_dim"]
+                sig = (label, dot_c, txt_c)
+                if prev_modes.get(mode_key) != sig:
+                    if txt.text() != label:
+                        txt.setText(label)
+                    dot.setStyleSheet(f"color: {dot_c};")
+                    txt.setStyleSheet(f"color: {txt_c}; font-size: 12px;")
+                    prev_modes[mode_key] = sig
                 
             toggle_states = {
                 "auto_mode": state.auto_mode,
@@ -797,9 +847,11 @@ class DashboardPage(BasePage):
             for key, active in toggle_states.items():
                 btn = self.quick_toggles.get(key)
                 if btn:
-                    btn.setProperty("active", "true" if active else "false")
-                    btn.style().unpolish(btn)
-                    btn.style().polish(btn)
+                    target_val = "true" if active else "false"
+                    if btn.property("active") != target_val:
+                        btn.setProperty("active", target_val)
+                        btn.style().unpolish(btn)
+                        btn.style().polish(btn)
                     
             from ui.app import get_key_display_name
             binds = p.get("binds", {})
@@ -845,66 +897,70 @@ class DashboardPage(BasePage):
                     f"<b style='color: {c_macro}; font-size: 11px;'>{sim_str_escaped}</b></div>"
                     f"</div>"
                 )
-                self.sidebar_status.setText(status_html)
+                if self._dash_cache.get("sidebar_html") != status_html:
+                    self.sidebar_status.setText(status_html)
+                    self._dash_cache["sidebar_html"] = status_html
                 
             if hasattr(self, "sidebar_lock_btn") and self.sidebar_lock_btn:
                 is_locked = getattr(state, "input_locked", False)
                 lock_hk = get_key_display_name(state.global_binds.get("toggle_input_lock", "."))
                 not_bound_str = tr("not_bound")
                 has_valid_hk = lock_hk and lock_hk != not_bound_str
-                
-                if is_locked:
-                    btn_label = tr("sidebar_status_locked")
-                    test_label = f"{btn_label} [{lock_hk}]" if has_valid_hk else btn_label
-                    disp_label = test_label if len(test_label) <= 26 else btn_label
+                btn_label = tr("sidebar_status_locked") if is_locked else tr("sidebar_status_unlocked")
+                test_label = f"{btn_label} [{lock_hk}]" if has_valid_hk else btn_label
+                disp_label = test_label if len(test_label) <= 26 else btn_label
+                lock_sig = (
+                    is_locked, disp_label, lock_hk,
+                    C.get('card'), C.get('card_hover'), C.get('input_bg'),
+                    C.get('red'), C.get('green'), C.get('border')
+                )
+                if self._dash_cache.get("lock_sig") != lock_sig:
+                    self._dash_cache["lock_sig"] = lock_sig
                     self.sidebar_lock_btn.setText(disp_label)
-                    self.sidebar_lock_btn.setToolTip(tr("sidebar_tt_unlock", key=lock_hk))
-                    self.sidebar_lock_btn.setStyleSheet(f"""
-                        QPushButton#SidebarLockBtn {{
-                            background-color: {C.get('card', '#161b26')};
-                            color: {C.get('red', '#f87171')};
-                            border: 1px solid {C.get('red', '#f87171')};
-                            border-radius: 6px;
-                            padding: 5px 8px;
-                            font-size: 11px;
-                            font-weight: bold;
-                            text-align: center;
-                        }}
-                        QPushButton#SidebarLockBtn:hover {{
-                            background-color: {C.get('card_hover', '#1e2536')};
-                            border-color: {C.get('red', '#f87171')};
-                            color: #ff9999;
-                        }}
-                        QPushButton#SidebarLockBtn:pressed {{
-                            background-color: {C.get('input_bg', '#0f1420')};
-                        }}
-                    """)
-                else:
-                    btn_label = tr("sidebar_status_unlocked")
-                    test_label = f"{btn_label} [{lock_hk}]" if has_valid_hk else btn_label
-                    disp_label = test_label if len(test_label) <= 26 else btn_label
-                    self.sidebar_lock_btn.setText(disp_label)
-                    self.sidebar_lock_btn.setToolTip(tr("sidebar_tt_lock", key=lock_hk))
-                    self.sidebar_lock_btn.setStyleSheet(f"""
-                        QPushButton#SidebarLockBtn {{
-                            background-color: {C.get('card', '#161b26')};
-                            color: {C.get('green', '#34d399')};
-                            border: 1px solid {C.get('border', '#1e293b')};
-                            border-radius: 6px;
-                            padding: 5px 8px;
-                            font-size: 11px;
-                            font-weight: 600;
-                            text-align: center;
-                        }}
-                        QPushButton#SidebarLockBtn:hover {{
-                            background-color: {C.get('card_hover', '#1e2536')};
-                            border-color: {C.get('green', '#34d399')};
-                            color: {C.get('green', '#34d399')};
-                        }}
-                        QPushButton#SidebarLockBtn:pressed {{
-                            background-color: {C.get('input_bg', '#0f1420')};
-                        }}
-                    """)
+                    if is_locked:
+                        self.sidebar_lock_btn.setToolTip(tr("sidebar_tt_unlock", key=lock_hk))
+                        self.sidebar_lock_btn.setStyleSheet(f"""
+                            QPushButton#SidebarLockBtn {{
+                                background-color: {C.get('card', '#161b26')};
+                                color: {C.get('red', '#f87171')};
+                                border: 1px solid {C.get('red', '#f87171')};
+                                border-radius: 6px;
+                                padding: 5px 8px;
+                                font-size: 11px;
+                                font-weight: bold;
+                                text-align: center;
+                            }}
+                            QPushButton#SidebarLockBtn:hover {{
+                                background-color: {C.get('card_hover', '#1e2536')};
+                                border-color: {C.get('red', '#f87171')};
+                                color: #ff9999;
+                            }}
+                            QPushButton#SidebarLockBtn:pressed {{
+                                background-color: {C.get('input_bg', '#0f1420')};
+                            }}
+                        """)
+                    else:
+                        self.sidebar_lock_btn.setToolTip(tr("sidebar_tt_lock", key=lock_hk))
+                        self.sidebar_lock_btn.setStyleSheet(f"""
+                            QPushButton#SidebarLockBtn {{
+                                background-color: {C.get('card', '#161b26')};
+                                color: {C.get('green', '#34d399')};
+                                border: 1px solid {C.get('border', '#1e293b')};
+                                border-radius: 6px;
+                                padding: 5px 8px;
+                                font-size: 11px;
+                                font-weight: 600;
+                                text-align: center;
+                            }}
+                            QPushButton#SidebarLockBtn:hover {{
+                                background-color: {C.get('card_hover', '#1e2536')};
+                                border-color: {C.get('green', '#34d399')};
+                                color: {C.get('green', '#34d399')};
+                            }}
+                            QPushButton#SidebarLockBtn:pressed {{
+                                background-color: {C.get('input_bg', '#0f1420')};
+                            }}
+                        """)
         except Exception as e:
             print("Dashboard refresh error:", e)
 

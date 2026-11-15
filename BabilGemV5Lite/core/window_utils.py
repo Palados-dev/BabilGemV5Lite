@@ -138,8 +138,8 @@ def disable_process_eco_qos(proc_handle):
 
 def find_chrome_hwnds(target_pid=None):
     """
-    Finds top-level HWNDs belonging to target_pid or any child/profile chrome.exe processes.
-    Searches both target_pid process tree AND all Chrome processes executing under BabelChrome.
+    Finds top-level HWNDs belonging to target_pid or BabelChrome processes.
+    When target_pid is supplied, inspects only its process subtree instead of scanning all OS processes.
     """
     pids = set()
     if target_pid:
@@ -150,20 +150,24 @@ def find_chrome_hwnds(target_pid=None):
                 pids.add(ch.pid)
         except Exception:
             pass
-
-    # Always scan for BabelChrome or port 9222 Chrome instances as well
-    try:
-        for p in psutil.process_iter(['pid', 'name', 'cmdline']):
-            try:
-                name = (p.info.get('name') or '').lower()
-                if 'chrome' in name:
-                    cmdline = " ".join(p.info.get('cmdline') or [])
-                    if 'BabelChrome' in cmdline or '--remote-debugging-port=9222' in cmdline:
-                        pids.add(p.info['pid'])
-            except Exception:
-                pass
-    except Exception:
-        pass
+    else:
+        # Full-system scan is used only when no specific PID was provided (e.g. global toggle/shutdown).
+        try:
+            for p in psutil.process_iter(['pid', 'name', 'cmdline']):
+                try:
+                    name = (p.info.get('name') or '').lower()
+                    if 'chrome' in name:
+                        cmdline = " ".join(p.info.get('cmdline') or [])
+                        if (
+                            'BabelChrome' in cmdline
+                            or '--remote-debugging-port=9222' in cmdline
+                            or '--remote-debugging-port=9223' in cmdline
+                        ):
+                            pids.add(p.info['pid'])
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
     if not pids:
         return []
