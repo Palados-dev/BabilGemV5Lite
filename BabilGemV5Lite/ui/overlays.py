@@ -256,11 +256,128 @@ class MARGINS(ctypes.Structure):
         ('cyBottomHeight', ctypes.c_int)
     ]
 
+_DEFAULT_COLOR_KEY = 254 | (1 << 8) | (254 << 16)  # 0x00FE01FE Magenta
+
+
+def _configure_layered_overlay_window(hwnd, click_through=True, color_key=_DEFAULT_COLOR_KEY, alpha=0):
+    """Applies DWM frame extension, layered colorkey style, and capture exclusion."""
+    margins = MARGINS(-1, -1, -1, -1)
+    ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
+    ex_style = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
+    if click_through:
+        new_style = ex_style | 0x80000 | 0x20
+    else:
+        new_style = (ex_style | 0x80000) & ~0x20
+    ctypes.windll.user32.SetWindowLongW(hwnd, -20, new_style)
+    ctypes.windll.user32.SetLayeredWindowAttributes(hwnd, color_key, alpha, 3)
+    try:
+        ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)
+    except Exception:
+        pass
+
+
+def _present_layered_widget(widget, label, pixmap, x, y, w, h, color_key=_DEFAULT_COLOR_KEY, click_through=True, force_setup=False):
+    """
+    Presents a colorkey-layered QWidget without flashing any stale DWM buffer.
+    Keeps window alpha at 0 while showing/resizing until UpdateWindow finishes painting.
+    """
+    x, y, w, h = int(x), int(y), int(w), int(h)
+    was_hidden = not widget.isVisible()
+    geom = widget.geometry()
+    geom_changed = (geom.x() != x or geom.y() != y or geom.width() != w or geom.height() != h)
+    reveal_masked = was_hidden or geom_changed or force_setup
+
+    try:
+        hwnd = int(widget.winId())
+        if force_setup:
+            # Start at alpha=0 on initial or style-changed setup to keep unpainted surfaces hidden
+            _configure_layered_overlay_window(
+                hwnd,
+                click_through=click_through,
+                color_key=color_key,
+                alpha=0 if reveal_masked else 255,
+            )
+            widget._flags_set = True
+        elif reveal_masked and getattr(widget, "_flags_set", False):
+            ctypes.windll.user32.SetLayeredWindowAttributes(hwnd, color_key, 0, 3)
+    except Exception:
+        hwnd = None
+
+    widget.setGeometry(x, y, w, h)
+    label.setGeometry(0, 0, w, h)
+    label.setPixmap(pixmap)
+
+    if was_hidden:
+        QWidget.show(widget)
+
+    try:
+        label.repaint()
+        widget.repaint()
+        if hwnd is not None:
+            ctypes.windll.user32.UpdateWindow(hwnd)
+            # Reposition topmost without SWP_SHOWWINDOW (0x0040) so painted pixels appear atomically
+            ctypes.windll.user32.SetWindowPos(hwnd, -1, x, y, w, h, 0x0010)
+            if reveal_masked:
+                ctypes.windll.user32.SetLayeredWindowAttributes(hwnd, color_key, 255, 3)
+    except Exception:
+        pass
+
+
+def _pil_to_colorkey_pixmap(img_pil, trans_color="#fe01fe", is_box=False):
+    """Converts a PIL image into a QPixmap masked cleanly for #fe01fe colorkey blending."""
+    from PIL import Image
+    from PIL.ImageQt import ImageQt
+
+    if hasattr(img_pil, 'mode') and img_pil.mode == 'RGBA':
+        bg = Image.new("RGB", img_pil.size, (254, 1, 254))
+        alpha_mask = img_pil.split()[3]
+        if is_box and getattr(state, "live_sub_bg_mode", "Semi-Transparent") == "None":
+            binary_mask = alpha_mask.point(lambda p: 255 if p > 128 else 0)
+            bg.paste(img_pil, mask=binary_mask)
+        else:
+            threshold = 0 if is_box else 128
+            binary_mask = alpha_mask.point(lambda p: 255 if p > threshold else 0)
+            bg.paste(img_pil.convert("RGB"), mask=binary_mask)
+        qimg = ImageQt(bg).copy()
+    else:
+        qimg = ImageQt(img_pil).copy()
+        if qimg.format() != QImage.Format_ARGB32:
+            qimg = qimg.convertToFormat(QImage.Format_ARGB32)
+        if trans_color and hasattr(img_pil, 'mode') and img_pil.mode != 'RGBA':
+            mask = qimg.createMaskFromColor(QColor(trans_color).rgb(), Qt.MaskMode.MaskOutColor)
+            qimg.setAlphaChannel(mask)
+    return QPixmap.fromImage(qimg)
+
+
+def _hide_layered_widget(widget, label, color_key=_DEFAULT_COLOR_KEY):
+    """Masks alpha to 0 and clears the backing pixmap cleanly before hiding."""
+    try:
+        hwnd = int(widget.winId()) if getattr(widget, "_flags_set", False) else None
+        if hwnd is not None:
+            ctypes.windll.user32.SetLayeredWindowAttributes(hwnd, color_key, 0, 3)
+    except Exception:
+        hwnd = None
+    try:
+        w, h = max(1, widget.width()), max(1, widget.height())
+        blank = QPixmap(w, h)
+        blank.fill(QColor(254, 1, 254))
+        label.setPixmap(blank)
+        if widget.isVisible():
+            label.repaint()
+            widget.repaint()
+            if hwnd is not None:
+                ctypes.windll.user32.UpdateWindow(hwnd)
+    except Exception:
+        pass
+    QWidget.hide(widget)
+
+
 class Output(QWidget):
     def __init__(self):
         super().__init__()
         # Initial flags (Frameless TopMost Tool)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setStyleSheet("background-color: #fe01fe;")
         self.setMouseTracking(True)
         
@@ -488,20 +605,18 @@ class Output(QWidget):
         
         painter.end()
         
-        self.setGeometry(geom[0], geom[1], w, h)
-        self.label.setGeometry(0, 0, w, h)
-        self.label.setPixmap(pixmap)
-        try:
-            hwnd = int(self.winId())
-            ctypes.windll.user32.SetWindowPos(hwnd, -1, geom[0], geom[1], w, h, 0x0050)
-        except Exception:
-            pass
-        super().show()
-        try:
-            self.label.repaint()
-            self.repaint()
-        except Exception:
-            pass
+        _present_layered_widget(
+            self,
+            self.label,
+            pixmap,
+            geom[0],
+            geom[1],
+            w,
+            h,
+            click_through=False,
+            force_setup=(not self._flags_set or self._last_lock is not False),
+        )
+        self._last_lock = False
 
     def show_img(self, img_pil, force_box=False, trans_color="#fe01fe", custom_geom=None):
         from PIL.ImageQt import ImageQt
@@ -525,77 +640,27 @@ class Output(QWidget):
             tw = int(ocr_region[2] - ocr_region[0])
             th = int(ocr_region[3] - ocr_region[1])
 
-        # 2. Update widget and label geometry immediately
-        self.setGeometry(tx, ty, tw, th)
-        self.label.setGeometry(0, 0, tw, th)
-
-        # 3. Process pixmap
-        if hasattr(img_pil, 'mode') and img_pil.mode == 'RGBA':
-            if is_box:
-                bg_mode = getattr(state, "live_sub_bg_mode", "Semi-Transparent")
-                if bg_mode == "None":
-                    bg = Image.new("RGB", img_pil.size, (254, 1, 254))
-                    alpha_mask = img_pil.split()[3]
-                    binary_mask = alpha_mask.point(lambda p: 255 if p > 128 else 0)
-                    bg.paste(img_pil, mask=binary_mask)
-                else:
-                    bg = Image.new("RGB", img_pil.size, (254, 1, 254))
-                    rgb_content = img_pil.convert("RGB")
-                    alpha_mask = img_pil.split()[3]
-                    binary_mask = alpha_mask.point(lambda p: 255 if p > 0 else 0)
-                    bg.paste(rgb_content, mask=binary_mask)
-                qimg = ImageQt(bg).copy()
-            else:
-                bg = Image.new("RGB", img_pil.size, (254, 1, 254))
-                rgb_content = img_pil.convert("RGB")
-                alpha_mask = img_pil.split()[3]
-                binary_mask = alpha_mask.point(lambda p: 255 if p > 128 else 0)
-                bg.paste(rgb_content, mask=binary_mask)
-                qimg = ImageQt(bg).copy()
-        else:
-            qimg = ImageQt(img_pil).copy()
-            if qimg.format() != QImage.Format_ARGB32:
-                qimg = qimg.convertToFormat(QImage.Format_ARGB32)
-            if trans_color and hasattr(img_pil, 'mode') and img_pil.mode != 'RGBA':
-                mask = qimg.createMaskFromColor(QColor(trans_color).rgb(), Qt.MaskMode.MaskOutColor)
-                qimg.setAlphaChannel(mask)
-            
-        pixmap = QPixmap.fromImage(qimg)
-        self.label.setPixmap(pixmap)
+        # 2. Convert image cleanly for colorkey overlay rendering
+        pixmap = _pil_to_colorkey_pixmap(img_pil, trans_color=trans_color, is_box=is_box)
         
-        # 4. Configure DWM frame and layered attributes if needed
-        color_key = 254 | (1 << 8) | (254 << 16) # 0x00FE01FE Magenta
-        hwnd = int(self.winId())
+        # 3. Present atomically (alpha=0 until UpdateWindow finishes painting new frame)
         current_lock = getattr(state, "region_lock", True)
-        
-        if not self._flags_set or (is_box and self._last_lock != current_lock):
-            margins = MARGINS(-1, -1, -1, -1)
-            ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
-            ex_style = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
-            if current_lock or not is_box:
-                ctypes.windll.user32.SetWindowLongW(hwnd, -20, ex_style | 0x80000 | 0x20)
-            else:
-                ctypes.windll.user32.SetWindowLongW(hwnd, -20, (ex_style | 0x80000) & ~0x20)
-            ctypes.windll.user32.SetLayeredWindowAttributes(hwnd, color_key, 255, 3)
-            try: ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)
-            except: pass
+        need_setup = (not self._flags_set) or (is_box and self._last_lock != current_lock)
+        click_through = bool(current_lock or not is_box)
+        _present_layered_widget(
+            self,
+            self.label,
+            pixmap,
+            tx,
+            ty,
+            tw,
+            th,
+            color_key=_DEFAULT_COLOR_KEY,
+            click_through=click_through,
+            force_setup=need_setup,
+        )
+        if need_setup:
             self._last_lock = current_lock
-            self._flags_set = True
-
-        # 5. Synchronous repaint before displaying window
-        try:
-            self.label.repaint()
-            self.repaint()
-        except Exception:
-            pass
-
-        # SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040 -> 0x0050
-        try:
-            ctypes.windll.user32.SetWindowPos(hwnd, -1, tx, ty, tw, th, 0x0050)
-        except Exception:
-            pass
-            
-        super().show()
 
         if state.auto_hide_enabled and not (getattr(state, "live_subtitle_mode", False) or getattr(state, "live_inpaint_mode", False)):
             self.hide_timer.start(int(state.auto_hide_delay * 1000))
@@ -614,19 +679,10 @@ class Output(QWidget):
             pass
 
     def hide(self):
-        try:
-            w, h = max(1, self.width()), max(1, self.height())
-            blank = QPixmap(w, h)
-            blank.fill(QColor(254, 1, 254))
-            self.label.setPixmap(blank)
-            self.label.update()
-            self.update()
-        except Exception:
-            pass
         if hasattr(state, "last_live_translation_data"):
             state.last_live_translation_data = None
         state.lunahook_inpaint_visible = False
-        super().hide()
+        _hide_layered_widget(self, self.label)
 
     def hide_overlay(self):
         state.box_refresh_active = False
@@ -645,6 +701,9 @@ class Output(QWidget):
                 ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
                 ctypes.windll.user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0013)
                 ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)
+                if getattr(self, "_flags_set", False):
+                    ctypes.windll.user32.UpdateWindow(hwnd)
+                    ctypes.windll.user32.SetLayeredWindowAttributes(hwnd, _DEFAULT_COLOR_KEY, 255, 3)
             except Exception:
                 pass
 
@@ -655,6 +714,7 @@ class LiveInpaintOutput(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setStyleSheet("background-color: #fe01fe;")
         
         self.layout = QVBoxLayout(self)
@@ -680,65 +740,22 @@ class LiveInpaintOutput(QWidget):
             pass
 
     def show_img(self, img_pil, x, y, w, h, trans_color="#fe01fe"):
-        from PIL.ImageQt import ImageQt
-        from PIL import Image
-        
-        self.setGeometry(x, y, w, h)
-        self.label.setGeometry(0, 0, w, h)
-        
-        if hasattr(img_pil, 'mode') and img_pil.mode == 'RGBA':
-            bg = Image.new("RGB", img_pil.size, (254, 1, 254))
-            rgb_content = img_pil.convert("RGB")
-            alpha_mask = img_pil.split()[3]
-            binary_mask = alpha_mask.point(lambda p: 255 if p > 128 else 0)
-            bg.paste(rgb_content, mask=binary_mask)
-            qimg = ImageQt(bg).copy()
-        else:
-            qimg = ImageQt(img_pil).copy()
-            if qimg.format() != QImage.Format_ARGB32:
-                qimg = qimg.convertToFormat(QImage.Format_ARGB32)
-            if trans_color and hasattr(img_pil, 'mode') and img_pil.mode != 'RGBA':
-                mask = qimg.createMaskFromColor(QColor(trans_color).rgb(), Qt.MaskMode.MaskOutColor)
-                qimg.setAlphaChannel(mask)
-            
-        pixmap = QPixmap.fromImage(qimg)
-        self.label.setPixmap(pixmap)
-        
-        color_key = 254 | (1 << 8) | (254 << 16) # 0x00FE01FE Magenta
-        hwnd = int(self.winId())
-        if not self._flags_set:
-            margins = MARGINS(-1, -1, -1, -1)
-            ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
-            ex_style = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
-            ctypes.windll.user32.SetWindowLongW(hwnd, -20, ex_style | 0x80000 | 0x20)
-            ctypes.windll.user32.SetLayeredWindowAttributes(hwnd, color_key, 255, 3)
-            try: ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)
-            except: pass
-            self._flags_set = True
-            
-        try:
-            ctypes.windll.user32.SetWindowPos(hwnd, -1, x, y, w, h, 0x0050)
-        except Exception:
-            pass
-            
-        super().show()
-        try:
-            self.label.repaint()
-            self.repaint()
-        except Exception:
-            pass
+        pixmap = _pil_to_colorkey_pixmap(img_pil, trans_color=trans_color, is_box=False)
+        _present_layered_widget(
+            self,
+            self.label,
+            pixmap,
+            x,
+            y,
+            w,
+            h,
+            color_key=_DEFAULT_COLOR_KEY,
+            click_through=True,
+            force_setup=(not self._flags_set),
+        )
 
     def hide(self):
-        try:
-            w, h = max(1, self.width()), max(1, self.height())
-            blank = QPixmap(w, h)
-            blank.fill(QColor(254, 1, 254))
-            self.label.setPixmap(blank)
-            self.label.update()
-            self.update()
-        except Exception:
-            pass
-        super().hide()
+        _hide_layered_widget(self, self.label)
 
     def hide_overlay(self):
         self.hide()
@@ -754,6 +771,9 @@ class LiveInpaintOutput(QWidget):
                 ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
                 ctypes.windll.user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0013)
                 ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)
+                if getattr(self, "_flags_set", False):
+                    ctypes.windll.user32.UpdateWindow(hwnd)
+                    ctypes.windll.user32.SetLayeredWindowAttributes(hwnd, _DEFAULT_COLOR_KEY, 255, 3)
             except Exception:
                 pass
 

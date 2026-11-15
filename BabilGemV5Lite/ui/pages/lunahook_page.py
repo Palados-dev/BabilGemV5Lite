@@ -1723,14 +1723,9 @@ class LunaHookPage(BasePage):
             s2_t = getattr(state, "lunahook_stage2_tgt", "tr")
             s2_e = getattr(state, "lunahook_stage2_engine", "google_api")
 
-            if s1_t == s2_t:
-                s1_t = "en"
-                s2_s = "en"
-                state.lunahook_stage1_tgt = "en"
-                state.lunahook_stage2_src = "en"
-            else:
-                s2_s = s1_t
-                state.lunahook_stage2_src = s1_t
+            # Keep Stage 2 source aligned with Stage 1 target without overriding user's Stage 1 target
+            s2_s = s1_t
+            state.lunahook_stage2_src = s1_t
 
             if s1_e == "google2": s1_e = "google"
             elif s1_e == "translators": s1_e = "ts_google"
@@ -1747,17 +1742,20 @@ class LunaHookPage(BasePage):
                         self.trans_engine_combo.setCurrentText(match_key)
                         self.trans_engine_combo.blockSignals(False)
 
-            def _set_combo(combo, val):
+            def _set_combo(combo, val, allow_custom=False):
+                if allow_custom:
+                    self._select_or_add_lang(combo, val)
+                    return
                 for i in range(combo.count()):
                     if combo.itemData(i) == val:
                         combo.setCurrentIndex(i)
                         return
 
-            _set_combo(self.lunahook_s1_src_combo, s1_s)
-            _set_combo(self.lunahook_s1_tgt_combo, s1_t)
+            _set_combo(self.lunahook_s1_src_combo, s1_s, allow_custom=True)
+            _set_combo(self.lunahook_s1_tgt_combo, s1_t, allow_custom=True)
             _set_combo(self.lunahook_s1_engine_combo, s1_e)
-            _set_combo(self.lunahook_s2_src_combo, s2_s)
-            _set_combo(self.lunahook_s2_tgt_combo, s2_t)
+            _set_combo(self.lunahook_s2_src_combo, s2_s, allow_custom=True)
+            _set_combo(self.lunahook_s2_tgt_combo, s2_t, allow_custom=True)
             _set_combo(self.lunahook_s2_engine_combo, s2_e)
 
             # Keep LunaHook Target Word checkbox enabled and synchronized with state
@@ -1842,16 +1840,11 @@ class LunaHookPage(BasePage):
         state.lunahook_stage1_tgt = s1_tgt
         state.lunahook_stage1_engine = s1_eng
 
-        # 1. Sync intermediate language: Stage 1 target is Stage 2 source
+        # 1. Sync intermediate language: Stage 1 target equals Stage 2 source
         if getattr(state, "lunahook_stage2_src", "") != s1_tgt:
             state.lunahook_stage2_src = s1_tgt
             if hasattr(self, "lunahook_s2_src_combo"):
-                self.lunahook_s2_src_combo.blockSignals(True)
-                for i in range(self.lunahook_s2_src_combo.count()):
-                    if self.lunahook_s2_src_combo.itemData(i) == s1_tgt:
-                        self.lunahook_s2_src_combo.setCurrentIndex(i)
-                        break
-                self.lunahook_s2_src_combo.blockSignals(False)
+                self._select_or_add_lang(self.lunahook_s2_src_combo, s1_tgt)
 
         # 2. Sync Settings Active Engine with LunaHook Stage 1 engine
         state.translation_engine = s1_eng
@@ -1875,6 +1868,8 @@ class LunaHookPage(BasePage):
                         break
             threading.Thread(target=self._async_switch_local_model, args=(fname,), daemon=True).start()
 
+        self._sync_stage1_langs_to_tools(src_code=s1_src, tgt_code=s1_tgt)
+
         import config
         config.save_config()
         self._check_and_start_dual_chrome()
@@ -1889,20 +1884,103 @@ class LunaHookPage(BasePage):
         state.lunahook_stage2_tgt = s2_tgt
         state.lunahook_stage2_engine = s2_eng
 
-        # 1. Sync intermediate language: Stage 2 source is Stage 1 target
+        # Sync intermediate language: Stage 2 source equals Stage 1 target
         if getattr(state, "lunahook_stage1_tgt", "") != s2_src:
             state.lunahook_stage1_tgt = s2_src
             if hasattr(self, "lunahook_s1_tgt_combo"):
-                self.lunahook_s1_tgt_combo.blockSignals(True)
-                for i in range(self.lunahook_s1_tgt_combo.count()):
-                    if self.lunahook_s1_tgt_combo.itemData(i) == s2_src:
-                        self.lunahook_s1_tgt_combo.setCurrentIndex(i)
-                        break
-                self.lunahook_s1_tgt_combo.blockSignals(False)
+                self._select_or_add_lang(self.lunahook_s1_tgt_combo, s2_src)
+            self._sync_stage1_langs_to_tools(tgt_code=s2_src)
 
         import config
         config.save_config()
         self._check_and_start_dual_chrome()
+
+    def _resolve_lang_display_name(self, code):
+        """Resolve a human-readable label for language codes added outside the default list."""
+        tools_page = getattr(getattr(self, "main_window", None), "pages", {}).get("tools")
+        if tools_page is not None:
+            for mapping_name in ("source_langs", "target_langs"):
+                mapping = getattr(tools_page, mapping_name, None) or {}
+                for name, lang_code in mapping.items():
+                    if lang_code == code:
+                        return f"{name} ({code})"
+        return code.upper()
+
+    def _select_or_add_lang(self, combo, code):
+        """Select a language code in a dual-translation combo, adding it dynamically if absent."""
+        if combo is None or not code:
+            return
+        combo.blockSignals(True)
+        try:
+            for i in range(combo.count()):
+                if combo.itemData(i) == code:
+                    combo.setCurrentIndex(i)
+                    return
+            combo.addItem(self._resolve_lang_display_name(code), code)
+            combo.setCurrentIndex(combo.count() - 1)
+        finally:
+            combo.blockSignals(False)
+
+    def sync_s1_langs_from_state(self):
+        """Refresh Stage 1 (and linked Stage 2 source) combos from state without emitting change signals."""
+        s1_src = getattr(state, "lunahook_stage1_src", "ja")
+        s1_tgt = getattr(state, "lunahook_stage1_tgt", "en")
+        if hasattr(self, "lunahook_s1_src_combo"):
+            self._select_or_add_lang(self.lunahook_s1_src_combo, s1_src)
+        if hasattr(self, "lunahook_s1_tgt_combo"):
+            self._select_or_add_lang(self.lunahook_s1_tgt_combo, s1_tgt)
+        if hasattr(self, "lunahook_s2_src_combo"):
+            state.lunahook_stage2_src = s1_tgt
+            self._select_or_add_lang(self.lunahook_s2_src_combo, s1_tgt)
+
+    def _sync_stage1_langs_to_tools(self, src_code=None, tgt_code=None):
+        """Propagate Stage 1 language changes to Translation Language Settings and shared translation state."""
+        src_changed = src_code is not None and getattr(state, "source_lang", None) != src_code
+        tgt_changed = tgt_code is not None and getattr(state, "target_lang", None) != tgt_code
+        if not src_changed and not tgt_changed:
+            return
+
+        if src_changed:
+            state.source_lang = src_code
+        if tgt_changed:
+            state.target_lang = tgt_code
+
+        tools_page = getattr(getattr(self, "main_window", None), "pages", {}).get("tools")
+        if tools_page is not None:
+            if src_changed and hasattr(tools_page, "source_lang_menu") and hasattr(tools_page, "source_langs"):
+                for name, code in tools_page.source_langs.items():
+                    if code == src_code:
+                        tools_page.source_lang_menu.blockSignals(True)
+                        try:
+                            tools_page.source_lang_menu.setCurrentText(name)
+                        finally:
+                            tools_page.source_lang_menu.blockSignals(False)
+                        break
+            if tgt_changed and hasattr(tools_page, "target_lang_menu") and hasattr(tools_page, "target_langs"):
+                for name, code in tools_page.target_langs.items():
+                    if code == tgt_code:
+                        tools_page.target_lang_menu.blockSignals(True)
+                        try:
+                            tools_page.target_lang_menu.setCurrentText(name)
+                        finally:
+                            tools_page.target_lang_menu.blockSignals(False)
+                        break
+            if tgt_changed and hasattr(tools_page, "update_font_combo"):
+                tools_page.update_font_combo()
+            if tgt_changed and hasattr(tools_page, "update_trans_preview"):
+                tools_page.update_trans_preview()
+
+        try:
+            import core.ocr_engine as ocr_engine
+            ocr_engine.reset_ocr_translation_caches()
+        except Exception:
+            pass
+        try:
+            import core.translation as trans_mod
+            if hasattr(trans_mod, "sync_google_js_languages"):
+                trans_mod.sync_google_js_languages(state.source_lang, state.target_lang)
+        except Exception:
+            pass
         self.refresh_dashboard()
 
     def on_lunahook_dual_shortcut_clicked(self):

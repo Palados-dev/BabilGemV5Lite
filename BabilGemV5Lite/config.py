@@ -356,11 +356,7 @@ def load_config():
                 state.lunahook_stage2_src = data.get("lunahook_stage2_src", "en")
                 state.lunahook_stage2_tgt = data.get("lunahook_stage2_tgt", "tr")
                 state.lunahook_stage2_engine = data.get("lunahook_stage2_engine", "google_api")
-                if state.lunahook_stage1_tgt == state.lunahook_stage2_tgt:
-                    state.lunahook_stage1_tgt = "en"
-                    state.lunahook_stage2_src = "en"
-                else:
-                    state.lunahook_stage2_src = state.lunahook_stage1_tgt
+                state.lunahook_stage2_src = state.lunahook_stage1_tgt
                 state.lunahook_render_mode = data.get("lunahook_render_mode", "box")
                 state.lunahook_auto_hide_on_text = data.get("lunahook_auto_hide_on_text", False)
                 state.lunahook_inpaint_region = data.get("lunahook_inpaint_region", None)

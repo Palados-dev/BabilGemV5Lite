@@ -132,7 +132,7 @@ class LaMaONNX:
             outputs = self.sess.run(None, {"image": img_tensor, "mask": mask_tensor})
             out = outputs[0][0]
             out_hwc = np.transpose(out, (1, 2, 0))
-            out_uint8 = np.clip(out_hwc, 0, 255).astype(np.uint8)
+            out_uint8 = np.clip(np.rint(out_hwc), 0, 255).astype(np.uint8)
 
             result = out_uint8[top:top + work_h, left:left + work_w]
             if downscaled:

@@ -206,6 +206,229 @@ def toggle_ocr_engine():
     if state.app_instance and hasattr(state.app_instance, "refresh_ocr_engine_ui"):
         state.ui_queue.put(lambda: state.app_instance.refresh_ocr_engine_ui())
 
+def _normalize_lama_channels(inpainted_crop, frame_shape):
+    """Aligns LaMa output channels to match the target frame channel count."""
+    if len(frame_shape) == 3 and len(inpainted_crop.shape) == 2:
+        return cv2.cvtColor(inpainted_crop, cv2.COLOR_GRAY2BGR)
+    if len(frame_shape) == 3 and inpainted_crop.shape[2] != frame_shape[2]:
+        if frame_shape[2] == 3 and inpainted_crop.shape[2] == 4:
+            return cv2.cvtColor(inpainted_crop, cv2.COLOR_BGRA2BGR)
+        if frame_shape[2] == 4 and inpainted_crop.shape[2] == 3:
+            return cv2.cvtColor(inpainted_crop, cv2.COLOR_BGR2BGRA)
+    return inpainted_crop
+
+
+def _apply_lama_crop(cleaned, blurred_alpha, remaining_mask, tile, inpainted_crop):
+    """Composites one LaMa crop back into its tile core using the tight 3x3 feather."""
+    if inpainted_crop is None or inpainted_crop.size == 0:
+        return
+    tx1, ty1, tx2, ty2 = tile["core"]
+    cx1, cy1, cx2, cy2 = tile["crop"]
+    w_crop, h_crop = cx2 - cx1, cy2 - cy1
+    if inpainted_crop.shape[:2] != (h_crop, w_crop):
+        inpainted_crop = cv2.resize(inpainted_crop, (w_crop, h_crop), interpolation=cv2.INTER_LANCZOS4)
+    inpainted_crop = _normalize_lama_channels(inpainted_crop, cleaned.shape)
+
+    ox1, oy1 = tx1 - cx1, ty1 - cy1
+    ox2, oy2 = tx2 - cx1, ty2 - cy1
+    core_pred = inpainted_crop[oy1:oy2, ox1:ox2].astype(np.float32)
+    core_orig = cleaned[ty1:ty2, tx1:tx2].astype(np.float32)
+    alpha = blurred_alpha[ty1:ty2, tx1:tx2]
+    if len(core_orig.shape) == 3:
+        alpha = np.expand_dims(alpha, axis=-1)
+
+    cleaned[ty1:ty2, tx1:tx2] = (core_pred * alpha + core_orig * (1.0 - alpha)).astype(np.uint8)
+    remaining_mask[ty1:ty2, tx1:tx2] = 0
+
+
+def _pack_and_run_lama_wave(cleaned, blurred_alpha, remaining_mask, wave_tiles, onnx_lock):
+    """Packs independent native-resolution crops into 512x512 atlases to minimize DML calls."""
+    prepared = []
+    for tx1, ty1, tx2, ty2 in wave_tiles:
+        if cv2.countNonZero(remaining_mask[ty1:ty2, tx1:tx2]) == 0:
+            continue
+        tw, th = tx2 - tx1, ty2 - ty1
+        pad_x = min(40, (512 - tw) // 2)
+        pad_y = min(40, (512 - th) // 2)
+        cx1 = max(0, tx1 - pad_x)
+        cy1 = max(0, ty1 - pad_y)
+        cx2 = min(cleaned.shape[1], tx2 + pad_x)
+        cy2 = min(cleaned.shape[0], ty2 + pad_y)
+        prepared.append({
+            "core": (tx1, ty1, tx2, ty2),
+            "crop": (cx1, cy1, cx2, cy2),
+            "img": cleaned[cy1:cy2, cx1:cx2],
+            "mask": remaining_mask[cy1:cy2, cx1:cx2],
+            "cw": cx2 - cx1,
+            "ch": cy2 - cy1,
+        })
+
+    if not prepared:
+        return
+
+    # Run crops too large for a guarded atlas slot (>496px) directly
+    packable = []
+    for item in prepared:
+        if item["cw"] > 496 or item["ch"] > 496:
+            with onnx_lock:
+                out = state.lama_inpaint(item["img"], item["mask"])
+            _apply_lama_crop(cleaned, blurred_alpha, remaining_mask, item, out)
+        else:
+            packable.append(item)
+
+    if not packable:
+        return
+
+    # Shelf bin-pack independent items onto 512x512 canvases with a 4px replicated guard rim
+    guard = 4
+    packable.sort(key=lambda it: it["ch"], reverse=True)
+    atlases = []
+    curr_slots = []
+    ax = 0
+    ay = 0
+    row_h = 0
+
+    for item in packable:
+        sw = item["cw"] + 2 * guard
+        sh = item["ch"] + 2 * guard
+        if ax + sw > 512:
+            ax = 0
+            ay += row_h
+            row_h = 0
+        if ay + sh > 512:
+            atlases.append(curr_slots)
+            curr_slots = []
+            ax = 0
+            ay = 0
+            row_h = 0
+        curr_slots.append((ax, ay, item))
+        ax += sw
+        row_h = max(row_h, sh)
+    if curr_slots:
+        atlases.append(curr_slots)
+
+    for slots in atlases:
+        if len(slots) == 1:
+            item = slots[0][2]
+            with onnx_lock:
+                out = state.lama_inpaint(item["img"], item["mask"])
+            _apply_lama_crop(cleaned, blurred_alpha, remaining_mask, item, out)
+            continue
+
+        bg_color = np.mean(slots[0][2]["img"], axis=(0, 1)).astype(np.uint8) if cleaned.ndim == 3 else int(np.mean(slots[0][2]["img"]))
+        if cleaned.ndim == 3:
+            atlas_img = np.broadcast_to(bg_color, (512, 512, cleaned.shape[2])).copy()
+        else:
+            atlas_img = np.full((512, 512), bg_color, dtype=np.uint8)
+        atlas_mask = np.zeros((512, 512), dtype=np.uint8)
+
+        for sx, sy, item in slots:
+            cw, ch = item["cw"], item["ch"]
+            bordered = cv2.copyMakeBorder(item["img"], guard, guard, guard, guard, cv2.BORDER_REPLICATE)
+            atlas_img[sy:sy + ch + 2 * guard, sx:sx + cw + 2 * guard] = bordered
+            atlas_mask[sy + guard:sy + guard + ch, sx + guard:sx + guard + cw] = item["mask"]
+
+        with onnx_lock:
+            out_atlas = state.lama_inpaint(atlas_img, atlas_mask)
+
+        if out_atlas is None or out_atlas.size == 0:
+            continue
+        if out_atlas.shape[:2] != (512, 512):
+            out_atlas = cv2.resize(out_atlas, (512, 512), interpolation=cv2.INTER_LANCZOS4)
+
+        for sx, sy, item in slots:
+            cw, ch = item["cw"], item["ch"]
+            crop_out = out_atlas[sy + guard:sy + guard + ch, sx + guard:sx + guard + cw]
+            _apply_lama_crop(cleaned, blurred_alpha, remaining_mask, item, crop_out)
+
+
+def _inpaint_lama_tiles(frame, full_mask):
+    """
+    Runs LaMa on 1:1 native-resolution context tiles (<= 512x512 each) packed into
+    shared 512x512 atlases to minimize GPU calls while preserving sharp surroundings.
+    """
+    cleaned = frame.copy()
+    img_h, img_w = frame.shape[:2]
+
+    kernel_group = cv2.getStructuringElement(cv2.MORPH_RECT, (16, 8))
+    group_mask = cv2.dilate(full_mask, kernel_group, iterations=1)
+    contours, _ = cv2.findContours(group_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    padding = 8
+    raw_rects = []
+    for cnt in contours:
+        x, y, w, h = cv2.boundingRect(cnt)
+        x1 = max(0, x - padding)
+        y1 = max(0, y - padding)
+        x2 = min(img_w, x + w + padding)
+        y2 = min(img_h, y + h + padding)
+        if (x2 - x1) >= 5 and (y2 - y1) >= 5:
+            raw_rects.append([x1, y1, x2, y2])
+
+    # Keep merged groups <= 432px so each rect fits 512x512 natively with >=40px context
+    max_merged_span = 432
+    merged_rects = []
+    for rect in raw_rects:
+        rx1, ry1, rx2, ry2 = rect
+        merged = False
+        for idx, m in enumerate(merged_rects):
+            mx1, my1, mx2, my2 = m
+            gap_x = max(0, max(rx1 - mx2, mx1 - rx2))
+            gap_y = max(0, max(ry1 - my2, my1 - ry2))
+            if gap_x <= 24 and gap_y <= 12:
+                ux1, uy1 = min(mx1, rx1), min(my1, ry1)
+                ux2, uy2 = max(mx2, rx2), max(my2, ry2)
+                if (ux2 - ux1) <= max_merged_span and (uy2 - uy1) <= max_merged_span:
+                    merged_rects[idx] = [ux1, uy1, ux2, uy2]
+                    merged = True
+                    break
+        if not merged:
+            merged_rects.append(rect)
+
+    # Precompute a single tight 3x3 feather mask globally to preserve sharp surroundings
+    blurred_alpha = cv2.GaussianBlur(full_mask, (3, 3), 0).astype(np.float32) / 255.0
+    remaining_mask = full_mask.copy()
+    onnx_lock = getattr(state, "onnx_lock", __import__("contextlib").nullcontext())
+
+    # Organize sub-tiles into non-overlapping waves so multi-tile seams inherit clean context
+    tile_queues = []
+    for x1, y1, x2, y2 in merged_rects:
+        box_w, box_h = x2 - x1, y2 - y1
+        if box_w < 5 or box_h < 5:
+            continue
+        if box_w <= 440 and box_h <= 440:
+            tile_queues.append([(x1, y1, x2, y2)])
+        else:
+            tile_queues.append([
+                (tx1, ty1, min(x2, tx1 + 432), min(y2, ty1 + 432))
+                for ty1 in range(y1, y2, 432)
+                for tx1 in range(x1, x2, 432)
+            ])
+
+    pending = [q for q in tile_queues if q]
+    while pending:
+        wave = []
+        next_pending = []
+        for q in pending:
+            cand = q[0]
+            cx1, cy1, cx2, cy2 = cand
+            overlaps_wave = any(
+                not (cx2 <= wx1 or wx2 <= cx1 or cy2 <= wy1 or wy2 <= cy1)
+                for wx1, wy1, wx2, wy2 in wave
+            )
+            if overlaps_wave:
+                next_pending.append(q)
+            else:
+                wave.append(cand)
+                if len(q) > 1:
+                    next_pending.append(q[1:])
+        if wave:
+            _pack_and_run_lama_wave(cleaned, blurred_alpha, remaining_mask, wave, onnx_lock)
+        pending = next_pending
+
+    return cleaned
+
+
 def perform_inpaint(frame, current_mask):
     """
     Performs image inpainting using AOT-GAN (DirectML), LaMa (DirectML),
@@ -315,7 +538,7 @@ def perform_inpaint(frame, current_mask):
             except Exception as e:
                 log_sys(f"[ERROR] [AOT-GAN] Inpainting failed: {e}")
 
-    # 1b. AI LaMa Inpainting (DirectML GPU - 512x512 context window with Gaussian blend)
+    # 1b. AI LaMa Inpainting (DirectML GPU - 1:1 native 512x512 tiles with tight 3x3 feather)
     elif engine == "lama":
         if getattr(state, "lama_inpaint", None) is None and not getattr(state, "lama_loading", False):
             import core.lama_utils as lama_utils
@@ -323,106 +546,7 @@ def perform_inpaint(frame, current_mask):
 
         if getattr(state, "lama_inpaint", None) is not None and not getattr(state, "lama_loading", False):
             try:
-                cleaned = frame.copy()
-                img_h, img_w = frame.shape[:2]
-
-                kernel_group = cv2.getStructuringElement(cv2.MORPH_RECT, (16, 8))
-                group_mask = cv2.dilate(dilated_full_mask, kernel_group, iterations=1)
-                contours, _ = cv2.findContours(group_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-
-                padding = 12
-                raw_rects = []
-                for cnt in contours:
-                    x, y, w, h = cv2.boundingRect(cnt)
-                    x1 = max(0, x - padding)
-                    y1 = max(0, y - padding)
-                    x2 = min(img_w, x + w + padding)
-                    y2 = min(img_h, y + h + padding)
-                    if (x2 - x1) >= 5 and (y2 - y1) >= 5:
-                        raw_rects.append([x1, y1, x2, y2])
-
-                merged_rects = []
-                for rect in raw_rects:
-                    rx1, ry1, rx2, ry2 = rect
-                    merged = False
-                    for idx, m in enumerate(merged_rects):
-                        mx1, my1, mx2, my2 = m
-                        gap_x = max(0, max(rx1 - mx2, mx1 - rx2))
-                        gap_y = max(0, max(ry1 - my2, my1 - my2))
-                        if gap_x <= 32 and gap_y <= 14:
-                            ux1, uy1 = min(mx1, rx1), min(my1, ry1)
-                            ux2, uy2 = max(mx2, rx2), max(my2, ry2)
-                            area_sum = ((mx2 - mx1) * (my2 - my1)) + ((rx2 - rx1) * (ry2 - ry1))
-                            area_union = (ux2 - ux1) * (uy2 - uy1)
-                            fits_window = max(ux2 - ux1, uy2 - uy1) <= 512
-                            if fits_window or area_union <= max(area_sum * 1.6, 65536):
-                                merged_rects[idx] = [ux1, uy1, ux2, uy2]
-                                merged = True
-                                break
-                    if not merged:
-                        merged_rects.append(rect)
-
-                feather_dilate_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-                remaining_mask = dilated_full_mask.copy()
-                for x1, y1, x2, y2 in merged_rects:
-                    box_w = x2 - x1
-                    box_h = y2 - y1
-                    if box_w < 5 or box_h < 5:
-                        continue
-
-                    # Expand context symmetrically from real frame so LaMa sees rich surrounding texture
-                    ctx_pad = max(36, min(72, max(box_w, box_h) // 3))
-                    cx1 = max(0, x1 - ctx_pad)
-                    cy1 = max(0, y1 - ctx_pad)
-                    cx2 = min(img_w, x2 + ctx_pad)
-                    cy2 = min(img_h, y2 + ctx_pad)
-
-                    crop_img = cleaned[cy1:cy2, cx1:cx2]
-                    crop_mask = remaining_mask[cy1:cy2, cx1:cx2]
-                    if cv2.countNonZero(crop_mask) == 0:
-                        continue
-
-                    with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
-                        inpainted_crop = state.lama_inpaint(crop_img, crop_mask)
-
-                    if inpainted_crop is not None and inpainted_crop.size > 0:
-                        h_crop, w_crop = crop_img.shape[:2]
-                        if inpainted_crop.shape[:2] != (h_crop, w_crop):
-                            inpainted_crop = cv2.resize(inpainted_crop, (w_crop, h_crop), interpolation=cv2.INTER_LANCZOS4)
-
-                        if len(frame.shape) == 3 and len(inpainted_crop.shape) == 2:
-                            inpainted_crop = cv2.cvtColor(inpainted_crop, cv2.COLOR_GRAY2BGR)
-                        elif len(frame.shape) == 3 and inpainted_crop.shape[2] != frame.shape[2]:
-                            if frame.shape[2] == 3 and inpainted_crop.shape[2] == 4:
-                                inpainted_crop = cv2.cvtColor(inpainted_crop, cv2.COLOR_BGRA2BGR)
-                            elif frame.shape[2] == 4 and inpainted_crop.shape[2] == 3:
-                                inpainted_crop = cv2.cvtColor(inpainted_crop, cv2.COLOR_BGR2BGRA)
-
-                        # Ramp only interior crop edges so text touching frame borders is fully erased
-                        top_r = np.arange(h_crop, dtype=np.float32).clip(0, 10) / 10.0 if cy1 > 0 else np.ones(h_crop, dtype=np.float32)
-                        bot_r = np.arange(h_crop, dtype=np.float32)[::-1].clip(0, 10) / 10.0 if cy2 < img_h else np.ones(h_crop, dtype=np.float32)
-                        left_r = np.arange(w_crop, dtype=np.float32).clip(0, 10) / 10.0 if cx1 > 0 else np.ones(w_crop, dtype=np.float32)
-                        right_r = np.arange(w_crop, dtype=np.float32)[::-1].clip(0, 10) / 10.0 if cx2 < img_w else np.ones(w_crop, dtype=np.float32)
-                        edge_alpha = np.outer(np.minimum(top_r, bot_r), np.minimum(left_r, right_r)).astype(np.float32)
-
-                        # Dilate + Gaussian blur keeps unmasked background 100% original and feathers edges
-                        expanded_mask = cv2.dilate(crop_mask, feather_dilate_kernel, iterations=1)
-                        blur_k = (7, 7) if max(h_crop, w_crop) > 512 else (5, 5)
-                        smooth_mask = cv2.GaussianBlur(expanded_mask, blur_k, 0).astype(np.float32) / 255.0
-
-                        if len(crop_img.shape) == 3:
-                            edge_alpha = np.expand_dims(edge_alpha, axis=-1)
-                            smooth_mask = np.expand_dims(smooth_mask, axis=-1)
-
-                        final_alpha = smooth_mask * edge_alpha
-                        blended_crop = (
-                            inpainted_crop.astype(np.float32) * final_alpha
-                            + crop_img.astype(np.float32) * (1.0 - final_alpha)
-                        ).astype(np.uint8)
-                        cleaned[cy1:cy2, cx1:cx2] = blended_crop
-                        remaining_mask[cy1:cy2, cx1:cx2] = 0
-
-                return cleaned
+                return _inpaint_lama_tiles(frame, dilated_full_mask)
             except Exception as e:
                 log_sys(f"[ERROR] [LaMa] Inpainting failed: {e}")
 
@@ -1963,8 +2087,8 @@ def prepare_lunahook_inpaint_context(seq_id=None, region=None, is_only_dots=Fals
             th = int(region[3] - region[1])
             geom = [tx, ty, tw, th]
 
-            # Suppress overlay restoration on Stage 2 to prevent flickering previous overlay text
-            restore_ov = False if is_stage2 else True
+            # Do not restore stale overlays when capturing for a new dialogue context
+            restore_ov = False
             frame = capture_screen(region=region, hide_overlays=True, restore_overlays=restore_ov)
             if frame is None or frame.size == 0:
                 log_sys("[WARN] [LunaHook Inpaint] Failed to capture region frame.")

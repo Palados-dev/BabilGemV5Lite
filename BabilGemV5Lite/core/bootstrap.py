@@ -28,6 +28,7 @@ HF_BASE_URL = f"https://huggingface.co/{HF_MODELS_REPO}/resolve/main"
 
 REQUIRED_MODELS = [
     "aot.onnx",
+    "lama_dml.onnx",
     "PP-OCRv6_keys.txt",
     "PP-OCRv6_medium_det_infer.onnx",
     "PP-OCRv6_medium_rec_infer.onnx",

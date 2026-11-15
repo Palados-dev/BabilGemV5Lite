@@ -115,7 +115,14 @@ def ensure_lama_model():
 
     models_dir = os.path.dirname(target_path)
     os.makedirs(models_dir, exist_ok=True)
-    from core.bootstrap import download_file_with_progress
+    from core.bootstrap import HF_BASE_URL, download_file_with_progress
+
+    # First try downloading the pre-patched model from the official release repo
+    primary_url = f"{HF_BASE_URL}/{LAMA_MODEL_FILENAME}?download=true"
+    log_sys(f"[INFO] [LaMa] Downloading {LAMA_MODEL_FILENAME} from official model repository...")
+    if download_file_with_progress(primary_url, target_path, LAMA_MODEL_FILENAME):
+        if os.path.exists(target_path) and os.path.getsize(target_path) > 50 * 1024 * 1024:
+            return target_path
 
     # Prefer patching official Carve/LaMa-ONNX when onnx is installed
     try:
@@ -187,6 +194,13 @@ def load_lama():
             model_path = ensure_lama_model()
             with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
                 model = LaMaONNX(model_path)
+                # Run a 1x dummy pass in background so DirectML JIT compiles before first translation
+                if model.enabled and model.sess is not None:
+                    import numpy as np
+
+                    dummy_img = np.zeros((1, 3, 512, 512), dtype=np.float32)
+                    dummy_mask = np.zeros((1, 1, 512, 512), dtype=np.float32)
+                    model.sess.run(None, {"image": dummy_img, "mask": dummy_mask})
             if model.enabled:
                 state.lama_inpaint = model
                 log_sys("[INFO] [LaMa] DirectML model ready.")

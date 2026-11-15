@@ -1810,10 +1810,23 @@ class ToolsPage(BasePage):
         self._update_quick_trans_styles(C)
 
 
+    def _sync_stage1_langs_from_tools(self, src_code=None, tgt_code=None):
+        """Synchronizes Translation Language Settings with LunaHook Stage 1 languages."""
+        if src_code is not None:
+            state.lunahook_stage1_src = src_code
+        if tgt_code is not None:
+            state.lunahook_stage1_tgt = tgt_code
+            state.lunahook_stage2_src = tgt_code
+        if self.main_window and "lunahook" in getattr(self.main_window, "pages", {}):
+            luna_page = self.main_window.pages["lunahook"]
+            if hasattr(luna_page, "sync_s1_langs_from_state"):
+                luna_page.sync_s1_langs_from_state()
+
     def on_lang_change(self, val):
         new_lang = getattr(self, "source_langs", {}).get(val, "en")
-        if getattr(state, "source_lang", "en") != new_lang:
+        if getattr(state, "source_lang", "en") != new_lang or getattr(state, "lunahook_stage1_src", None) != new_lang:
             state.source_lang = new_lang
+            self._sync_stage1_langs_from_tools(src_code=new_lang)
             import config
             config.save_config()
             import core.ocr_engine as ocr_engine
@@ -1824,8 +1837,9 @@ class ToolsPage(BasePage):
 
     def on_target_lang_change(self, val):
         new_lang = self.target_langs.get(val, "tr")
-        if getattr(state, "target_lang", "tr") != new_lang:
+        if getattr(state, "target_lang", "tr") != new_lang or getattr(state, "lunahook_stage1_tgt", None) != new_lang:
             state.target_lang = new_lang
+            self._sync_stage1_langs_from_tools(tgt_code=new_lang)
             import config
             config.save_config()
             import core.ocr_engine as ocr_engine
