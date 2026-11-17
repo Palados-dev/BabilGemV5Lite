@@ -122,6 +122,7 @@ class LunaHookPage(BasePage):
         scroll.setStyleSheet("background: transparent;")
 
         scroll_content = QWidget()
+        scroll_content.setMinimumWidth(0)
         scroll_layout = QVBoxLayout(scroll_content)
         scroll_layout.setContentsMargins(0, 0, 0, 0)
         scroll_layout.setSpacing(8)
@@ -175,6 +176,9 @@ class LunaHookPage(BasePage):
 
         self.textractor_proc_combo = QComboBox()
         self.textractor_proc_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.textractor_proc_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.textractor_proc_combo.setMinimumContentsLength(6)
+        self.textractor_proc_combo.setMinimumWidth(0)
         self.textractor_proc_combo.setStyleSheet("min-height: 30px; font-size: 12px;")
         self.textractor_proc_combo.currentIndexChanged.connect(self.on_textractor_proc_changed)
         proc_row2.addWidget(self.textractor_proc_combo, 1)
@@ -237,6 +241,9 @@ class LunaHookPage(BasePage):
 
         self.textractor_stream_combo = QComboBox()
         self.textractor_stream_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.textractor_stream_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.textractor_stream_combo.setMinimumContentsLength(6)
+        self.textractor_stream_combo.setMinimumWidth(0)
         self.textractor_stream_combo.setStyleSheet("min-height: 28px; font-size: 11.5px;")
         self.textractor_stream_combo.addItem(tr("lunahook_all_streams"), "all")
         self.textractor_stream_combo.currentIndexChanged.connect(self.on_textractor_stream_changed)
@@ -244,6 +251,9 @@ class LunaHookPage(BasePage):
 
         self.textractor_saved_hooks_combo = QComboBox()
         self.textractor_saved_hooks_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.textractor_saved_hooks_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.textractor_saved_hooks_combo.setMinimumContentsLength(6)
+        self.textractor_saved_hooks_combo.setMinimumWidth(0)
         self.textractor_saved_hooks_combo.setStyleSheet("min-height: 28px; font-size: 11.5px;")
         hk_row1.addWidget(self.textractor_saved_hooks_combo, 1)
 
@@ -309,13 +319,14 @@ class LunaHookPage(BasePage):
         self.lunahook_delay_p500.setCursor(Qt.PointingHandCursor)
         self.lunahook_delay_p500.clicked.connect(lambda: self.lunahook_delay_spin.setValue(500))
         hk_row3.addWidget(self.lunahook_delay_p500)
+        hk_row3.addStretch()
+
+        hooks_box_l.addLayout(hk_row3)
 
         self.lunahook_delay_hint = QLabel(tr("lunahook_delay_hint"))
+        self.lunahook_delay_hint.setWordWrap(True)
         self.lunahook_delay_hint.setStyleSheet(f"font-size: 10.5px; color: {C.get('text_dim', '#94a3b8')};")
-        hk_row3.addWidget(self.lunahook_delay_hint)
-
-        hk_row3.addStretch()
-        hooks_box_l.addLayout(hk_row3)
+        hooks_box_l.addWidget(self.lunahook_delay_hint)
         self.card_lunahook_proc_hooks.body_layout.addWidget(hooks_box)
 
         scroll_layout.addWidget(self.card_lunahook_proc_hooks)
@@ -515,6 +526,7 @@ class LunaHookPage(BasePage):
 
         # Stage 1 Box
         s1_box = QWidget()
+        s1_box.setMinimumWidth(0)
         self.lunahook_s1_box = s1_box
         s1_box_l = QVBoxLayout(s1_box)
         s1_box_l.setContentsMargins(12, 10, 12, 10)
@@ -539,6 +551,10 @@ class LunaHookPage(BasePage):
 
         self.lunahook_s1_src_combo = QComboBox()
         self.lunahook_s1_tgt_combo = QComboBox()
+        for _cb in (self.lunahook_s1_src_combo, self.lunahook_s1_tgt_combo):
+            _cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            _cb.setMinimumContentsLength(6)
+            _cb.setMinimumWidth(0)
         self.lunahook_s1_src_combo.setStyleSheet("font-size: 11px; min-height: 26px;")
         self.lunahook_s1_tgt_combo.setStyleSheet("font-size: 11px; min-height: 26px;")
         s1_langs_row.addWidget(self.lunahook_s1_src_combo, 1)
@@ -556,6 +572,9 @@ class LunaHookPage(BasePage):
         s1_eng_row.addWidget(self.lunahook_s1_eng_lbl)
 
         self.lunahook_s1_engine_combo = QComboBox()
+        self.lunahook_s1_engine_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.lunahook_s1_engine_combo.setMinimumContentsLength(6)
+        self.lunahook_s1_engine_combo.setMinimumWidth(0)
         self.lunahook_s1_engine_combo.setStyleSheet("font-size: 11px; min-height: 26px;")
         s1_eng_row.addWidget(self.lunahook_s1_engine_combo, 1)
         s1_box_l.addLayout(s1_eng_row)
@@ -569,6 +588,7 @@ class LunaHookPage(BasePage):
 
         # Stage 2 Box
         s2_box = QWidget()
+        s2_box.setMinimumWidth(0)
         self.lunahook_s2_box = s2_box
         s2_box_l = QVBoxLayout(s2_box)
         s2_box_l.setContentsMargins(12, 10, 12, 10)
@@ -593,6 +613,10 @@ class LunaHookPage(BasePage):
 
         self.lunahook_s2_src_combo = QComboBox()
         self.lunahook_s2_tgt_combo = QComboBox()
+        for _cb in (self.lunahook_s2_src_combo, self.lunahook_s2_tgt_combo):
+            _cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            _cb.setMinimumContentsLength(6)
+            _cb.setMinimumWidth(0)
         self.lunahook_s2_src_combo.setStyleSheet("font-size: 11px; min-height: 26px;")
         self.lunahook_s2_tgt_combo.setStyleSheet("font-size: 11px; min-height: 26px;")
         s2_langs_row.addWidget(self.lunahook_s2_src_combo, 1)
@@ -610,6 +634,9 @@ class LunaHookPage(BasePage):
         s2_eng_row.addWidget(self.lunahook_s2_eng_lbl)
 
         self.lunahook_s2_engine_combo = QComboBox()
+        self.lunahook_s2_engine_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.lunahook_s2_engine_combo.setMinimumContentsLength(6)
+        self.lunahook_s2_engine_combo.setMinimumWidth(0)
         self.lunahook_s2_engine_combo.setStyleSheet("font-size: 11px; min-height: 26px;")
         s2_eng_row.addWidget(self.lunahook_s2_engine_combo, 1)
         s2_box_l.addLayout(s2_eng_row)
@@ -637,11 +664,12 @@ class LunaHookPage(BasePage):
 
         dual_bottom_row.addStretch()
 
-        self.lunahook_dual_hint_lbl = QLabel("")
-        self.lunahook_dual_hint_lbl.setStyleSheet(f"font-size: 11px; color: {C.get('text_dim', '#94a3b8')};")
-        dual_bottom_row.addWidget(self.lunahook_dual_hint_lbl)
-
         self.card_lunahook_dual.body_layout.addLayout(dual_bottom_row)
+
+        self.lunahook_dual_hint_lbl = QLabel("")
+        self.lunahook_dual_hint_lbl.setWordWrap(True)
+        self.lunahook_dual_hint_lbl.setStyleSheet(f"font-size: 11px; color: {C.get('text_dim', '#94a3b8')};")
+        self.card_lunahook_dual.body_layout.addWidget(self.lunahook_dual_hint_lbl)
         scroll_layout.addWidget(self.card_lunahook_dual)
 
         # Populate Dual settings combos
@@ -664,9 +692,9 @@ class LunaHookPage(BasePage):
         regex_top_row.addWidget(self.lunahook_regex_enable_cb)
 
         self.lunahook_regex_desc_lbl = QLabel(tr("lunahook_regex_desc"))
+        self.lunahook_regex_desc_lbl.setWordWrap(True)
         self.lunahook_regex_desc_lbl.setStyleSheet(f"font-size: 11px; color: {C.get('text_dim', '#94a3b8')};")
-        regex_top_row.addWidget(self.lunahook_regex_desc_lbl)
-        regex_top_row.addStretch()
+        regex_top_row.addWidget(self.lunahook_regex_desc_lbl, 1)
 
         self.card_lunahook_regex.body_layout.addLayout(regex_top_row)
 
@@ -708,6 +736,7 @@ class LunaHookPage(BasePage):
             }}
         """)
         self.lunahook_regex_table.setMinimumHeight(180)
+        self.lunahook_regex_table.setMinimumWidth(0)
         regex_main_row.addWidget(self.lunahook_regex_table, 1)
 
         # Quick Add Box
@@ -716,7 +745,8 @@ class LunaHookPage(BasePage):
         quick_add_l = QVBoxLayout(quick_add_box)
         quick_add_l.setContentsMargins(10, 8, 10, 8)
         quick_add_l.setSpacing(6)
-        quick_add_box.setFixedWidth(290)
+        quick_add_box.setMinimumWidth(220)
+        quick_add_box.setMaximumWidth(270)
         quick_add_box.setStyleSheet(f"background-color: {C.get('input_bg', '#0c0f17')}; border: 1px solid {C.get('border', '#1e293b')}; border-radius: 8px;")
 
         self.lunahook_regex_quick_title = QLabel(tr("lunahook_regex_quick_add"))

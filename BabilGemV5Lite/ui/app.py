@@ -612,24 +612,7 @@ class BabilApp(QMainWindow):
         self.sidebar_vram_purge_btn.setToolTip(tr("tt_purge_local_vram"))
         self.sidebar_vram_purge_btn.setObjectName("SidebarPurgeVramBtn")
         self.sidebar_vram_purge_btn.setCursor(Qt.PointingHandCursor)
-        self.sidebar_vram_purge_btn.setStyleSheet(f"""
-            QPushButton#SidebarPurgeVramBtn {{
-                background-color: {C.get('card', '#1a1d24')};
-                color: {C.get('red', '#ff4d4f')};
-                border: 1px solid {C.get('border', '#333')};
-                border-radius: 6px;
-                padding: 6px 10px;
-                font-size: 11px;
-                font-weight: bold;
-                text-align: center;
-                margin-top: 4px;
-            }}
-            QPushButton#SidebarPurgeVramBtn:hover {{
-                background-color: {C.get('red', '#ff4d4f')};
-                color: #ffffff;
-                border: 1px solid {C.get('red', '#ff4d4f')};
-            }}
-        """)
+        self._apply_sidebar_vram_purge_theme(C)
         self.sidebar_vram_purge_btn.clicked.connect(self.on_purge_local_vram)
         sidebar_layout.addWidget(self.sidebar_vram_purge_btn)
         
@@ -699,6 +682,28 @@ class BabilApp(QMainWindow):
         card.body_layout = body_layout
         return card
 
+    def _apply_sidebar_vram_purge_theme(self, C):
+        """Updates the sidebar Purge VRAM button stylesheet for the active theme."""
+        if hasattr(self, "sidebar_vram_purge_btn") and self.sidebar_vram_purge_btn:
+            self.sidebar_vram_purge_btn.setStyleSheet(f"""
+                QPushButton#SidebarPurgeVramBtn {{
+                    background-color: {C.get('card', '#1a1d24')};
+                    color: {C.get('red', '#ff4d4f')};
+                    border: 1px solid {C.get('border', '#333')};
+                    border-radius: 6px;
+                    padding: 6px 10px;
+                    font-size: 11px;
+                    font-weight: bold;
+                    text-align: center;
+                    margin-top: 4px;
+                }}
+                QPushButton#SidebarPurgeVramBtn:hover {{
+                    background-color: {C.get('red', '#ff4d4f')};
+                    color: #ffffff;
+                    border: 1px solid {C.get('red', '#ff4d4f')};
+                }}
+            """)
+
     def apply_theme(self):
         branch = getattr(state, "theme_branch", "dark")
         preset = getattr(state, "theme_preset", "default_dark")
@@ -748,6 +753,7 @@ class BabilApp(QMainWindow):
             self.sidebar_status_sep.setStyleSheet(f"background-color: {C['border']}; border: none;")
         if hasattr(self, "sidebar_status") and self.sidebar_status:
             self.sidebar_status.setStyleSheet("background: transparent; border: none; padding: 0px;")
+        self._apply_sidebar_vram_purge_theme(C)
             
         # 3. Update Dashboard elements
         if hasattr(self, "dash_title_lbl") and self.dash_title_lbl:
