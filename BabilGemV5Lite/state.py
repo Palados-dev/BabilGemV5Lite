@@ -192,6 +192,18 @@ lunahook_region_lock = True
 active_box_type = "luna" # "luna" (Translucent LunaHook Box) or "ocr" (Classic Opaque Box)
 luna_out_instance = None
 
+# C# BoxTranslate Overlay Panel Configuration (decoupled from OCR region_lock)
+box_overlay_enabled = True
+box_overlay_mode = "bar_top"           # "bar_top", "bar_bottom", or "box"
+box_overlay_geom = [560, 760, 800, 160]
+box_overlay_locked = False             # Independent from state.region_lock
+box_overlay_bg_opacity = 0.78          # 0.0 - 1.0 (independent from text opacity)
+box_overlay_text_opacity = 1.0         # 0.05 - 1.0 (independent from bg opacity)
+box_overlay_font_family = "Segoe UI"
+box_overlay_font_size = 22
+box_overlay_instance = None
+box_overlay_hwnds = []
+
 # Backward-compatibility aliases for Textractor
 textractor_mode = False
 textractor_selected_process = ""

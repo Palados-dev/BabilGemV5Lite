@@ -2530,7 +2530,12 @@ def background_worker_loop():
             time.sleep(0.5)
             continue
             
-        if getattr(state, "textractor_mode", False) or getattr(state, "lunahook_mode", False):
+        is_luna_connected = bool(
+            getattr(state, "lunahook_connected", False)
+            or getattr(state, "textractor_connected", False)
+        )
+        # Skip background OCR while LunaHook is actively connected.
+        if is_luna_connected:
             time.sleep(0.5)
             continue
             
@@ -2551,7 +2556,8 @@ def background_worker_loop():
             time.sleep(1.0)
             continue
             
-        if ocr_region and (state.auto_mode or getattr(state, "live_subtitle_mode", False) or getattr(state, "live_inpaint_mode", False) or getattr(state, "word_learning_enabled", False)):
+        word_learning_ocr = getattr(state, "word_learning_enabled", False) and not is_luna_connected
+        if ocr_region and (state.auto_mode or getattr(state, "live_subtitle_mode", False) or getattr(state, "live_inpaint_mode", False) or word_learning_ocr):
             try:
                 img = capture_screen(region=ocr_region, force_mss=False, hide_overlays=False)
                 if img is None:

@@ -1,3 +1,5 @@
+import contextlib
+import ctypes
 import os
 
 import cv2
@@ -7,6 +9,31 @@ import onnxruntime as ort
 from ui.logger import log_sys
 
 _LAMA_INPUT_SIZE = 512
+_THREAD_PRIORITY_BELOW_NORMAL = -1
+
+
+@contextlib.contextmanager
+def _below_normal_thread_priority():
+    """Temporarily lowers current Windows thread priority to avoid frame drops in foreground apps."""
+    if os.name != "nt":
+        yield
+        return
+    try:
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetCurrentThread()
+        prev_prio = kernel32.GetThreadPriority(handle)
+        changed = bool(kernel32.SetThreadPriority(handle, _THREAD_PRIORITY_BELOW_NORMAL))
+    except Exception:
+        yield
+        return
+    try:
+        yield
+    finally:
+        if changed:
+            try:
+                kernel32.SetThreadPriority(handle, prev_prio)
+            except Exception:
+                pass
 
 
 class LaMaONNX:
@@ -26,8 +53,19 @@ class LaMaONNX:
         if not os.path.exists(m_path):
             raise FileNotFoundError(m_path)
 
+        if os.path.basename(m_path) == "lama_dml.onnx":
+            opt_candidate = os.path.join(os.path.dirname(m_path), "lama_dml_opt.onnx")
+            if (
+                os.path.exists(opt_candidate)
+                and os.path.getsize(opt_candidate) > 50 * 1024 * 1024
+                and os.path.getmtime(opt_candidate) >= os.path.getmtime(m_path)
+            ):
+                m_path = opt_candidate
+
         providers = ["DmlExecutionProvider", "CPUExecutionProvider"]
         sess_options = ort.SessionOptions()
+        sess_options.intra_op_num_threads = 2
+        sess_options.inter_op_num_threads = 1
         sess_options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         sess_options.add_session_config_entry("session.inter_op.allow_spinning", "0")
         sess_options.enable_mem_pattern = False
@@ -129,7 +167,8 @@ class LaMaONNX:
             img_tensor = np.ascontiguousarray(np.transpose(img_float, (2, 0, 1)))[None, ...]
             mask_tensor = np.ascontiguousarray((mask_padded > 127).astype(np.float32))[None, None, ...]
 
-            outputs = self.sess.run(None, {"image": img_tensor, "mask": mask_tensor})
+            with _below_normal_thread_priority():
+                outputs = self.sess.run(None, {"image": img_tensor, "mask": mask_tensor})
             out = outputs[0][0]
             out_hwc = np.transpose(out, (1, 2, 0))
             out_uint8 = np.clip(np.rint(out_hwc), 0, 255).astype(np.uint8)

@@ -172,8 +172,10 @@ def get_active_overlay_hwnds():
             pass
 
     cached = getattr(state, "cached_overlay_hwnds", None)
-    if cached:
-        for hwnd in cached:
+    extra_hwnds = getattr(state, "box_overlay_hwnds", None) or []
+    combined = list(cached or []) + [h for h in extra_hwnds if h not in (cached or [])]
+    if combined:
+        for hwnd in combined:
             try:
                 # Never include Target Word toast notification in screen hide list
                 if overlay_noti_hwnd and hwnd == overlay_noti_hwnd:
@@ -208,6 +210,11 @@ def get_mss_instance():
         try:
             import mss.windows
             mss.windows.CAPTUREBLT = 0
+            try:
+                import mss.windows.gdi
+                mss.windows.gdi.CAPTUREBLT = 0
+            except Exception:
+                pass
         except Exception:
             pass
         _thread_local.sct = mss.mss()

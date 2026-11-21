@@ -72,7 +72,8 @@ class AppearancePage(BasePage):
         self.appearance_title_lbl.setObjectName("PageTitle")
         layout.addWidget(self.appearance_title_lbl)
         
-        scroll = QScrollArea()
+        self.scroll = QScrollArea()
+        scroll = self.scroll
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setStyleSheet("background: transparent;")
@@ -183,6 +184,7 @@ class AppearancePage(BasePage):
         pass
 
     def _refresh_appearance_ui(self):
+        v_pos = self.scroll.verticalScrollBar().value() if hasattr(self, "scroll") else 0
         branch = getattr(state, "theme_branch", "dark")
         current_preset = getattr(state, "theme_preset", "default_dark")
         
@@ -391,10 +393,14 @@ class AppearancePage(BasePage):
 
     def on_pick_token_color(self, token_key, current_hex):
         init_color = QColor(current_hex)
-        picked = QColorDialog.getColor(init_color, self, tr(f"token_{token_key}"))
-        if picked.isValid():
-            new_hex = picked.name().lower()
-            branch = getattr(state, "theme_branch", "dark")
+        branch = getattr(state, "theme_branch", "dark")
+        orig_preset = getattr(state, "theme_preset", "default_dark" if branch == "dark" else "default_light")
+        if branch == "dark":
+            orig_colors = dict(state.custom_dark_colors) if isinstance(getattr(state, "custom_dark_colors", None), dict) else {}
+        else:
+            orig_colors = dict(state.custom_light_colors) if isinstance(getattr(state, "custom_light_colors", None), dict) else {}
+
+        def _apply_hex(new_hex):
             if branch == "dark":
                 if not isinstance(state.custom_dark_colors, dict):
                     state.custom_dark_colors = {}
@@ -415,9 +421,30 @@ class AppearancePage(BasePage):
                             state.custom_light_colors[k] = curr_resolved[k]
                 state.custom_light_colors[token_key] = new_hex
                 state.theme_preset = "custom_light"
-                
             self.apply_theme()
-            config.save_config()
-            self._refresh_appearance_ui()
-            log_sys(f"[INFO] [Theme] Color updated for '{token_key}': {new_hex}")
+
+        dlg = QColorDialog(init_color, self)
+        dlg.setWindowTitle(tr(f"token_{token_key}"))
+        dlg.currentColorChanged.connect(lambda c: c.isValid() and _apply_hex(c.name().lower()))
+
+        v_pos = self.scroll.verticalScrollBar().value() if hasattr(self, "scroll") else 0
+        if dlg.exec() == QColorDialog.Accepted:
+            picked = dlg.currentColor()
+            if picked.isValid():
+                new_hex = picked.name().lower()
+                _apply_hex(new_hex)
+                config.save_config()
+                self._refresh_appearance_ui()
+                if hasattr(self, "scroll"):
+                    QTimer.singleShot(0, lambda: self.scroll.verticalScrollBar().setValue(v_pos))
+                log_sys(f"[INFO] [Theme] Color updated for '{token_key}': {new_hex}")
+        else:
+            if branch == "dark":
+                state.custom_dark_colors = orig_colors
+            else:
+                state.custom_light_colors = orig_colors
+            state.theme_preset = orig_preset
+            self.apply_theme()
+            if hasattr(self, "scroll"):
+                QTimer.singleShot(0, lambda: self.scroll.verticalScrollBar().setValue(v_pos))
 

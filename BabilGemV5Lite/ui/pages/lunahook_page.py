@@ -106,7 +106,7 @@ class LunaHookPage(BasePage):
         """)
         row1_l.addWidget(self.textractor_status_badge)
 
-        self.textractor_install_btn = QPushButton("⚡ " + tr("lunahook_btn_install"))
+        self.textractor_install_btn = QPushButton(tr("lunahook_btn_install"))
         self.textractor_install_btn.setStyleSheet(f"background-color: {C.get('accent', '#7c5cfc')}; color: white; padding: 4px 10px; font-weight: bold; border-radius: 6px; font-size: 11px;")
         self.textractor_install_btn.setCursor(Qt.PointingHandCursor)
         self.textractor_install_btn.clicked.connect(self.on_textractor_install_clicked)
@@ -203,7 +203,7 @@ class LunaHookPage(BasePage):
         self.textractor_detach_btn.clicked.connect(self.on_textractor_detach_clicked)
         proc_row2.addWidget(self.textractor_detach_btn)
 
-        self.textractor_arch_badge = QLabel("⚡ x64")
+        self.textractor_arch_badge = QLabel("x64")
         self.textractor_arch_badge.setStyleSheet(f"""
             padding: 3px 8px;
             border-radius: 5px;
@@ -274,7 +274,7 @@ class LunaHookPage(BasePage):
         self.textractor_hook_input.setStyleSheet("min-height: 28px; padding: 3px 8px; font-size: 11.5px;")
         hk_row2.addWidget(self.textractor_hook_input, 1)
 
-        self.textractor_send_hook_btn = QPushButton("🚀 " + tr("lunahook_send_hook"))
+        self.textractor_send_hook_btn = QPushButton(tr("lunahook_send_hook"))
         self.textractor_send_hook_btn.setStyleSheet(f"background-color: {C.get('accent', '#7c5cfc')}; color: white; padding: 4px 12px; font-weight: bold; border-radius: 6px; min-height: 28px; font-size: 11.5px;")
         self.textractor_send_hook_btn.setCursor(Qt.PointingHandCursor)
         self.textractor_send_hook_btn.clicked.connect(self.on_textractor_send_hook_clicked)
@@ -962,7 +962,7 @@ class LunaHookPage(BasePage):
         if hasattr(self, "textractor_attach_btn"): self.textractor_attach_btn.setText("🔗 " + tr("lunahook_attach"))
         if hasattr(self, "textractor_detach_btn"): self.textractor_detach_btn.setToolTip(tr("lunahook_detach"))
         if hasattr(self, "textractor_hook_input"): self.textractor_hook_input.setPlaceholderText(tr("lunahook_hook_placeholder"))
-        if hasattr(self, "textractor_send_hook_btn"): self.textractor_send_hook_btn.setText("🚀 " + tr("lunahook_send_hook"))
+        if hasattr(self, "textractor_send_hook_btn"): self.textractor_send_hook_btn.setText(tr("lunahook_send_hook"))
         if hasattr(self, "textractor_stream_lbl"): self.textractor_stream_lbl.setText(tr("lunahook_active_stream"))
         if hasattr(self, "textractor_del_hook_btn"): self.textractor_del_hook_btn.setToolTip(tr("lunahook_delete_hook"))
         if hasattr(self, "textractor_auto_reconn_cb"): self.textractor_auto_reconn_cb.setText(tr("lunahook_cb_auto_reconnect"))
@@ -1086,7 +1086,7 @@ class LunaHookPage(BasePage):
             self.lbl_col_s2_title.setText(tr("lunahook_col_s2_title"))
             self.lbl_col_s2_title.setToolTip(tr("lunahook_col_s2_tt"))
         if hasattr(self, "textractor_clear_btn"): self.textractor_clear_btn.setText("✕ " + tr("btn_clear"))
-        if hasattr(self, "textractor_install_btn"): self.textractor_install_btn.setText("⚡ " + tr("lunahook_btn_install"))
+        if hasattr(self, "textractor_install_btn"): self.textractor_install_btn.setText(tr("lunahook_btn_install"))
         if hasattr(self, "_update_textractor_install_status"): self._update_textractor_install_status()
 
     def apply_theme(self, theme_C=None):
@@ -1317,7 +1317,7 @@ class LunaHookPage(BasePage):
         config.save_config()
 
         self.lunahook_drop_zone.set_game(real_path, arch)
-        self.textractor_arch_badge.setText(f"⚡ {arch}")
+        self.textractor_arch_badge.setText(f"{arch}")
         self._refresh_saved_hooks_combo(pname)
         self.populate_textractor_processes()
 
@@ -1418,7 +1418,7 @@ class LunaHookPage(BasePage):
         arch = p_data.get("arch", "x64")
         pname = p_data.get("name", "")
         exe_path = p_data.get("path") or p_data.get("exe", "")
-        self.textractor_arch_badge.setText(f"⚡ {arch}")
+        self.textractor_arch_badge.setText(f"{arch}")
         state.lunahook_selected_process = pname
         state.textractor_selected_process = pname
         state.lunahook_target_arch = arch

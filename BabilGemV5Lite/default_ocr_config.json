@@ -159,5 +159,13 @@
     "anime4k_target_title": "",
     "anime4k_model": "anime4k-ul",
     "anime4k_fill_screen": true,
-    "anime4k_fps_limit": 60
+    "anime4k_fps_limit": 60,
+    "box_overlay_enabled": true,
+    "box_overlay_mode": "bar_top",
+    "box_overlay_geom": [560, 760, 800, 160],
+    "box_overlay_locked": false,
+    "box_overlay_bg_opacity": 0.78,
+    "box_overlay_text_opacity": 1.0,
+    "box_overlay_font_family": "Segoe UI",
+    "box_overlay_font_size": 22
 }

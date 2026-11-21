@@ -5,7 +5,8 @@ import threading
 import state
 from ui.logger import log_sys
 
-LAMA_MODEL_FILENAME = "lama_dml.onnx"
+LAMA_MODEL_FILENAME = "lama_dml_opt.onnx"
+LAMA_OPT_MODEL_FILENAME = "lama_dml_opt.onnx"
 LAMA_FP32_URL = "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx?download=true"
 LAMA_DML_FALLBACK_URL = "https://github.com/mschneider85/silberkorn/releases/download/lama-dml-1/lama_dml.onnx"
 LAMA_DML_EXPECTED_SHA256 = "10be5108153a7dccfff7cab8a266d4716099570c0a62c16c5552e9bbd78b9a95"
@@ -161,6 +162,67 @@ def ensure_lama_model():
     return target_path
 
 
+def ensure_static_opt_lama_model(src_path):
+    """
+    Creates or reuses a static batch=1 constant-folded cache (lama_dml_opt.onnx)
+    to eliminate CPU-bound shape ops and CPU<->GPU Memcpy sync barriers in DirectML.
+    Falls back to src_path if optimization fails or dependencies are missing.
+    """
+    if not src_path or not os.path.exists(src_path):
+        return src_path
+
+    opt_path = os.path.join(os.path.dirname(src_path), LAMA_OPT_MODEL_FILENAME)
+    try:
+        if (
+            os.path.exists(opt_path)
+            and os.path.getsize(opt_path) > 50 * 1024 * 1024
+            and os.path.getmtime(opt_path) >= os.path.getmtime(src_path)
+        ):
+            return opt_path
+
+        if os.path.getsize(src_path) <= 50 * 1024 * 1024:
+            return src_path
+
+        import onnx
+        import onnxruntime as ort
+
+        model = onnx.load(src_path)
+        for inp in model.graph.input:
+            if inp.type.tensor_type.shape.dim:
+                inp.type.tensor_type.shape.dim[0].dim_value = 1
+                inp.type.tensor_type.shape.dim[0].ClearField("dim_param")
+        for out in model.graph.output:
+            if out.type.tensor_type.shape.dim:
+                out.type.tensor_type.shape.dim[0].dim_value = 1
+                out.type.tensor_type.shape.dim[0].ClearField("dim_param")
+
+        tmp_static = opt_path + ".static.tmp"
+        tmp_opt = opt_path + ".opt.tmp"
+        try:
+            onnx.save(model, tmp_static)
+            so = ort.SessionOptions()
+            so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+            so.optimized_model_filepath = tmp_opt
+            so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            so.add_session_config_entry("session.inter_op.allow_spinning", "0")
+            _ = ort.InferenceSession(tmp_static, sess_options=so, providers=["CPUExecutionProvider"])
+
+            if os.path.exists(tmp_opt) and os.path.getsize(tmp_opt) > 50 * 1024 * 1024:
+                os.replace(tmp_opt, opt_path)
+                log_sys(f"[INFO] [LaMa] Built static batch=1 DirectML cache: {LAMA_OPT_MODEL_FILENAME}")
+                return opt_path
+        finally:
+            for tmp_file in (tmp_static, tmp_opt):
+                if os.path.exists(tmp_file):
+                    try:
+                        os.remove(tmp_file)
+                    except Exception:
+                        pass
+    except Exception as e:
+        log_sys(f"[WARNING] [LaMa] Static model optimization skipped: {e}")
+    return src_path
+
+
 def unload_lama():
     """Releases only the LaMa ONNX session from RAM/VRAM without unloading OCR."""
     import gc
@@ -191,7 +253,7 @@ def load_lama():
         try:
             from core.lama_onnx import LaMaONNX
 
-            model_path = ensure_lama_model()
+            model_path = ensure_static_opt_lama_model(ensure_lama_model())
             with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
                 model = LaMaONNX(model_path)
                 # Run a 1x dummy pass in background so DirectML JIT compiles before first translation

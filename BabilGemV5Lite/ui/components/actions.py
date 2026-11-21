@@ -6,6 +6,7 @@ Provides hotkey formatting and system toggle actions dispatched across UI pages.
 
 import ctypes
 import threading
+import time
 import state
 import config
 from locales import tr
@@ -133,8 +134,16 @@ def toggle_bg_clean():
         state.ui_queue.put(lambda: state.app_instance.update_status())
 
 
+_last_lock_toggle_ts = 0.0
+
+
 def toggle_input_lock():
     """Toggles user input lock for mouse and keyboard simulation safety."""
+    global _last_lock_toggle_ts
+    now = time.monotonic()
+    if now - _last_lock_toggle_ts < 0.3:
+        return
+    _last_lock_toggle_ts = now
     state.input_locked = not state.input_locked
     status_str = "ON (LOCKED)" if state.input_locked else "OFF (UNLOCKED)"
     log_sys(f"[INFO] [Config] Lock status: {status_str}")
