@@ -1090,6 +1090,9 @@ class LunaHookService:
             self.pending_text = filtered
             self.pending_raw = clean
             self.pending_thread = thread_info
+            # Reset stale stage texts synchronously on arrival so async UI clear callbacks cannot wipe new Stage 1 output
+            state.last_lunahook_stage1_text = ""
+            state.last_lunahook_stage2_text = ""
             if self.debounce_timer:
                 self.debounce_timer.cancel()
             self.debounce_timer = threading.Timer(0.15, self._perform_translation, args=[my_seq])
@@ -1123,10 +1126,6 @@ class LunaHookService:
                         state.accumulated_inpaint_canvas = None
                         state.accumulated_envelopes = []
                         state.last_rendered_envelopes = []
-                        state.last_turkish_translation = ""
-                        state.last_translated_text = ""
-                        state.last_lunahook_stage1_text = ""
-                        state.last_lunahook_stage2_text = ""
                         if getattr(state, "out_instance", None):
                             try:
                                 state.out_instance.hide()
