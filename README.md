@@ -51,6 +51,10 @@ BabilGemV5Lite is powered by several fantastic open-source projects, AI models, 
 * **[Manga Inpainting AOT](https://github.com/zyddnys/manga-image-translator)** by zyddnys (manga-image-translator)
   * *Role:* Fine-tuned deep learning inpainting model specialized in Japanese manga, comic art, and Visual Novel dialogue bubble removal and art texture restoration.
   * *Format:* DirectML-optimized ONNX model (`aot.onnx`), based on the manga-image-translator inpainting weights and downloaded automatically from Hugging Face.
+* **[LaMa Inpainting (Carve/LaMa-ONNX)](https://huggingface.co/Carve/LaMa-ONNX)** by Carve (based on [advimman/lama](https://github.com/advimman/lama))
+  * *Role:* High-resolution Large Mask Inpainting model for clean dialogue removal and complex background reconstruction.
+  * *Format:* DirectML-optimized static ONNX model (`lama_dml_opt.onnx`), patched for DirectX 12 GPU execution and downloaded automatically from Hugging Face.
+  * *License:* Apache-2.0
 * **[Hy-MT2 GGUF (Unsloth Dynamic Quantization)](https://huggingface.co/unsloth/Hy-MT2-1.8B-GGUF)** by Unsloth AI (based on Tencent Hunyuan)
   * *Role:* High-accuracy neural translation model dynamically quantized for ultra-fast, local 100% offline translation.
   * *Runtime:* Accelerated via `llama-cpp-python` with Vulkan GPU backend.
