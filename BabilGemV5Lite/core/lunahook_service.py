@@ -1424,8 +1424,8 @@ class LunaHookService:
                         return
 
                     log_sys(f"[INFO] [LunaHook] Translation completed in {t_elapsed:.2f}s.")
-                    state.last_lunahook_stage1_text = ""
-                    state.last_lunahook_stage2_text = tr_out
+                    state.last_lunahook_stage1_text = tr_out
+                    state.last_lunahook_stage2_text = ""
                     state.last_turkish_translation = tr_out
                     state.last_translated_text = tr_out
                     log_trans(tr_out)
@@ -1448,20 +1448,24 @@ class LunaHookService:
                     self._dispatch_output_to_screen(tr_out, seq_id=seq_id, is_stage2=False, inpaint_ctx=inpaint_ctx)
 
                     timing_info = {
-                        "s1_elapsed": 0.0,
-                        "s2_elapsed": t_elapsed,
+                        "s1_elapsed": t_elapsed,
+                        "s2_elapsed": 0.0,
                         "total_elapsed": t_elapsed,
+                        "s1_engine": eng_name,
+                        "s2_engine": None,
                         "engine": eng_name,
                         "src_lang": src_lang,
-                        "tgt_lang": tgt_lang
+                        "tgt_lang": tgt_lang,
+                        "s1_src": src_lang,
+                        "s1_tgt": tgt_lang,
                     }
 
                     for cb in self.text_callbacks:
                         try:
-                            cb(t_info, final_text, None, tr_out, False, timing_info)
+                            cb(t_info, final_text, tr_out, None, False, timing_info)
                         except TypeError:
                             try:
-                                cb(t_info, final_text, None, tr_out, False)
+                                cb(t_info, final_text, tr_out, None, False)
                             except TypeError:
                                 try:
                                     cb(t_info, final_text, tr_out)

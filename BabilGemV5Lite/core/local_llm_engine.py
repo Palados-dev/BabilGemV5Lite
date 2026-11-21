@@ -135,6 +135,8 @@ class LocalLLMEngine:
         self._current_model_path = ""
         self._current_model_name = ""
         self._extra_eog_tokens = set()
+        self._loaded_models = OrderedDict()
+        self._max_loaded_models = 2
         self._lock = threading.RLock()
         self._cache = OrderedDict()
         self._max_cache_size = 300
@@ -190,15 +192,24 @@ class LocalLLMEngine:
                 return False
 
             base_name = os.path.basename(model_path)
-            if self._model is not None and self._current_model_path == model_path:
-                # Already loaded
+            if model_path in self._loaded_models:
+                self._loaded_models.move_to_end(model_path)
+                entry = self._loaded_models[model_path]
+                self._model = entry["model"]
+                self._current_model_path = model_path
+                self._current_model_name = entry["name"]
+                self._extra_eog_tokens = set(entry["eog_tokens"])
                 state.local_vram_status = "loaded"
-                state.local_loaded_model_name = base_name
+                state.local_loaded_model_name = entry["name"]
                 return True
 
-            # If another model is loaded, unload it first
-            if self._model is not None:
-                self.unload_model()
+            # Evict oldest cached model only if we reached the concurrent model limit
+            while len(self._loaded_models) >= self._max_loaded_models:
+                evict_path, evict_entry = self._loaded_models.popitem(last=False)
+                evict_name = evict_entry.get("name", os.path.basename(evict_path))
+                del evict_entry
+                gc.collect()
+                log_sys(f"[INFO] [LocalLLM] Evicted {evict_name} from VRAM cache (limit {self._max_loaded_models}).")
 
             llama_mod = get_llama_cpp()
             if llama_mod is None:
@@ -213,49 +224,74 @@ class LocalLLMEngine:
             check_and_repair_gguf_eos(model_path)
             t0 = time.time()
             try:
-                self._model = llama_mod.Llama(
+                new_model = llama_mod.Llama(
                     model_path=model_path,
                     n_gpu_layers=layers,
                     n_ctx=n_ctx,
                     verbose=False
                 )
-                self._current_model_path = model_path
-                self._current_model_name = base_name
-                state.local_vram_status = "loaded"
-                state.local_loaded_model_name = base_name
-                state.local_active_model = base_name
-                self._extra_eog_tokens = set()
-                family = self.detect_model_family(base_name)
-                if family == "hy_mt_1_8b":
-                    self._extra_eog_tokens.add(120020)
-                elif family == "hy_mt_7b":
-                    self._extra_eog_tokens.add(127960)
-                elapsed = time.time() - t0
-                log_sys(f"[SUCCESS] [LocalLLM] {base_name} successfully loaded ({elapsed:.2f}s, 100% GPU VRAM).")
-                return True
             except Exception as e:
-                log_sys(f"[ERROR] [LocalLLM] Failed to load model {base_name}: {e}")
-                self._model = None
-                self._current_model_path = ""
-                self._current_model_name = ""
-                state.local_vram_status = "error"
-                return False
+                if self._loaded_models:
+                    log_sys(f"[WARN] [LocalLLM] Load failed with cached models active ({e}); purging cache and retrying...")
+                    self.unload_model()
+                    try:
+                        new_model = llama_mod.Llama(
+                            model_path=model_path,
+                            n_gpu_layers=layers,
+                            n_ctx=n_ctx,
+                            verbose=False
+                        )
+                    except Exception as retry_err:
+                        log_sys(f"[ERROR] [LocalLLM] Failed to load model {base_name}: {retry_err}")
+                        state.local_vram_status = "error"
+                        return False
+                else:
+                    log_sys(f"[ERROR] [LocalLLM] Failed to load model {base_name}: {e}")
+                    state.local_vram_status = "error"
+                    return False
+
+            eog_tokens = set()
+            family = self.detect_model_family(base_name)
+            if family == "hy_mt_1_8b":
+                eog_tokens.add(120020)
+            elif family == "hy_mt_7b":
+                eog_tokens.add(127960)
+
+            self._loaded_models[model_path] = {
+                "model": new_model,
+                "name": base_name,
+                "eog_tokens": eog_tokens,
+            }
+            self._model = new_model
+            self._current_model_path = model_path
+            self._current_model_name = base_name
+            self._extra_eog_tokens = set(eog_tokens)
+            state.local_vram_status = "loaded"
+            state.local_loaded_model_name = base_name
+            state.local_active_model = base_name
+            elapsed = time.time() - t0
+            log_sys(f"[SUCCESS] [LocalLLM] {base_name} successfully loaded ({elapsed:.2f}s, {len(self._loaded_models)}/{self._max_loaded_models} slots).")
+            return True
 
     def unload_model(self):
         """
-        Explicitly unloads model from VRAM and forces garbage collection.
+        Explicitly unloads all cached local models from VRAM and forces garbage collection.
         """
         with self._lock:
-            if getattr(self, "_model", None) is not None:
-                name = self._current_model_name
-                self._model = None
-                self._current_model_path = ""
-                self._current_model_name = ""
-                self._extra_eog_tokens = set()
+            had_models = bool(self._loaded_models) or (getattr(self, "_model", None) is not None)
+            names = [v.get("name", "") for v in self._loaded_models.values() if v.get("name")]
+            if not names and self._current_model_name:
+                names = [self._current_model_name]
+            self._loaded_models.clear()
+            self._model = None
+            self._current_model_path = ""
+            self._current_model_name = ""
+            self._extra_eog_tokens = set()
+            if had_models:
                 gc.collect()
                 state.local_vram_status = "unloaded"
                 state.local_loaded_model_name = ""
-                log_sys(f"[INFO] [LocalLLM] {name} purged from VRAM. GPU memory released.")
+                log_sys(f"[INFO] [LocalLLM] {', '.join(names)} purged from VRAM. GPU memory released.")
             else:
                 state.local_vram_status = "unloaded"
                 state.local_loaded_model_name = ""
