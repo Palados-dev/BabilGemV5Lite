@@ -203,13 +203,24 @@ class LocalLLMEngine:
                 state.local_loaded_model_name = entry["name"]
                 return True
 
-            # Evict oldest cached model only if we reached the concurrent model limit
-            while len(self._loaded_models) >= self._max_loaded_models:
-                evict_path, evict_entry = self._loaded_models.popitem(last=False)
-                evict_name = evict_entry.get("name", os.path.basename(evict_path))
-                del evict_entry
+            # Always keep at most 1 local model in VRAM; release old model completely before loading a new one
+            if self._loaded_models or self._model is not None:
+                self._model = None
+                self._current_model_path = ""
+                self._current_model_name = ""
+                while self._loaded_models:
+                    evict_path, evict_entry = self._loaded_models.popitem(last=False)
+                    evict_name = evict_entry.get("name", os.path.basename(evict_path))
+                    evict_model = evict_entry.get("model")
+                    if evict_model is not None and hasattr(evict_model, "close"):
+                        try:
+                            evict_model.close()
+                        except Exception:
+                            pass
+                    del evict_model
+                    del evict_entry
+                    log_sys(f"[INFO] [LocalLLM] Unloaded {evict_name} from VRAM before loading {base_name}.")
                 gc.collect()
-                log_sys(f"[INFO] [LocalLLM] Evicted {evict_name} from VRAM cache (limit {self._max_loaded_models}).")
 
             llama_mod = get_llama_cpp()
             if llama_mod is None:
@@ -319,6 +330,9 @@ class LocalLLMEngine:
         # Remove thinking/thought reasoning blocks (e.g. Qwen thinking models)
         text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
         text = re.sub(r'<thought>.*?</thought>', '', text, flags=re.DOTALL)
+        # Strip unclosed thinking blocks or stray closing tags
+        text = re.sub(r'^.*?</think>', '', text, flags=re.DOTALL)
+        text = re.sub(r'<think>.*$', '', text, flags=re.DOTALL)
 
         # Remove special tokens
         text = re.sub(r'<｜.*?｜>', '', text)
@@ -400,7 +414,27 @@ class LocalLLMEngine:
                     res_raw = out["choices"][0]["text"]
                     translated = self._clean_output(res_raw)
 
-                elif family in ("gemma", "qwen"):
+                elif family == "qwen":
+                    # ChatML prompt with empty <think> block to disable Qwen3/3.5 reasoning
+                    prompt = (
+                        f"<|im_start|>system\n"
+                        f"You are a professional translator. Translate the text into {tl_full}. "
+                        f"Keep all numbers and bracket tags like [1], [2] intact and in their positions. "
+                        f"Output ONLY the direct translation without notes or explanations.<|im_end|>\n"
+                        f"<|im_start|>user\n{clean_src}<|im_end|>\n"
+                        f"<|im_start|>assistant\n<think>\n\n</think>\n\n"
+                    )
+                    out = self._model(
+                        prompt,
+                        max_tokens=512,
+                        temperature=0.1,
+                        top_p=0.9,
+                        stop=["<|im_end|>", "<|endoftext|>", "<|im_start|>"]
+                    )
+                    res_raw = out["choices"][0]["text"]
+                    translated = self._clean_output(res_raw)
+
+                elif family == "gemma":
                     messages = [
                         {
                             "role": "system",
@@ -505,6 +539,24 @@ class LocalLLMEngine:
                         stop=["<|eos|>", "<|endoftext|>", "<|startoftext|>", "<|extra_0|>"]
                     )
                     raw_res = self._clean_output(out["choices"][0]["text"])
+                elif family == "qwen":
+                    # ChatML batch prompt with empty <think> block to disable Qwen3/3.5 reasoning
+                    prompt = (
+                        f"<|im_start|>system\n"
+                        f"Translate each numbered line below into {tl_full}. "
+                        f"Preserve all [1], [2] numbering format exactly on each translated line. "
+                        f"Output ONLY the translated lines without preamble or notes.<|im_end|>\n"
+                        f"<|im_start|>user\n{formatted_batch}<|im_end|>\n"
+                        f"<|im_start|>assistant\n<think>\n\n</think>\n\n"
+                    )
+                    out = self._model(
+                        prompt,
+                        max_tokens=1024,
+                        temperature=0.1,
+                        stop=["<|im_end|>", "<|endoftext|>", "<|im_start|>"]
+                    )
+                    raw_res = self._clean_output(out["choices"][0]["text"])
+
                 else:
                     messages = [
                         {

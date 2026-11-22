@@ -1169,6 +1169,7 @@ class LunaHookPage(BasePage):
             self.lunahook_dual_shortcut_hint.setStyleSheet(f"font-size: 10.5px; color: {C.get('text_muted', '#64748b')};")
         if hasattr(self, "lunahook_dual_hint_lbl") and self.lunahook_dual_hint_lbl:
             self.lunahook_dual_hint_lbl.setStyleSheet(f"font-size: 11px; color: {C.get('text_dim', '#94a3b8')};")
+        self._update_s2_engine_combo_colors(theme_C=C)
 
         # Regex and character filter
         if hasattr(self, "lunahook_regex_enable_cb") and self.lunahook_regex_enable_cb:
@@ -1746,6 +1747,7 @@ class LunaHookPage(BasePage):
             self.lunahook_s2_tgt_combo.currentIndexChanged.connect(self.on_lunahook_dual_s2_changed)
             self.lunahook_s2_engine_combo.currentIndexChanged.connect(self.on_lunahook_dual_s2_changed)
             self._lunahook_combos_connected = True
+        self._update_s2_engine_combo_colors()
         self.refresh_lunahook_shortcut_btn()
 
     def _check_and_start_dual_chrome(self):
@@ -1839,11 +1841,92 @@ class LunaHookPage(BasePage):
             threading.Thread(target=self._async_switch_local_model, args=(fname,), daemon=True).start()
 
         self._sync_stage1_langs_to_tools(src_code=s1_src, tgt_code=s1_tgt)
+        self._update_s2_engine_combo_colors()
 
         import config
         config.save_config()
         self._check_and_start_dual_chrome()
         self.refresh_dashboard()
+
+    @staticmethod
+    def _is_local_engine_code(code):
+        val = str(code or "")
+        return val.startswith("local_") or val == "local_llm" or val.endswith(".gguf")
+
+    def _update_s2_engine_combo_colors(self, theme_C=None):
+        """Highlights Stage 2 engines using active theme colors based on Stage 1 local VRAM compatibility."""
+        if not hasattr(self, "lunahook_s2_engine_combo"):
+            return
+        if not getattr(self.lunahook_s2_engine_combo, "_fg_delegate_installed", False):
+            from PySide6.QtWidgets import QStyledItemDelegate, QStyle, QApplication
+
+            class _ForegroundColorDelegate(QStyledItemDelegate):
+                def paint(self, painter, option, index):
+                    fg = index.data(Qt.ForegroundRole)
+                    if not isinstance(fg, QColor):
+                        super().paint(painter, option, index)
+                        return
+                    self.initStyleOption(option, index)
+                    text = option.text
+                    option.text = ""
+                    style = option.widget.style() if option.widget else QApplication.style()
+                    style.drawControl(QStyle.CE_ItemViewItem, option, painter, option.widget)
+                    painter.save()
+                    painter.setFont(option.font)
+                    painter.setPen(fg)
+                    text_rect = style.subElementRect(QStyle.SE_ItemViewItemText, option, option.widget)
+                    elided = option.fontMetrics.elidedText(text, option.textElideMode, max(0, text_rect.width()))
+                    painter.drawText(text_rect, Qt.AlignVCenter | Qt.AlignLeft, elided)
+                    painter.restore()
+
+            self.lunahook_s2_engine_combo.setItemDelegate(_ForegroundColorDelegate(self.lunahook_s2_engine_combo))
+            self.lunahook_s2_engine_combo._fg_delegate_installed = True
+
+        C = theme_C or get_current_theme_colors()
+        ok_hex = C.get("green", "#34d399")
+        warn_hex = C.get("red", "#f87171")
+        ok_color = QColor(ok_hex)
+        warn_color = QColor(warn_hex)
+
+        s1_eng = str(
+            (self.lunahook_s1_engine_combo.currentData() if hasattr(self, "lunahook_s1_engine_combo") else None)
+            or getattr(state, "lunahook_stage1_engine", "")
+            or ""
+        )
+        if s1_eng == "local_llm" and getattr(state, "local_active_model", ""):
+            s1_eng = f"local_{state.local_active_model}"
+        s1_is_local = self._is_local_engine_code(s1_eng)
+
+        for i in range(self.lunahook_s2_engine_combo.count()):
+            code = str(self.lunahook_s2_engine_combo.itemData(i) or "")
+            if not s1_is_local:
+                self.lunahook_s2_engine_combo.setItemData(i, None, Qt.ForegroundRole)
+                self.lunahook_s2_engine_combo.setItemData(i, "", Qt.ToolTipRole)
+            elif self._is_local_engine_code(code) and code != s1_eng:
+                self.lunahook_s2_engine_combo.setItemData(i, warn_color, Qt.ForegroundRole)
+                self.lunahook_s2_engine_combo.setItemData(
+                    i,
+                    "Warning: Different local model will unload Stage 1 from VRAM on each Stage 2 pass.",
+                    Qt.ToolTipRole,
+                )
+            else:
+                self.lunahook_s2_engine_combo.setItemData(i, ok_color, Qt.ForegroundRole)
+                self.lunahook_s2_engine_combo.setItemData(
+                    i,
+                    "Compatible: No VRAM model swap required.",
+                    Qt.ToolTipRole,
+                )
+
+        curr_s2 = str(self.lunahook_s2_engine_combo.currentData() or "")
+        if not s1_is_local:
+            combo_color_css = f"color: {C.get('text', '#e2e8f0')};"
+        elif self._is_local_engine_code(curr_s2) and curr_s2 != s1_eng:
+            combo_color_css = f"color: {warn_hex};"
+        else:
+            combo_color_css = f"color: {ok_hex};"
+        self.lunahook_s2_engine_combo.setStyleSheet(f"font-size: 11px; min-height: 26px; {combo_color_css}")
+        if self.lunahook_s2_engine_combo.view() and self.lunahook_s2_engine_combo.view().viewport():
+            self.lunahook_s2_engine_combo.view().viewport().update()
 
     def on_lunahook_dual_s2_changed(self, idx):
         s2_src = self.lunahook_s2_src_combo.currentData() or "en"
@@ -1861,6 +1944,7 @@ class LunaHookPage(BasePage):
                 self._select_or_add_lang(self.lunahook_s1_tgt_combo, s2_src)
             self._sync_stage1_langs_to_tools(tgt_code=s2_src)
 
+        self._update_s2_engine_combo_colors()
         import config
         config.save_config()
         self._check_and_start_dual_chrome()

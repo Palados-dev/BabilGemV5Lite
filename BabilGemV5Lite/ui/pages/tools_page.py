@@ -1927,6 +1927,17 @@ class ToolsPage(BasePage):
                         self.lunahook_s1_engine_combo.setCurrentIndex(i)
                         break
                 self.lunahook_s1_engine_combo.blockSignals(False)
+            if self.main_window and "lunahook" in getattr(self.main_window, "pages", {}):
+                luna_page = self.main_window.pages["lunahook"]
+                if hasattr(luna_page, "lunahook_s1_engine_combo"):
+                    luna_page.lunahook_s1_engine_combo.blockSignals(True)
+                    for i in range(luna_page.lunahook_s1_engine_combo.count()):
+                        if luna_page.lunahook_s1_engine_combo.itemData(i) == engine_key:
+                            luna_page.lunahook_s1_engine_combo.setCurrentIndex(i)
+                            break
+                    luna_page.lunahook_s1_engine_combo.blockSignals(False)
+                if hasattr(luna_page, "_update_s2_engine_combo_colors"):
+                    luna_page._update_s2_engine_combo_colors()
             import core.ocr_engine as ocr_engine
             ocr_engine.reset_ocr_translation_caches()
             import core.translation as trans_mod

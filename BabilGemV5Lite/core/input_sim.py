@@ -341,7 +341,7 @@ def _do_word_translate(word):
 
         if translated and not translated.startswith("[System]") and not translated.startswith("[Sistem]"):
             try:
-                from core.logger import log_trans
+                from ui.logger import log_trans
                 log_trans(f"[Target Word] [{query_word}] -> {translated}")
             except Exception:
                 pass

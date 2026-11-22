@@ -1,101 +1,231 @@
 @echo off
+setlocal EnableExtensions
 title BabilGemV5Lite
 cd /d "%~dp0BabilGemV5Lite"
 
+set "APP_DIR=%~dp0BabilGemV5Lite"
+set "PY_DIR=%APP_DIR%\python"
+set "PY=%PY_DIR%\python.exe"
+set "PYW=%PY_DIR%\pythonw.exe"
+set "NODE_DIR=%APP_DIR%\node"
+set "NODE_EXE=%NODE_DIR%\node.exe"
+set "NPM_CMD=%NODE_DIR%\npm.cmd"
+
+:: Strict isolation environment
+set "HF_HOME=%APP_DIR%\models\.cache\huggingface"
+set "TORCH_HOME=%APP_DIR%\models\.cache\torch"
+set "PYTHONUNBUFFERED=1"
+
+:: Debug mode flag
+set "DEBUG_MODE=0"
+if /I "%~1"=="--debug" (
+    set "DEBUG_MODE=1"
+    set "BABIL_DEBUG=1"
+)
+
+:: Fast check: skip setup console completely when all components are already installed
+set "NEEDS_SETUP=0"
+if not exist "%PY%" set "NEEDS_SETUP=1"
+if not exist "%PYW%" set "NEEDS_SETUP=1"
+if not exist "%PY_DIR%\.deps_done" set "NEEDS_SETUP=1"
+if not exist "%SystemRoot%\System32\vcruntime140_1.dll" set "NEEDS_SETUP=1"
+if not exist "%NODE_EXE%" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\node_modules\puppeteer\package.json" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\.setup_done" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\models\aot.onnx" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\models\lama_dml_opt.onnx" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\models\PP-OCRv6_tiny_det_infer.onnx" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\models\PP-OCRv6_small_det_infer.onnx" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\models\PP-OCRv6_medium_det_infer.onnx" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\tools\lunahook\LunaHook64.dll" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\tools\magpie\Magpie.exe" set "NEEDS_SETUP=1"
+
+if "%NEEDS_SETUP%"=="0" if "%DEBUG_MODE%"=="0" (
+    start "" "%PYW%" main.py
+    exit /b 0
+)
+
+echo =====================================================================
+echo             BabilGemV5Lite - Setup ^& Asset Verification
+echo =====================================================================
+echo.
+
 :: =====================================================================
-:: 1. Automated Embedded Python & Dependency Setup
+:: 1. Automated Embedded Python 3.10 & pip Setup
 :: =====================================================================
-if not exist "%~dp0BabilGemV5Lite\python\python.exe" (
-    echo =====================================================================
-    echo             BabilGemV5Lite - Portable One-Time Setup
-    echo =====================================================================
-    echo.
-    echo [1/4] Preparing embedded Python 3.10...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$pyDir='%~dp0BabilGemV5Lite\python'; New-Item -Path $pyDir -ItemType Directory -Force | Out-Null; $zip='$pyDir\py.zip'; Write-Host '  -> Downloading portable Python...'; Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.10.11/python-3.10.11-embed-amd64.zip' -OutFile $zip; Expand-Archive -Path $zip -DestinationPath $pyDir -Force; Remove-Item $zip -Force; Set-Content -Path '$pyDir\python310._pth' -Value ('python310.zip' + [Environment]::NewLine + '.' + [Environment]::NewLine + '..' + [Environment]::NewLine + 'Lib\site-packages' + [Environment]::NewLine + 'import site' + [Environment]::NewLine); $gp='$pyDir\get-pip.py'; Write-Host '  -> Initializing pip package manager...'; Invoke-WebRequest -Uri 'https://bootstrap.pypa.io/get-pip.py' -OutFile $gp; & '$pyDir\python.exe' $gp --no-warn-script-location --quiet; Remove-Item $gp -Force"
-    if not exist "%~dp0BabilGemV5Lite\python\python.exe" (
-        echo [ERROR] Failed to initialize embedded Python! Please check your internet connection.
+if not exist "%PY%" (
+    echo [1/5] Downloading and configuring embedded Python 3.10.11...
+    echo   -^> URL: https://www.python.org/ftp/python/3.10.11/python-3.10.11-embed-amd64.zip
+    echo   -^> URL: https://bootstrap.pypa.io/get-pip.py
+    set "BABIL_PYDIR=%PY_DIR%"
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $pyDir=$env:BABIL_PYDIR; New-Item -Path $pyDir -ItemType Directory -Force | Out-Null; $zip=Join-Path $pyDir 'py.zip'; Write-Host '  -> Downloading portable Python...'; Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.10.11/python-3.10.11-embed-amd64.zip' -OutFile $zip; Write-Host '  -> Extracting Python...'; Expand-Archive -Path $zip -DestinationPath $pyDir -Force; Remove-Item $zip -Force; $pth=Join-Path $pyDir 'python310._pth'; Set-Content -Path $pth -Value ('python310.zip' + [Environment]::NewLine + '.' + [Environment]::NewLine + '..' + [Environment]::NewLine + 'Lib\site-packages' + [Environment]::NewLine + 'import site' + [Environment]::NewLine); $gp=Join-Path $pyDir 'get-pip.py'; Write-Host '  -> Downloading get-pip.py...'; Invoke-WebRequest -Uri 'https://bootstrap.pypa.io/get-pip.py' -OutFile $gp; Write-Host '  -> Installing pip...'; & (Join-Path $pyDir 'python.exe') $gp --no-warn-script-location; if ($LASTEXITCODE -ne 0) { throw ('get-pip.py failed with exit code ' + $LASTEXITCODE) }; Remove-Item $gp -Force"
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] Failed to initialize embedded Python! Check the error details above.
         pause
         exit /b 1
     )
+    if not exist "%PY%" (
+        echo [ERROR] Embedded python.exe is still missing after setup!
+        pause
+        exit /b 1
+    )
+    echo [OK] Embedded Python 3.10.11 and pip initialized.
 )
 
-:: Ensure python310._pth includes project root (..) for module resolution
-if exist "%~dp0BabilGemV5Lite\python\python310._pth" (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$p='%~dp0BabilGemV5Lite\python\python310._pth'; $c=Get-Content $p; if ($c -notcontains '..') { Set-Content -Path $p -Value ('python310.zip' + [Environment]::NewLine + '.' + [Environment]::NewLine + '..' + [Environment]::NewLine + 'Lib\site-packages' + [Environment]::NewLine + 'import site' + [Environment]::NewLine) }"
+:: Ensure python310._pth includes project root (..) and site-packages
+if exist "%PY_DIR%\python310._pth" (
+    set "BABIL_PTH=%PY_DIR%\python310._pth"
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=$env:BABIL_PTH; $c=Get-Content $p; if (($c -notcontains '..') -or ($c -notcontains 'import site')) { Set-Content -Path $p -Value ('python310.zip' + [Environment]::NewLine + '.' + [Environment]::NewLine + '..' + [Environment]::NewLine + 'Lib\site-packages' + [Environment]::NewLine + 'import site' + [Environment]::NewLine) }"
 )
 
 :: =====================================================================
 :: 2. Visual C++ Redistributable Verification
 :: =====================================================================
-if not exist "%SystemRoot%\System32\vcruntime140.dll" (
-    echo [INFO] Microsoft Visual C++ Runtime not found. Installing automatically...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$vcurl='https://aka.ms/vs/17/release/vc_redist.x64.exe'; $vcfile=\"$env:TEMP\vc_redist.x64.exe\"; Write-Host '  -> Downloading VC++ Redistributable...'; Invoke-WebRequest -Uri $vcurl -OutFile $vcfile; Write-Host '  -> Installing...'; Start-Process -FilePath $vcfile -ArgumentList '/install', '/quiet', '/norestart' -Wait; Remove-Item $vcfile -Force"
-)
-
-:: =====================================================================
-:: 3. Python Libraries & GPU Acceleration Verification
-:: =====================================================================
-if not exist "%~dp0BabilGemV5Lite\python\Lib\site-packages\PySide6" (
-    echo [2/4] Installing required libraries...
-    "%~dp0BabilGemV5Lite\python\python.exe" -m pip install -r "%~dp0BabilGemV5Lite\requirements.txt"
+if not exist "%SystemRoot%\System32\vcruntime140_1.dll" (
+    echo [2/5] Microsoft Visual C++ Runtime ^(vcruntime140_1.dll^) not found. Downloading...
+    echo   -^> URL: https://aka.ms/vs/17/release/vc_redist.x64.exe
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $vcurl='https://aka.ms/vs/17/release/vc_redist.x64.exe'; $vcfile=Join-Path $env:TEMP 'vc_redist.x64.exe'; Write-Host '  -> Downloading vc_redist.x64.exe...'; Invoke-WebRequest -Uri $vcurl -OutFile $vcfile; Write-Host '  -> Running VC++ Redistributable installer...'; $proc=Start-Process -FilePath $vcfile -ArgumentList '/install','/passive','/norestart' -Wait -PassThru; Remove-Item $vcfile -Force -ErrorAction SilentlyContinue; if ($proc.ExitCode -notin @(0, 3010)) { throw ('VC++ installer exited with code ' + $proc.ExitCode) }"
     if %ERRORLEVEL% NEQ 0 (
-        echo [ERROR] Failed to install required libraries! Please check your internet connection.
+        echo [ERROR] VC++ Redistributable installation failed! Please install VC++ 2015-2022 x64 manually.
         pause
         exit /b 1
     )
-    
-    echo [3/4] Installing Vulkan GPU acceleration module...
-    "%~dp0BabilGemV5Lite\python\python.exe" -m pip install https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.35-vulkan/llama_cpp_python-0.3.35-py3-none-win_amd64.whl
-    if %ERRORLEVEL% NEQ 0 (
-        echo [WARN] Vulkan acceleration wheel installation skipped.
+    if not exist "%SystemRoot%\System32\vcruntime140_1.dll" (
+        echo [ERROR] vcruntime140_1.dll is still missing after installation! A reboot or administrator rights may be required.
+        pause
+        exit /b 1
     )
+    echo [OK] Visual C++ Redistributable verified.
 )
 
 :: =====================================================================
-:: 4. Verify AI Models, LunaHook, and Magpie Assets
+:: 3. Python Libraries, DirectML & Vulkan GPU Acceleration
 :: =====================================================================
-if not exist "%~dp0BabilGemV5Lite\.setup_done" (
-    echo [4/4] Verifying AI models and tools...
-    "%~dp0BabilGemV5Lite\python\python.exe" "%~dp0BabilGemV5Lite\core\bootstrap.py"
+if not exist "%PY_DIR%\.deps_done" (
+    echo [3/5] Installing Python dependencies from requirements.txt...
+    "%PY%" -m pip install -r "%APP_DIR%\requirements.txt"
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] Failed to install Python dependencies from requirements.txt!
+        pause
+        exit /b 1
+    )
+
+    echo [3b/5] Enforcing DirectML ONNX Runtime ^(removing conflicting CPU onnxruntime^)...
+    "%PY%" -m pip uninstall -y onnxruntime >nul 2>&1
+    "%PY%" -m pip install --force-reinstall --no-deps "onnxruntime-directml>=1.16.0"
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] Failed to install onnxruntime-directml!
+        pause
+        exit /b 1
+    )
+
+    echo [3c/5] Installing Vulkan GPU acceleration module ^(llama-cpp-python^)...
+    echo   -^> URL: https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.35-vulkan/llama_cpp_python-0.3.35-py3-none-win_amd64.whl
+    "%PY%" -m pip install https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.35-vulkan/llama_cpp_python-0.3.35-py3-none-win_amd64.whl
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] Failed to download/install Vulkan llama-cpp-python wheel!
+        pause
+        exit /b 1
+    )
+
+    echo [3d/5] Verifying installed Python modules and DirectML provider...
+    "%PY%" -c "import onnxruntime as ort; provs = ort.get_available_providers(); print('  -> ONNX Providers:', provs); assert 'DmlExecutionProvider' in provs, f'DmlExecutionProvider missing: {provs}'; import PySide6, win32gui, rapidocr_onnxruntime, dxcam, cv2, llama_cpp; print('  -> Core modules verified OK')"
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] Python dependency or DirectML verification failed!
+        pause
+        exit /b 1
+    )
+    echo deps_ok > "%PY_DIR%\.deps_done"
+    echo [OK] All Python libraries, DirectML, and Vulkan modules verified.
+)
+
+:: =====================================================================
+:: 4. Portable Node.js & Puppeteer Setup (for Chrome JS Translation)
+:: =====================================================================
+if not exist "%NODE_EXE%" (
+    echo [4/5] Downloading portable Node.js LTS ^(win-x64^)...
+    set "BABIL_NODEDIR=%NODE_DIR%"
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $nodeDir=$env:BABIL_NODEDIR; $fallback='https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip'; $url=$fallback; try { $idx=Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -TimeoutSec 15; $lts=$idx | Where-Object { $_.lts -ne $false -and $_.files -contains 'win-x64-zip' } | Select-Object -First 1; if ($lts) { $url=('https://nodejs.org/dist/' + $lts.version + '/node-' + $lts.version + '-win-x64.zip') } } catch { Write-Host ('  -> Node index lookup failed, using fallback LTS: ' + $_) }; Write-Host ('  -> URL: ' + $url); $tmpDir=Join-Path ([System.IO.Path]::GetDirectoryName($nodeDir)) '_node_tmp'; if (Test-Path $tmpDir) { Remove-Item $tmpDir -Recurse -Force }; New-Item -Path $tmpDir -ItemType Directory -Force | Out-Null; $zip=Join-Path $tmpDir 'node.zip'; Invoke-WebRequest -Uri $url -OutFile $zip; Write-Host '  -> Extracting Node.js...'; Expand-Archive -Path $zip -DestinationPath $tmpDir -Force; Remove-Item $zip -Force; $extracted=Get-ChildItem -Path $tmpDir -Directory | Select-Object -First 1; if (-not $extracted) { throw 'Node.js archive did not contain an extracted folder' }; if (Test-Path $nodeDir) { Remove-Item $nodeDir -Recurse -Force }; Move-Item -Path $extracted.FullName -Destination $nodeDir; Remove-Item $tmpDir -Recurse -Force"
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] Failed to download or extract portable Node.js!
+        pause
+        exit /b 1
+    )
+    if not exist "%NODE_EXE%" (
+        echo [ERROR] node.exe missing after extraction!
+        pause
+        exit /b 1
+    )
+    echo [OK] Portable Node.js installed at node\node.exe.
+)
+
+if not exist "%APP_DIR%\node_modules\puppeteer\package.json" (
+    echo [4b/5] Installing Puppeteer JS package ^(PUPPETEER_SKIP_DOWNLOAD=1, no Chromium^)...
+    set "PUPPETEER_SKIP_DOWNLOAD=1"
+    set "PATH=%NODE_DIR%;%PATH%"
+    call "%NPM_CMD%" install --no-save --no-audit --no-fund --prefix "%APP_DIR%" puppeteer
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] Failed to install Puppeteer JS package via npm!
+        pause
+        exit /b 1
+    )
+    "%NODE_EXE%" -e "require('puppeteer'); console.log('  -> Puppeteer verified OK')"
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] Puppeteer require verification failed!
+        pause
+        exit /b 1
+    )
+    echo [OK] Puppeteer verified in node_modules.
+)
+
+:: =====================================================================
+:: 5. Verify AI Models, LunaHook, and Magpie Assets
+:: =====================================================================
+set "NEED_BOOTSTRAP=0"
+if not exist "%APP_DIR%\.setup_done" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\models\aot.onnx" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\models\lama_dml_opt.onnx" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\models\PP-OCRv6_tiny_det_infer.onnx" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\models\PP-OCRv6_small_det_infer.onnx" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\models\PP-OCRv6_medium_det_infer.onnx" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\tools\lunahook\LunaHook64.dll" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\tools\magpie\Magpie.exe" set "NEED_BOOTSTRAP=1"
+
+if "%NEED_BOOTSTRAP%"=="1" (
+    if exist "%APP_DIR%\.setup_done" del /f /q "%APP_DIR%\.setup_done" >nul 2>&1
+    echo [5/5] Verifying / downloading AI models, LunaHook, and Magpie...
+    "%PY%" "%APP_DIR%\core\bootstrap.py"
     if %ERRORLEVEL% NEQ 0 (
         echo.
-        echo [ERROR] Preflight asset verification failed!
+        echo [ERROR] Preflight asset verification failed! Setup is incomplete.
         pause
         exit /b 1
     )
-    echo Setup completed successfully. > "%~dp0BabilGemV5Lite\.setup_done"
+    echo Setup completed successfully. > "%APP_DIR%\.setup_done"
+    echo [OK] All AI models and tools verified.
 )
-
-:: =====================================================================
-:: 5. Strict Isolation Environment
-:: =====================================================================
-set HF_HOME=%~dp0BabilGemV5Lite\models\.cache\huggingface
-set TORCH_HOME=%~dp0BabilGemV5Lite\models\.cache\torch
-set PYTHONUNBUFFERED=1
 
 :: =====================================================================
 :: 6. Launch Application
 :: =====================================================================
-set PYW="%~dp0BabilGemV5Lite\python\pythonw.exe"
-set PY="%~dp0BabilGemV5Lite\python\python.exe"
-
-if "%1"=="--debug" (
+if "%DEBUG_MODE%"=="1" (
     echo [DEBUG] Launching in console debug mode...
-    %PY% main.py
+    "%PY%" main.py
+    echo.
+    echo [DEBUG] Application exited with code %ERRORLEVEL%.
     pause
     exit /b %ERRORLEVEL%
 )
 
-if exist %PYW% (
-    start "" %PYW% main.py
+if exist "%PYW%" (
+    start "" "%PYW%" main.py
     exit /b 0
-) else (
-    %PY% main.py
 )
 
+"%PY%" main.py
 if %ERRORLEVEL% NEQ 0 (
     echo.
-    echo [ERROR] Application closed unexpectedly. Check crash.log for details.
+    echo [ERROR] Application closed unexpectedly ^(exit code %ERRORLEVEL%^). Check crash.log for details.
     echo.
     pause
 )

@@ -14,14 +14,43 @@ def get_writable_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 CONFIG_FILE = os.path.join(get_writable_dir(), "ocr_config.json")
+_VIRTUAL_TEST_CONFIG_FILE = None
+
+
+def _resolve_active_config_file():
+    """Returns a virtual temp config path when running under test runners to protect user settings."""
+    override = os.environ.get("BABIL_TEST_CONFIG")
+    if override:
+        return override
+    if "unittest" in sys.modules or "pytest" in sys.modules:
+        global _VIRTUAL_TEST_CONFIG_FILE
+        if _VIRTUAL_TEST_CONFIG_FILE is None:
+            import tempfile
+            import shutil
+            import atexit
+            tmp_dir = tempfile.mkdtemp(prefix="babil_virtual_cfg_")
+            virt_path = os.path.join(tmp_dir, "ocr_config.json")
+            for candidate in (CONFIG_FILE, os.path.join(get_writable_dir(), "default_ocr_config.json")):
+                if os.path.exists(candidate):
+                    try:
+                        shutil.copy2(candidate, virt_path)
+                        break
+                    except Exception:
+                        pass
+            _VIRTUAL_TEST_CONFIG_FILE = virt_path
+            atexit.register(shutil.rmtree, tmp_dir, ignore_errors=True)
+        return _VIRTUAL_TEST_CONFIG_FILE
+    return CONFIG_FILE
+
 
 def save_config():
-    if not getattr(state, "config_loaded", False) and os.path.exists(CONFIG_FILE):
+    target_file = _resolve_active_config_file()
+    if not getattr(state, "config_loaded", False) and os.path.exists(target_file):
         load_config()
     current_profiles = getattr(state, "profiles", {})
-    if os.path.exists(CONFIG_FILE):
+    if os.path.exists(target_file):
         try:
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            with open(target_file, "r", encoding="utf-8") as f:
                 old_data = json.load(f)
                 old_prof = old_data.get("profiles", {})
                 if old_prof and (not current_profiles or (len(old_prof) > len(current_profiles) and all(p.get("region") is None for p in current_profiles.values()))):
@@ -166,28 +195,29 @@ def save_config():
         "auto_load_local_model": getattr(state, "auto_load_local_model", False)
     }
     try:
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+        with open(target_file, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4)
-        safe_backup = os.path.join(os.path.dirname(CONFIG_FILE), "ocr_config_backup_safe.json")
+        safe_backup = os.path.join(os.path.dirname(target_file), "ocr_config_backup_safe.json")
         with open(safe_backup, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4)
     except Exception as e:
         log_sys(f"[ERROR] [Config] Failed to save configuration: {e}")
 
 def load_config():
-    if not os.path.exists(CONFIG_FILE):
+    target_file = _resolve_active_config_file()
+    if not os.path.exists(target_file):
         default_file = os.path.join(get_writable_dir(), "default_ocr_config.json")
         if os.path.exists(default_file):
             import shutil
             try:
-                shutil.copy2(default_file, CONFIG_FILE)
+                shutil.copy2(default_file, target_file)
                 log_sys("[INFO] [Config] Initialized fresh config from default_ocr_config.json")
             except Exception as e:
                 log_sys(f"[WARN] [Config] Failed to copy default config: {e}")
 
-    if os.path.exists(CONFIG_FILE):
+    if os.path.exists(target_file):
         try:
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            with open(target_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 state.config_loaded = True
                 

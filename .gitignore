@@ -5,6 +5,12 @@
 # Embedded Python & Virtual Environments
 python/
 */python/
+node/
+*/node/
+node_modules/
+*/node_modules/
+package.json
+package-lock.json
 .venv/
 */.venv/
 venv/
@@ -61,6 +67,10 @@ ocr_config_backup_safe.json
 */ocr_config_backup_safe.json
 .setup_done
 */.setup_done
+.deps_done
+*/.deps_done
+*.deps_done
+*/*.deps_done
 !default_ocr_config.json
 !*/default_ocr_config.json
 

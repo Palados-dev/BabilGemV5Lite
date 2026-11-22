@@ -10,6 +10,13 @@ import shutil
 import urllib.request
 import zipfile
 
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 # 1. Cache directory configuration.
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
@@ -121,20 +128,33 @@ def check_and_download_models():
 
 def check_and_download_lunahook():
     """Verifies LunaHook binaries; downloads via range extraction if missing."""
-    luna_dir = os.path.join(TOOLS_DIR, "lunahook")
-    luna_dll = os.path.join(luna_dir, "LunaHook64.dll")
-    if os.path.exists(luna_dll):
+    from core.lunahook_service import is_lunahook_installed, download_and_extract_lunahook
+
+    if is_lunahook_installed():
+        print("[BOOTSTRAP] LunaHook binaries verified in tools/lunahook/")
         return True
 
-    print("[BOOTSTRAP] LunaHook not found. Extracting LunaHook binaries...")
+    print("[BOOTSTRAP] LunaHook not found. Downloading binaries from LunaTranslator release...")
     try:
-        from core.lunahook_service import download_and_extract_lunahook
-        res = download_and_extract_lunahook()
+        def _progress(pct):
+            sys.stdout.write(f"\r  -> [LunaHook] Extracting binaries: {pct}%")
+            sys.stdout.flush()
+
+        res = download_and_extract_lunahook(progress_cb=_progress)
+        print()
         if isinstance(res, tuple):
-            return bool(res[0])
-        return bool(res)
+            ok, msg = bool(res[0]), str(res[1])
+        else:
+            ok, msg = bool(res), ""
+
+        if ok and is_lunahook_installed():
+            print("[BOOTSTRAP] LunaHook binaries verified successfully.")
+            return True
+
+        print(f"[ERROR] LunaHook extraction failed: {msg or 'Required binaries still missing.'}")
+        return False
     except Exception as e:
-        print(f"[WARN] Failed extracting LunaHook automatically: {e}")
+        print(f"\n[ERROR] Failed extracting LunaHook automatically: {e}")
         return False
 
 
@@ -143,9 +163,10 @@ def check_and_download_magpie():
     magpie_dir = os.path.join(TOOLS_DIR, "magpie")
     magpie_exe = os.path.join(magpie_dir, "Magpie.exe")
     if os.path.exists(magpie_exe):
+        print("[BOOTSTRAP] Magpie verified in tools/magpie/")
         return True
 
-    print("[BOOTSTRAP] Magpie not found. Downloading official Magpie release...")
+    print("[BOOTSTRAP] Magpie not found. Downloading official Magpie v0.13.0 release...")
     os.makedirs(magpie_dir, exist_ok=True)
     temp_zip = os.path.join(TOOLS_DIR, "magpie_temp.zip")
 
@@ -156,9 +177,15 @@ def check_and_download_magpie():
                 z.extractall(magpie_dir)
             if os.path.exists(temp_zip):
                 os.remove(temp_zip)
-            return True
+            if os.path.exists(magpie_exe):
+                print("[BOOTSTRAP] Magpie verified successfully.")
+                return True
+            print(f"[ERROR] Magpie.exe missing after extraction at {magpie_exe}")
+            return False
         except Exception as e:
             print(f"[ERROR] Failed extracting Magpie: {e}")
+            return False
+    print("[ERROR] Failed downloading Magpie archive.")
     return False
 
 
@@ -180,5 +207,5 @@ if __name__ == "__main__":
         print("[BOOTSTRAP] System environment and assets are ready.")
         sys.exit(0)
     else:
-        print("[BOOTSTRAP] Verification finished with warnings/errors.")
+        print("[ERROR] Preflight verification failed! One or more required assets could not be downloaded.")
         sys.exit(1)

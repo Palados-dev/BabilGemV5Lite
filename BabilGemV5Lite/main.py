@@ -1,11 +1,12 @@
 import logging
 logging.getLogger("ppocr").setLevel(logging.ERROR)
 
+import os
 import sys
 import ctypes
 
-# HIDE CONSOLE WINDOW ON BOOT
-if sys.platform == "win32":
+# Hide console window on boot unless running in explicit debug mode
+if sys.platform == "win32" and os.environ.get("BABIL_DEBUG") != "1":
     kernel32 = ctypes.WinDLL('kernel32')
     user32 = ctypes.WinDLL('user32')
     hWnd = kernel32.GetConsoleWindow()
@@ -13,7 +14,6 @@ if sys.platform == "win32":
         user32.ShowWindow(hWnd, 0) # 0 = SW_HIDE
 
 import warnings
-import os
 import time
 import threading
 import queue
@@ -28,11 +28,12 @@ os.environ["QT_QPA_PLATFORM"] = "windows:nodirectwrite"
 # --- Global Crash Handler ---
 from config import get_writable_dir
 crash_log_path = os.path.join(get_writable_dir(), "crash.log")
+crash_file = None
 try:
     crash_file = open(crash_log_path, "a", encoding="utf-8")
     faulthandler.enable(file=crash_file)
 except Exception:
-    pass
+    crash_file = None
 
 def global_exception_handler(exc_type, exc_value, exc_traceback):
     if issubclass(exc_type, KeyboardInterrupt):
@@ -112,10 +113,19 @@ def main():
 
     # 3. Load heavy backend, OCR, and UI modules with real step progress
     splash.set_status("splash_loading_core", 22, "PySide6 / OpenCV / DirectML / RapidOCR")
+    # Suspend faulthandler around pyanime4k import because pyac probes CPU instructions via SEH
     try:
+        if crash_file is not None:
+            faulthandler.disable()
         import pyanime4k  # noqa: F401
     except Exception:
         pass
+    finally:
+        if crash_file is not None:
+            try:
+                faulthandler.enable(file=crash_file)
+            except Exception:
+                pass
     import core.input_sim as input_sim
     import core.ocr_engine as ocr_engine
     from ui.app import BabilApp
