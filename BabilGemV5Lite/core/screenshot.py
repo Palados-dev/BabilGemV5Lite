@@ -296,29 +296,29 @@ def take_dual_screenshot():
             raw_img = Image.fromarray(raw_img_np)
             
             # 2. Get Region and Run OCR
-            from core.ocr_engine import ocr, process_translation_overlay, is_box_hud_or_junk
+            from core.ocr_engine import perform_ocr, apply_smart_bg_filter, process_translation_overlay
             
             ocr_region = state.profiles.get(state.current_profile_id, {}).get("region")
             res = None
+            cropped_img = None
+            crop_bounds = None
             
             if ocr_region:
                 x1, y1, x2, y2 = ocr_region
                 h, w = raw_img_np.shape[:2]
                 x1, y1 = max(0, x1), max(0, y1)
                 x2, y2 = min(w, x2), min(h, y2)
-                
-                cropped_img = raw_img_np[y1:y2, x1:x2]
-                res_crop = ocr.ocr(cropped_img, cls=False)
-                
-                if res_crop and res_crop[0]:
-                    adjusted_res = []
-                    for box in res_crop[0]:
-                        pts, (text, conf) = box
-                        adjusted_pts = [[pt[0] + x1, pt[1] + y1] for pt in pts]
-                        adjusted_res.append([adjusted_pts, (text, conf)])
-                    res = [adjusted_res]
+                if x2 > x1 and y2 > y1:
+                    crop_bounds = (x1, y1, x2, y2)
+                    cropped_img = raw_img_np[y1:y2, x1:x2]
+                    res = perform_ocr(cropped_img)
+                else:
+                    res = perform_ocr(raw_img_np)
             else:
-                res = ocr.ocr(raw_img_np, cls=False)
+                res = perform_ocr(raw_img_np)
+
+            if res and res[0]:
+                res[0] = apply_smart_bg_filter(res[0])
                 
             # Determine if text is detected
             has_text = False
@@ -416,7 +416,21 @@ def take_dual_screenshot():
                         state.is_box_translate = True
                     
                     try:
-                        processed_img = process_translation_overlay(raw_img_np.copy(), res)
+                        if cropped_img is not None and crop_bounds is not None and not getattr(state, "is_box_translate", False):
+                            processed_crop = process_translation_overlay(cropped_img.copy(), res)
+                            if processed_crop is not None:
+                                processed_full = raw_img.copy()
+                                crop_pil = processed_crop if isinstance(processed_crop, Image.Image) else Image.fromarray(processed_crop)
+                                rx1, ry1, _, _ = crop_bounds
+                                if crop_pil.mode == "RGBA":
+                                    processed_full.paste(crop_pil.convert("RGB"), (rx1, ry1), crop_pil.split()[3])
+                                else:
+                                    processed_full.paste(crop_pil.convert("RGB"), (rx1, ry1))
+                                processed_img = processed_full
+                            else:
+                                processed_img = None
+                        else:
+                            processed_img = process_translation_overlay(raw_img_np.copy(), res)
                     except Exception as e:
                         log_sys(f"[ERROR] [Screenshot] Translation overlay processing failed: {e}")
                         processed_img = None

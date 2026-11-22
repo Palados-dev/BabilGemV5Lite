@@ -1288,8 +1288,7 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
                 if is_dialogue_mode:
                     text_start_x = max(margin_x, min(first_line_x, max(margin_x, img_w - 24)))
                     available_right = max(20, img_w - text_start_x - margin_x)
-                    box_width = max(max_x - text_start_x, max_x - min_x, 100)
-                    box_width = max(20, min(box_width, available_right))
+                    box_width = available_right
                 else:
                     ocr_box_width = max_x - min_x
                     full_text_width = fm.horizontalAdvance(tr_text)
@@ -1328,7 +1327,7 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
                 raw_start_y = first_line_y if is_dialogue_mode else min_y
                 if is_auto_font:
                     start_y = max(margin_y, min(raw_start_y, max(margin_y, img_h - margin_y - fm.height())))
-                    fits_box_h = total_text_h <= (max_y - min_y + 15)
+                    fits_box_h = True if is_dialogue_mode else (total_text_h <= (max_y - min_y + 15))
                     fits_region_h = (start_y + total_text_h + fm.descent()) <= (img_h - margin_y)
                 else:
                     # Keep manual font size inside the region by shifting start_y upward if needed before shrinking.
