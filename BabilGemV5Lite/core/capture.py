@@ -1,4 +1,3 @@
-import dxcam
 import mss
 import numpy as np
 from PIL import Image

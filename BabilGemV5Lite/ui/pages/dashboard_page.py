@@ -278,6 +278,7 @@ class DashboardPage(BasePage):
         self.card_log = self._card(page, tr("card_sys_events"))
         self.dash_log = QTextEdit()
         self.dash_log.setReadOnly(True)
+        self.dash_log.document().setMaximumBlockCount(400)
         for line in getattr(self, "raw_sys_logs", []):
             fmt = colorize_log_line(line)
             if fmt:
@@ -444,8 +445,8 @@ class DashboardPage(BasePage):
             state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
         log_sys("[System] Inpaint: CV2 Inpaint")
         if getattr(state, "manga_aot", None) is not None or getattr(state, "lama_inpaint", None) is not None:
-            from core.ocr_engine import release_ocr_and_inpaint_vram
-            release_ocr_and_inpaint_vram()
+            from core.ocr_engine import unload_inpaint_models_only
+            unload_inpaint_models_only()
             log_sys("[System] AI Inpaint model cleared from VRAM.")
         config.save_config()
         self.refresh_dashboard()
@@ -466,8 +467,8 @@ class DashboardPage(BasePage):
             state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
         log_sys("[System] Inpaint Off: Overlay")
         if getattr(state, "manga_aot", None) is not None or getattr(state, "lama_inpaint", None) is not None:
-            from core.ocr_engine import release_ocr_and_inpaint_vram
-            release_ocr_and_inpaint_vram()
+            from core.ocr_engine import unload_inpaint_models_only
+            unload_inpaint_models_only()
             log_sys("[System] AI Inpaint model cleared from VRAM.")
         config.save_config()
         self.refresh_dashboard()

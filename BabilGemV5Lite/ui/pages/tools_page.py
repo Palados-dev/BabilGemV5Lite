@@ -1958,6 +1958,9 @@ class ToolsPage(BasePage):
                             self.combo_local_models.blockSignals(False)
                             break
                 threading.Thread(target=self._async_switch_local_model, args=(fname,), daemon=True).start()
+            else:
+                from core.local_llm_engine import unload_local_llm_if_unused
+                unload_local_llm_if_unused(notify_ui=True, async_unload=True)
             
             config.save_config()
             self._update_trans_engine_desc()
@@ -2135,8 +2138,9 @@ class ToolsPage(BasePage):
                         self.trans_engine_combo.blockSignals(False)
             config.save_config()
             log_sys(f"[INFO] [LocalLLM] Active local model set to: {fname}")
-            import threading
-            threading.Thread(target=self._async_switch_local_model, args=(fname,), daemon=True).start()
+            from core.local_llm_engine import get_local_engine, is_local_llm_needed
+            if is_local_llm_needed() or get_local_engine().is_model_loaded():
+                threading.Thread(target=self._async_switch_local_model, args=(fname,), daemon=True).start()
             self._update_trans_engine_desc()
             self.refresh_dashboard()
 

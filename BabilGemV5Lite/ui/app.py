@@ -379,6 +379,28 @@ class BabilApp(QMainWindow):
         if getattr(state, "overlay_instance", None):
             state.ui_queue.put(lambda: state.overlay_instance.show_message(tr("msg_vram_purged")))
 
+    def on_purge_all_vram(self):
+        """Purges all loaded GPU models (Local LLM, RapidOCR, LaMa, AOT-GAN, and PyAnime4K)."""
+        try:
+            from core.local_llm_engine import get_local_engine
+            get_local_engine().unload_model()
+        except Exception:
+            pass
+        try:
+            from core.ocr_engine import release_ocr_and_inpaint_vram
+            release_ocr_and_inpaint_vram()
+        except Exception:
+            pass
+        try:
+            from core.pyanime4k_service import unload_pyanime4k
+            unload_pyanime4k()
+        except Exception:
+            pass
+        self._update_vram_status_ui()
+        self.refresh_dashboard()
+        if getattr(state, "overlay_instance", None):
+            state.ui_queue.put(lambda: state.overlay_instance.show_message(tr("msg_vram_purged")))
+
     def refresh_anime4k_hotkey_labels(self):
         """Refreshes hotkey status labels for Anime4K scaler."""
         if "anime4k" in self.pages:
@@ -507,7 +529,32 @@ class BabilApp(QMainWindow):
             pass
             
         try:
-            trans_mod.stop_google()
+            trans_mod.stop_google(force=True)
+        except Exception:
+            pass
+
+        try:
+            from core.local_llm_engine import get_local_engine
+            get_local_engine().unload_model()
+        except Exception:
+            pass
+
+        try:
+            from core.ocr_engine import release_ocr_and_inpaint_vram
+            release_ocr_and_inpaint_vram()
+        except Exception:
+            pass
+
+        try:
+            from core.pyanime4k_service import unload_pyanime4k
+            unload_pyanime4k()
+        except Exception:
+            pass
+
+        try:
+            box_svc = getattr(state, "box_overlay_instance", None)
+            if box_svc is not None and hasattr(box_svc, "stop"):
+                box_svc.stop()
         except Exception:
             pass
 
@@ -613,7 +660,7 @@ class BabilApp(QMainWindow):
         self.sidebar_vram_purge_btn.setObjectName("SidebarPurgeVramBtn")
         self.sidebar_vram_purge_btn.setCursor(Qt.PointingHandCursor)
         self._apply_sidebar_vram_purge_theme(C)
-        self.sidebar_vram_purge_btn.clicked.connect(self.on_purge_local_vram)
+        self.sidebar_vram_purge_btn.clicked.connect(self.on_purge_all_vram)
         sidebar_layout.addWidget(self.sidebar_vram_purge_btn)
         
         self.main_layout.addWidget(self.sidebar)

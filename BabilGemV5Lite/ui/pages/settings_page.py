@@ -1191,6 +1191,8 @@ class SettingsPage(BasePage):
         tier = getattr(self, "ocr_tiers_map", {}).get(val, "medium")
         state.ocr_model_tier = tier
         state.ocr_engine = "rapidocr"
+        from core.ocr_engine import _release_rapidocr_instance
+        _release_rapidocr_instance()
         config.save_config()
         self._update_ocr_engine_desc()
         log_sys(f"[INFO] [Engine] Active OCR Model changed: PP-OCRv6 {tier.upper()}")

@@ -80,6 +80,11 @@ def toggle_translation_engine():
 
     # Stop existing browser processes before starting engine
     trans_mod.stop_google()
+    try:
+        from core.local_llm_engine import unload_local_llm_if_unused
+        unload_local_llm_if_unused(notify_ui=True, async_unload=True)
+    except Exception:
+        pass
 
     if next_eng in ["google", "yandex_chrome"]:
         if next_eng == "google":
@@ -135,6 +140,203 @@ def toggle_bg_clean():
 
 
 _last_lock_toggle_ts = 0.0
+_lock_sleep_lock = threading.Lock()
+_lock_sleep_timer = None
+_lock_sleep_generation = 0
+_lock_snapshot = {}
+LOCK_TRANSLATION_UNLOAD_DELAY_SEC = 20.0
+
+
+def _unload_translation_engines_for_lock(expected_gen):
+    """Unloads translation models and browser JS services after prolonged lock."""
+    global _lock_sleep_timer
+    with _lock_sleep_lock:
+        if expected_gen != _lock_sleep_generation or not getattr(state, "input_locked", False):
+            return
+
+    try:
+        from core.local_llm_engine import get_local_engine
+
+        llm = get_local_engine()
+        if llm.is_model_loaded():
+            model_name = llm.get_loaded_model_name()
+            with _lock_sleep_lock:
+                if expected_gen != _lock_sleep_generation or not getattr(state, "input_locked", False):
+                    return
+                _lock_snapshot["local_llm_model"] = model_name
+            llm.unload_model()
+            app_inst = getattr(state, "app_instance", None)
+            if app_inst:
+                state.ui_queue.put(app_inst._update_vram_status_ui)
+                state.ui_queue.put(app_inst.refresh_dashboard)
+    except Exception as e:
+        log_sys(f"[WARN] [LockSleep] Local LLM unload error: {e}")
+
+    try:
+        import core.translation as trans_mod
+
+        chrome_active = bool(
+            trans_mod.browser_service_s1.ready
+            or trans_mod.browser_service_s1.starting
+            or trans_mod.browser_service_s2.ready
+            or trans_mod.browser_service_s2.starting
+            or trans_mod.google_ready
+            or trans_mod.google_starting
+            or (
+                trans_mod.is_chrome_needed()
+                and (
+                    getattr(trans_mod.browser_service_s1, "chrome_proc", None) is not None
+                    or getattr(trans_mod.browser_service_s1, "node_proc", None) is not None
+                    or getattr(trans_mod.browser_service_s2, "chrome_proc", None) is not None
+                    or getattr(trans_mod.browser_service_s2, "node_proc", None) is not None
+                )
+            )
+        )
+        if chrome_active:
+            with _lock_sleep_lock:
+                if expected_gen != _lock_sleep_generation or not getattr(state, "input_locked", False):
+                    return
+                _lock_snapshot["chrome_was_active"] = True
+            trans_mod.stop_google(force=True)
+    except Exception as e:
+        log_sys(f"[WARN] [LockSleep] Browser JS unload error: {e}")
+
+    with _lock_sleep_lock:
+        if expected_gen == _lock_sleep_generation:
+            _lock_snapshot["engines_unloaded"] = True
+            _lock_sleep_timer = None
+    log_sys("[INFO] [LockSleep] Locked for 20s: Translation engines unloaded from VRAM & RAM.")
+
+
+def _handle_input_locked():
+    """Immediately frees OCR/inpaint VRAM and schedules translation unload in 20s."""
+    global _lock_sleep_timer, _lock_sleep_generation, _lock_snapshot
+    import core.ocr_engine as ocr_engine
+
+    with _lock_sleep_lock:
+        _lock_sleep_generation += 1
+        gen = _lock_sleep_generation
+        if _lock_sleep_timer is not None:
+            _lock_sleep_timer.cancel()
+            _lock_sleep_timer = None
+
+        inpaint_engine = ""
+        if getattr(state, "manga_aot", None) is not None or getattr(state, "manga_aot_loading", False):
+            inpaint_engine = "manga_aot"
+        elif getattr(state, "lama_inpaint", None) is not None or getattr(state, "lama_loading", False):
+            inpaint_engine = "lama"
+
+        _lock_snapshot = {
+            "ocr_was_loaded": getattr(ocr_engine, "_ocr_instance", None) is not None,
+            "inpaint_engine": inpaint_engine,
+            "local_llm_model": "",
+            "chrome_was_active": False,
+            "engines_unloaded": False,
+        }
+
+        timer = threading.Timer(
+            LOCK_TRANSLATION_UNLOAD_DELAY_SEC,
+            _unload_translation_engines_for_lock,
+            args=(gen,),
+        )
+        timer.daemon = True
+        _lock_sleep_timer = timer
+        timer.start()
+
+    def _release_ocr_inpaint():
+        with _lock_sleep_lock:
+            if gen != _lock_sleep_generation or not getattr(state, "input_locked", False):
+                return
+        try:
+            ocr_engine.release_ocr_and_inpaint_vram()
+            log_sys("[INFO] [LockSleep] Input locked: OCR and Inpaint models unloaded from VRAM.")
+        except Exception as e:
+            log_sys(f"[WARN] [LockSleep] OCR/Inpaint unload error: {e}")
+        try:
+            import core.pyanime4k_service as py4k_svc
+            py4k_svc.unload_pyanime4k()
+        except Exception as e:
+            log_sys(f"[WARN] [LockSleep] PyAnime4K unload error: {e}")
+
+    threading.Thread(target=_release_ocr_inpaint, daemon=True).start()
+
+
+def _handle_input_unlocked():
+    """Cancels pending lock-sleep unload and restores unloaded engines in parallel."""
+    global _lock_sleep_timer, _lock_sleep_generation, _lock_snapshot
+
+    with _lock_sleep_lock:
+        _lock_sleep_generation += 1
+        gen = _lock_sleep_generation
+        if _lock_sleep_timer is not None:
+            _lock_sleep_timer.cancel()
+            _lock_sleep_timer = None
+        snapshot = dict(_lock_snapshot)
+        _lock_snapshot.clear()
+
+    def _should_abort():
+        return getattr(state, "input_locked", False) or gen != _lock_sleep_generation
+
+    def _restore_ocr():
+        if _should_abort():
+            return
+        if snapshot.get("ocr_was_loaded") and getattr(state, "ocr_engine", "rapidocr") == "rapidocr":
+            try:
+                import core.ocr_engine as ocr_engine
+
+                ocr_engine.get_rapidocr_instance()
+            except Exception as e:
+                log_sys(f"[WARN] [LockSleep] OCR restore error: {e}")
+
+    def _restore_inpaint():
+        if _should_abort():
+            return
+        inp = snapshot.get("inpaint_engine", "")
+        try:
+            if inp == "manga_aot":
+                import core.manga_aot_utils as manga_aot_utils
+
+                manga_aot_utils.load_manga_aot()
+            elif inp == "lama":
+                import core.lama_utils as lama_utils
+
+                lama_utils.load_lama()
+        except Exception as e:
+            log_sys(f"[WARN] [LockSleep] Inpaint restore error: {e}")
+
+    def _restore_local_llm():
+        if _should_abort():
+            return
+        model_name = snapshot.get("local_llm_model", "")
+        if snapshot.get("engines_unloaded") and model_name:
+            try:
+                from core.local_llm_engine import get_local_engine
+
+                get_local_engine().load_model(model_name)
+                app_inst = getattr(state, "app_instance", None)
+                if app_inst:
+                    state.ui_queue.put(app_inst.refresh_dashboard)
+                    state.ui_queue.put(app_inst._update_vram_status_ui)
+            except Exception as e:
+                log_sys(f"[WARN] [LockSleep] Local LLM restore error: {e}")
+
+    def _restore_chrome():
+        if _should_abort():
+            return
+        if snapshot.get("engines_unloaded") and snapshot.get("chrome_was_active"):
+            try:
+                import core.translation as trans_mod
+
+                if trans_mod.is_chrome_needed():
+                    trans_mod.start_google()
+            except Exception as e:
+                log_sys(f"[WARN] [LockSleep] Browser JS restore error: {e}")
+
+    threading.Thread(target=_restore_ocr, daemon=True).start()
+    threading.Thread(target=_restore_inpaint, daemon=True).start()
+    threading.Thread(target=_restore_local_llm, daemon=True).start()
+    threading.Thread(target=_restore_chrome, daemon=True).start()
+    log_sys("[INFO] [LockSleep] Input unlocked: Restoring OCR, Inpaint, and translation engines.")
 
 
 def toggle_input_lock():
@@ -153,6 +355,10 @@ def toggle_input_lock():
         state.ui_queue.put(lambda: state.overlay_instance.show_message(f"Lock: {'ON' if state.input_locked else 'OFF'}"))
     if getattr(state, "app_instance", None):
         state.ui_queue.put(lambda: state.app_instance.update_status())
+    if state.input_locked:
+        _handle_input_locked()
+    else:
+        _handle_input_unlocked()
 
 
 def toggle_auto_mode():

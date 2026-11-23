@@ -1,3 +1,5 @@
+import gc
+import sys
 import time
 import numpy as np
 import cv2
@@ -9,12 +11,25 @@ _pyanime4k = None      # lazy-loaded module reference
 _import_failed = False  # True if pyanime4k cannot be loaded at all
 
 def _ensure_imported():
-    """Lazy-import pyanime4k. Must be called before any pyanime4k usage."""
+    """Lazy-import pyanime4k safely with temporary faulthandler suspension."""
     global _pyanime4k, _import_failed
     if _pyanime4k is not None:
         return True
     if _import_failed:
         return False
+
+    fh_was_enabled = False
+    crash_file = None
+    try:
+        import faulthandler
+        fh_was_enabled = faulthandler.is_enabled()
+        if fh_was_enabled:
+            main_mod = sys.modules.get("__main__")
+            crash_file = getattr(main_mod, "crash_file", None)
+            faulthandler.disable()
+    except Exception:
+        fh_was_enabled = False
+
     try:
         import pyanime4k
         _pyanime4k = pyanime4k
@@ -23,6 +38,16 @@ def _ensure_imported():
         _import_failed = True
         log_sys(f"[ERROR] [pyanime4k] Failed to import pyanime4k: {e}")
         return False
+    finally:
+        if fh_was_enabled:
+            try:
+                import faulthandler
+                if crash_file is not None and not getattr(crash_file, "closed", True):
+                    faulthandler.enable(file=crash_file)
+                elif sys.stderr is not None:
+                    faulthandler.enable()
+            except Exception:
+                pass
 
 def preload():
     """
@@ -46,7 +71,9 @@ def get_best_device():
     # Check OpenCL first (DirectML / DirectX compatible GPU)
     try:
         p = _pyanime4k.Processor('opencl', 0, 'acnet-gan')
-        if p.ok():
+        ok = p.ok()
+        del p
+        if ok:
             _cached_device = 'opencl'
             log_sys("[INFO] [pyanime4k] Acceleration: OpenCL GPU (DirectML Compatible)")
             return 'opencl'
@@ -56,7 +83,9 @@ def get_best_device():
     # Check CUDA second
     try:
         p = _pyanime4k.Processor('cuda', 0, 'acnet-gan')
-        if p.ok():
+        ok = p.ok()
+        del p
+        if ok:
             _cached_device = 'cuda'
             return 'cuda'
     except Exception:
@@ -93,6 +122,14 @@ def get_processor(model="anime4k-l"):
             proc = _pyanime4k.Processor('cpu', 0, 'acnet-hdn0')
             _processor_cache[key] = proc
     return _processor_cache[key]
+
+
+def unload_pyanime4k():
+    """Clears cached pyanime4k GPU processors and releases GPU memory."""
+    global _processor_cache
+    if _processor_cache:
+        _processor_cache.clear()
+        gc.collect()
 
 def upscale_image(img_np, target_w=1920, target_h=1080, model="acnet-gan", fill_screen=True):
     """

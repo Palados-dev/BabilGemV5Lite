@@ -417,7 +417,9 @@ class BrowserService:
                     "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,HighEfficiencyModeAvailable,BatterySaverModeAvailable,FreezingOnBatterySaver,FreezingOnMemorySaver,ProactiveTabDiscarding,BackForwardCache",
                     "--disable-renderer-backgrounding",
                     "--disable-hang-monitor",
-                    "--disable-ipc-flooding-protection"
+                    "--disable-ipc-flooding-protection",
+                    "--disable-gpu",
+                    "--disable-gpu-compositing"
                 ]
                 self.chrome_proc = subprocess.Popen(
                     chrome_cmd,
@@ -765,7 +767,7 @@ def is_chrome_needed():
 
 _chrome_lifecycle_lock = threading.Lock()
 
-def start_google(target_engine=None, eager_s2=False):
+def start_google(target_engine=None, eager_s2=True):
     with _chrome_lifecycle_lock:
         dual = getattr(state, "lunahook_dual_translate_enabled", False)
         if dual:
@@ -787,8 +789,7 @@ def start_google(target_engine=None, eager_s2=False):
                 if getattr(state, "translation_engine", "") not in ("google", "yandex_chrome"):
                     browser_service_s1.stop()
 
-            # Defer launching the 2nd Chrome unless S1 does not use Chrome or eager_s2 is requested;
-            # raw_browser_js_translate(stage=2) auto-starts S2 on first Stage 2 call.
+            # Start Stage 2 Chrome JS eagerly in parallel with Stage 1 so Stage 2 requests do not wait for cold launch.
             if s2_uses_chrome and (eager_s2 or not s1_uses_chrome):
                 e2 = "google" if s2 == "google2" else s2
                 workers.append(threading.Thread(target=browser_service_s2.start, kwargs={"engine": e2, "src_lang": s2_src, "target_lang": s2_tgt}, daemon=True))
@@ -1300,6 +1301,11 @@ def google_js_translate(text, src_lang=None, target_lang=None):
     if target_lang is None: target_lang = getattr(state, "target_lang", "tr")
     engine = getattr(state, "translation_engine", "google_api")
 
+    if not (engine.startswith("local_") or engine == "local_llm" or engine.endswith(".gguf")):
+        if getattr(state, "local_vram_status", "unloaded") == "loaded":
+            from core.local_llm_engine import unload_local_llm_if_unused
+            unload_local_llm_if_unused(notify_ui=True, async_unload=True)
+
     if engine.startswith("local_") or engine == "local_llm" or engine.endswith(".gguf"):
         if google_proc is not None or google_ready or google_starting:
             if not is_chrome_needed():
@@ -1457,6 +1463,11 @@ def translate_batch(texts: list, src_lang=None, target_lang=None) -> list:
     if target_lang is None: target_lang = getattr(state, "target_lang", "tr")
     engine = getattr(state, "translation_engine", "google_api")
 
+    if not (engine.startswith("local_") or engine == "local_llm" or engine.endswith(".gguf")):
+        if getattr(state, "local_vram_status", "unloaded") == "loaded":
+            from core.local_llm_engine import unload_local_llm_if_unused
+            unload_local_llm_if_unused(notify_ui=True, async_unload=True)
+
     if engine.startswith("local_") or engine == "local_llm" or engine.endswith(".gguf"):
         if google_proc is not None:
             stop_google()
@@ -1589,6 +1600,11 @@ def stop_google(force=False):
 @atexit.register
 def shutdown_engines():
     terminate_babil_browser_services()
+    try:
+        from core.local_llm_engine import get_local_engine
+        get_local_engine().unload_model()
+    except Exception:
+        pass
     try:
         from config import get_writable_dir
         maintain_babil_chrome_profile(os.path.join(get_writable_dir(), "BabelChrome"))

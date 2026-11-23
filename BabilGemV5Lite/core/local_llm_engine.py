@@ -286,18 +286,40 @@ class LocalLLMEngine:
 
     def unload_model(self):
         """
-        Explicitly unloads all cached local models from VRAM and forces garbage collection.
+        Explicitly closes and unloads all cached local models from VRAM and forces garbage collection.
         """
         with self._lock:
             had_models = bool(self._loaded_models) or (getattr(self, "_model", None) is not None)
             names = [v.get("name", "") for v in self._loaded_models.values() if v.get("name")]
             if not names and self._current_model_name:
                 names = [self._current_model_name]
+
+            models_to_close = []
+            seen_ids = set()
+            for entry in self._loaded_models.values():
+                m_obj = entry.get("model") if isinstance(entry, dict) else None
+                if m_obj is not None and id(m_obj) not in seen_ids:
+                    seen_ids.add(id(m_obj))
+                    models_to_close.append(m_obj)
+            if self._model is not None and id(self._model) not in seen_ids:
+                seen_ids.add(id(self._model))
+                models_to_close.append(self._model)
+
             self._loaded_models.clear()
             self._model = None
             self._current_model_path = ""
             self._current_model_name = ""
             self._extra_eog_tokens = set()
+            self._cache.clear()
+
+            for m_obj in models_to_close:
+                if hasattr(m_obj, "close"):
+                    try:
+                        m_obj.close()
+                    except Exception:
+                        pass
+            models_to_close.clear()
+
             if had_models:
                 gc.collect()
                 state.local_vram_status = "unloaded"
@@ -618,3 +640,55 @@ class LocalLLMEngine:
 def get_local_engine() -> LocalLLMEngine:
     """Helper singleton accessor"""
     return LocalLLMEngine.get_instance()
+
+
+def is_local_engine_code(code) -> bool:
+    """Returns True if an engine identifier targets a local GGUF model."""
+    val = str(code or "").strip()
+    return val.startswith("local_") or val == "local_llm" or val.lower().endswith(".gguf")
+
+
+def is_local_llm_needed() -> bool:
+    """Returns True if the primary engine or an active LunaHook dual stage uses a local model."""
+    if is_local_engine_code(getattr(state, "translation_engine", "")):
+        return True
+    if getattr(state, "lunahook_dual_translate_enabled", False):
+        s1 = getattr(state, "lunahook_stage1_engine", "")
+        s2 = getattr(state, "lunahook_stage2_engine", "")
+        if is_local_engine_code(s1) or is_local_engine_code(s2):
+            return True
+    return False
+
+
+def unload_local_llm_if_unused(notify_ui: bool = True, async_unload: bool = False) -> bool:
+    """Unloads any loaded local LLM from VRAM when no active translation path uses it."""
+    if is_local_llm_needed():
+        return False
+
+    engine = get_local_engine()
+    is_loaded = engine.is_model_loaded() or bool(getattr(engine, "_loaded_models", None))
+    if not is_loaded and getattr(state, "local_vram_status", "unloaded") != "loaded":
+        return False
+
+    def _do_unload():
+        # Re-check inside execution to avoid racing with an immediate switch back to a local model.
+        if is_local_llm_needed():
+            return
+        engine.unload_model()
+        if notify_ui:
+            app_inst = getattr(state, "app_instance", None)
+            ui_q = getattr(state, "ui_queue", None)
+            if app_inst is not None and ui_q is not None:
+                try:
+                    if hasattr(app_inst, "_update_vram_status_ui"):
+                        ui_q.put(app_inst._update_vram_status_ui)
+                    if hasattr(app_inst, "refresh_dashboard"):
+                        ui_q.put(app_inst.refresh_dashboard)
+                except Exception:
+                    pass
+
+    if async_unload:
+        threading.Thread(target=_do_unload, daemon=True).start()
+    else:
+        _do_unload()
+    return True

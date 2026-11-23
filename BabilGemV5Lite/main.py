@@ -30,6 +30,12 @@ from config import get_writable_dir
 crash_log_path = os.path.join(get_writable_dir(), "crash.log")
 crash_file = None
 try:
+    if os.path.exists(crash_log_path) and os.path.getsize(crash_log_path) > 1024 * 1024:
+        with open(crash_log_path, "rb") as f_in:
+            f_in.seek(-200 * 1024, os.SEEK_END)
+            tail_bytes = f_in.read()
+        with open(crash_log_path, "wb") as f_out:
+            f_out.write(tail_bytes)
     crash_file = open(crash_log_path, "a", encoding="utf-8")
     faulthandler.enable(file=crash_file)
 except Exception:
@@ -113,19 +119,6 @@ def main():
 
     # 3. Load heavy backend, OCR, and UI modules with real step progress
     splash.set_status("splash_loading_core", 22, "PySide6 / OpenCV / DirectML / RapidOCR")
-    # Suspend faulthandler around pyanime4k import because pyac probes CPU instructions via SEH
-    try:
-        if crash_file is not None:
-            faulthandler.disable()
-        import pyanime4k  # noqa: F401
-    except Exception:
-        pass
-    finally:
-        if crash_file is not None:
-            try:
-                faulthandler.enable(file=crash_file)
-            except Exception:
-                pass
     import core.input_sim as input_sim
     import core.ocr_engine as ocr_engine
     from ui.app import BabilApp
@@ -157,11 +150,14 @@ def main():
     threading.Thread(target=input_sim.typing_tracker_loop, daemon=True).start()
     threading.Thread(target=ocr_engine.background_worker_loop, daemon=True).start()
 
-    if getattr(state, "inpaint_engine", "") == "manga_aot":
+    inpaint_active = bool(getattr(state, "use_cv2_inpaint", True)) and not (
+        getattr(state, "lunahook_mode", False) and getattr(state, "lunahook_render_mode", "box") == "box"
+    )
+    if inpaint_active and getattr(state, "inpaint_engine", "") == "manga_aot":
         splash.set_status("splash_loading_models", 90, "AOT-GAN DirectML")
         import core.manga_aot_utils as manga_aot_utils
         manga_aot_utils.load_manga_aot()
-    elif getattr(state, "inpaint_engine", "") == "lama":
+    elif inpaint_active and getattr(state, "inpaint_engine", "") == "lama":
         splash.set_status("splash_loading_models", 90, "LaMa DirectML")
         import core.lama_utils as lama_utils
         lama_utils.load_lama()

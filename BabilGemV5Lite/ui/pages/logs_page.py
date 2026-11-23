@@ -91,6 +91,7 @@ class LogsPage(BasePage):
         self.card_ocr_log.body_layout.addLayout(hl1)
         self.ocr_log = QTextEdit()
         self.ocr_log.setReadOnly(True)
+        self.ocr_log.document().setMaximumBlockCount(400)
         txt_col = C.get("text", "#e2e8f0")
         border_col = C.get("border", "#1e293b")
         muted_col = C.get("text_muted", "#475569")
@@ -124,6 +125,7 @@ class LogsPage(BasePage):
         
         self.trans_log = QTextEdit()
         self.trans_log.setReadOnly(True)
+        self.trans_log.document().setMaximumBlockCount(400)
         green_col = C.get("green", "#34d399")
         for ts, lines in getattr(self, "raw_trans_logs", []):
             escaped_lines = [html.escape(l) for l in lines]
@@ -151,6 +153,7 @@ class LogsPage(BasePage):
         
         self.sys_log = QTextEdit()
         self.sys_log.setReadOnly(True)
+        self.sys_log.document().setMaximumBlockCount(400)
         for line in getattr(self, "raw_sys_logs", []):
             fmt = colorize_log_line(line)
             if fmt:

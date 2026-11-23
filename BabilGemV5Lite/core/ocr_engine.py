@@ -95,13 +95,18 @@ def is_box_inside_envelopes(box_pts, envelopes):
 import onnxruntime as ort
 _original_init = ort.InferenceSession.__init__
 def _new_init(self, path_or_bytes, sess_options=None, providers=None, provider_options=None, **kwargs):
-    # Overriding RapidOCR's default CPU request to inject DirectML GPU support
-    providers = ['DmlExecutionProvider', 'CPUExecutionProvider']
+    # Preserve explicit offline CPU sessions (e.g., ONNX graph constant-folding to disk).
+    opt_path = getattr(sess_options, "optimized_model_filepath", "") if sess_options is not None else ""
+    is_explicit_cpu_opt = bool(opt_path) and providers == ["CPUExecutionProvider"]
+    if not is_explicit_cpu_opt:
+        # Overriding RapidOCR's default CPU request to inject DirectML GPU support
+        providers = ['DmlExecutionProvider', 'CPUExecutionProvider']
     if sess_options is None:
         sess_options = ort.SessionOptions()
     sess_options.add_session_config_entry('session.intra_op.allow_spinning', '0')
     sess_options.add_session_config_entry('session.inter_op.allow_spinning', '0')
     sess_options.enable_mem_pattern = False
+    sess_options.enable_cpu_mem_arena = False
     _original_init(self, path_or_bytes, sess_options, providers, provider_options, **kwargs)
 ort.InferenceSession.__init__ = _new_init
 
@@ -191,6 +196,7 @@ def toggle_ocr_engine():
     new_tier = next_map.get(current_tier, "medium")
     
     state.ocr_model_tier = new_tier
+    _release_rapidocr_instance()
     config.save_config()
     
     from locales import tr
@@ -808,12 +814,77 @@ _ocr_instance = None
 _current_rapidocr_lang = None
 _current_ocr_tier = None
 
+
+def _release_rapidocr_instance():
+    """Releases RapidOCR ONNX sessions and resets cached language/tier state."""
+    global _ocr_instance, _current_rapidocr_lang, _current_ocr_tier
+    import gc
+
+    with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
+        inst = _ocr_instance
+        if inst is not None:
+            for comp_name in ("text_det", "text_rec", "text_cls"):
+                comp = getattr(inst, comp_name, None)
+                if comp is None:
+                    continue
+                for holder_name in ("infer", "session"):
+                    holder = getattr(comp, holder_name, None)
+                    if holder is not None and hasattr(holder, "session"):
+                        try:
+                            holder.session = None
+                        except Exception:
+                            pass
+                if hasattr(comp, "session"):
+                    try:
+                        comp.session = None
+                    except Exception:
+                        pass
+        _ocr_instance = None
+        _current_rapidocr_lang = None
+        _current_ocr_tier = None
+        gc.collect()
+
+
+def unload_inpaint_models_only():
+    """Releases AI inpainting ONNX sessions (AOT-GAN and LaMa) without unloading RapidOCR."""
+    import gc
+
+    with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
+        m_aot = getattr(state, "manga_aot", None)
+        if m_aot is not None:
+            try:
+                if hasattr(m_aot, "sess"):
+                    m_aot.sess = None
+                if hasattr(m_aot, "enabled"):
+                    m_aot.enabled = False
+            except Exception:
+                pass
+            state.manga_aot = None
+        state.manga_aot_loading = False
+
+        m_lama = getattr(state, "lama_inpaint", None)
+        if m_lama is not None:
+            try:
+                if hasattr(m_lama, "sess"):
+                    m_lama.sess = None
+                if hasattr(m_lama, "enabled"):
+                    m_lama.enabled = False
+            except Exception:
+                pass
+            state.lama_inpaint = None
+        state.lama_loading = False
+
+        gc.collect()
+
+
 def get_rapidocr_instance():
     global _ocr_instance, _current_rapidocr_lang, _current_ocr_tier
     req_lang = getattr(state, "source_lang", "en")
     req_tier = getattr(state, "ocr_model_tier", "medium").lower()
     
     if _ocr_instance is None or _current_rapidocr_lang != req_lang or _current_ocr_tier != req_tier:
+        if _ocr_instance is not None:
+            _release_rapidocr_instance()
         import os
         from rapidocr_onnxruntime import RapidOCR
         from ui.logger import log_sys
@@ -1791,49 +1862,17 @@ def _do_bg_live_inpaint(frame, ocr_data, current_text):
 
 def release_ocr_and_inpaint_vram():
     """
-    Unloads RapidOCR and Manga AoT models from RAM and VRAM to free GPU memory for games.
+    Unloads RapidOCR and AI inpaint models from RAM and VRAM to free GPU memory for games.
     Thread-safe with onnx_lock to prevent access violations during active inference.
     """
-    global _ocr_instance, _current_rapidocr_lang, _current_ocr_tier
-    import gc
     import sys
     import state
     from ui.logger import log_sys
 
     with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
-        # 1. Unload RapidOCR
-        _ocr_instance = None
-        _current_rapidocr_lang = None
-        _current_ocr_tier = None
-
-        # 2. Unload Manga AoT safely
-        m_aot = getattr(state, "manga_aot", None)
-        if m_aot is not None:
-            try:
-                if hasattr(m_aot, "sess"):
-                    m_aot.sess = None
-                if hasattr(m_aot, "enabled"):
-                    m_aot.enabled = False
-            except Exception:
-                pass
-            state.manga_aot = None
-        state.manga_aot_loading = False
-
-        # 2b. Unload LaMa safely
-        m_lama = getattr(state, "lama_inpaint", None)
-        if m_lama is not None:
-            try:
-                if hasattr(m_lama, "sess"):
-                    m_lama.sess = None
-                if hasattr(m_lama, "enabled"):
-                    m_lama.enabled = False
-            except Exception:
-                pass
-            state.lama_inpaint = None
-        state.lama_loading = False
-
-        # 3. Garbage collection
-        gc.collect()
+        # 1. Unload RapidOCR sessions and 2. Unload AI inpainting models
+        _release_rapidocr_instance()
+        unload_inpaint_models_only()
 
         # Clear PyTorch CUDA cache if torch is already loaded.
         if "torch" in sys.modules:

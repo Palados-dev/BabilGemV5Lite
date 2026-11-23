@@ -1594,6 +1594,17 @@ class LunaHookPage(BasePage):
                 self.lunahook_select_region_btn.hide()
             if getattr(state, "out_instance", None):
                 state.out_instance.hide()
+            try:
+                import core.ocr_engine as ocr_eng
+                has_loaded = (
+                    getattr(ocr_eng, "_ocr_instance", None) is not None
+                    or getattr(state, "lama_inpaint", None) is not None
+                    or getattr(state, "manga_aot", None) is not None
+                )
+                if has_loaded:
+                    threading.Thread(target=ocr_eng.release_ocr_and_inpaint_vram, daemon=True).start()
+            except Exception:
+                pass
 
     def on_lunahook_inpaint_engine_changed(self, checked=True):
         if not checked:
@@ -1603,8 +1614,8 @@ class LunaHookPage(BasePage):
         if is_cv2:
             state.inpaint_engine = "cv2"
             if getattr(state, "manga_aot", None) is not None or getattr(state, "lama_inpaint", None) is not None:
-                from core.ocr_engine import release_ocr_and_inpaint_vram
-                release_ocr_and_inpaint_vram()
+                from core.ocr_engine import unload_inpaint_models_only
+                unload_inpaint_models_only()
         elif is_lama:
             state.inpaint_engine = "lama"
             if getattr(state, "manga_aot", None) is not None:
@@ -1767,7 +1778,15 @@ class LunaHookPage(BasePage):
             self._check_and_start_dual_chrome()
         else:
             trans_mod.browser_service_s2.stop(force=True)
-            threading.Thread(target=trans_mod.start_google, daemon=True).start()
+            if trans_mod.is_chrome_needed():
+                threading.Thread(target=trans_mod.start_google, daemon=True).start()
+            else:
+                trans_mod.stop_google(force=False)
+            try:
+                from core.local_llm_engine import unload_local_llm_if_unused
+                unload_local_llm_if_unused(notify_ui=True, async_unload=True)
+            except Exception:
+                pass
         self.refresh_dashboard()
 
     def on_lunahook_target_word_toggled(self, checked):
@@ -1839,6 +1858,9 @@ class LunaHookPage(BasePage):
                         self.combo_local_models.blockSignals(False)
                         break
             threading.Thread(target=self._async_switch_local_model, args=(fname,), daemon=True).start()
+        else:
+            from core.local_llm_engine import unload_local_llm_if_unused
+            unload_local_llm_if_unused(notify_ui=True, async_unload=True)
 
         self._sync_stage1_langs_to_tools(src_code=s1_src, tgt_code=s1_tgt)
         self._update_s2_engine_combo_colors()
@@ -1945,6 +1967,11 @@ class LunaHookPage(BasePage):
             self._sync_stage1_langs_to_tools(tgt_code=s2_src)
 
         self._update_s2_engine_combo_colors()
+        try:
+            from core.local_llm_engine import unload_local_llm_if_unused
+            unload_local_llm_if_unused(notify_ui=True, async_unload=True)
+        except Exception:
+            pass
         import config
         config.save_config()
         self._check_and_start_dual_chrome()
