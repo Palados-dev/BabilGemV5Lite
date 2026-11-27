@@ -118,7 +118,7 @@ def get_llama_cpp():
 class LocalLLMEngine:
     """
     Manages local GGUF models running via Vulkan backend for 100% offline translations.
-    Supports Hy-MT2 (Tencent) and Gemma 4 (Google / TheStageAI) with prompt optimization.
+    Supports Hy-MT3 / Hy-MT2 (Tencent), Gemma 4 (Google / TheStageAI), and PLaMo 3 Translate (PFN).
     """
     _instance = None
     _singleton_lock = threading.Lock()
@@ -147,7 +147,7 @@ class LocalLLMEngine:
         """
         target = model_name or getattr(state, "local_active_model", "")
         if not target:
-            target = "Hy-MT2-1.8B-UD-Q4_K_XL.gguf"
+            target = "Hy-MT3-1.8B-Q4_K_M.gguf"
 
         # If absolute path already
         if os.path.isabs(target) and os.path.isfile(target):
@@ -339,7 +339,20 @@ class LocalLLMEngine:
             return "gemma"
         elif "qwen" in name:
             return "qwen"
+        elif "plamo" in name:
+            return "plamo3"
         return "hy_mt_1_8b"
+
+    def _normalize_plamo_lang(self, lang_code: str) -> str:
+        """Normalizes Babil language codes into ISO codes expected by PFML3."""
+        code = (lang_code or "").strip().lower()
+        if not code or code == "auto":
+            return ""
+        if code == "jp":
+            return "ja"
+        if code in ("zh-cn", "zh-hans", "zh-tw", "zh-hant"):
+            return "zh"
+        return re.split(r"[-_]", code)[0]
 
     def _clean_output(self, text: str) -> str:
         """
@@ -401,7 +414,7 @@ class LocalLLMEngine:
         with self._lock:
             try:
                 if family == "hy_mt_1_8b":
-                    # Prompt format recommended for Hy-MT2 1.8B
+                    # Prompt format for Hy-MT3 / Hy-MT2 1.8B
                     prompt = (
                         f"<｜hy_begin▁of▁sentence｜><｜hy_User｜>"
                         f"Translate the following text into {tl_full}. "
@@ -412,14 +425,16 @@ class LocalLLMEngine:
                         prompt,
                         max_tokens=512,
                         temperature=0.1,
-                        top_p=0.9,
-                        stop=["<｜hy_User｜>", "<｜hy_place▁holder▁no▁2｜>", "<｜hy_end▁of▁sentence｜>", "<|im_end|>", "\n\n\n"]
+                        top_p=0.6,
+                        top_k=20,
+                        repeat_penalty=1.05,
+                        stop=["<｜hy_User｜>", "<｜hy_EOT｜>", "<｜hy_place▁holder▁no▁2｜>", "<｜hy_end▁of▁sentence｜>", "<|im_end|>", "\n\n\n"]
                     )
                     res_raw = out["choices"][0]["text"]
                     translated = self._clean_output(res_raw)
 
                 elif family == "hy_mt_7b":
-                    # Prompt format recommended for Hy-MT2 7B
+                    # Prompt format for Hy-MT3 / Hy-MT2 7B
                     prompt = (
                         f"<|startoftext|>"
                         f"Translate the following text into {tl_full}. "
@@ -430,8 +445,32 @@ class LocalLLMEngine:
                         prompt,
                         max_tokens=512,
                         temperature=0.1,
-                        top_p=0.9,
+                        top_p=0.6,
+                        top_k=20,
+                        repeat_penalty=1.05,
                         stop=["<|eos|>", "<|endoftext|>", "<|startoftext|>", "<|extra_0|>", "\n\n\n"]
+                    )
+                    res_raw = out["choices"][0]["text"]
+                    translated = self._clean_output(res_raw)
+
+                elif family == "plamo3":
+                    # Raw PFML3 completion prompt (llama.cpp prepends <|plamo:bos|> automatically)
+                    plamo_sl = self._normalize_plamo_lang(sl)
+                    plamo_tl = self._normalize_plamo_lang(tl) or "en"
+                    if plamo_sl:
+                        input_part = f"<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>{plamo_sl}<|plamo:msg|>{clean_src}"
+                    else:
+                        input_part = f"<|plamo:tag|>input<|plamo:msg|>{clean_src}"
+                    prompt = (
+                        f"<|plamo:tag|>dataset<|plamo:msg|>translation"
+                        f"{input_part}"
+                        f"<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>{plamo_tl}<|plamo:msg|>"
+                    )
+                    out = self._model(
+                        prompt,
+                        max_tokens=512,
+                        temperature=0.0,
+                        stop=["<|plamo:tag|>", "<|plamo:bos|>", "<|plamo:eos|>"]
                     )
                     res_raw = out["choices"][0]["text"]
                     translated = self._clean_output(res_raw)
@@ -529,103 +568,111 @@ class LocalLLMEngine:
                         return [f"[Yerel AI Hatası: '{target_model}' modeli yüklenemedi]" for _ in texts]
 
             family = self.detect_model_family()
-            try:
-                if family == "hy_mt_1_8b":
-                    # Batch prompt format recommended for Hy-MT2 1.8B
-                    prompt = (
-                        f"<｜hy_begin▁of▁sentence｜><｜hy_User｜>"
-                        f"Translate each numbered line below into {tl_full}. "
-                        f"Preserve all [1], [2] numbering format exactly on each translated line. "
-                        f"Output ONLY the translated lines:\n\n{formatted_batch}<｜hy_Assistant｜>"
-                    )
-                    out = self._model(
-                        prompt,
-                        max_tokens=1024,
-                        temperature=0.1,
-                        stop=["<｜hy_User｜>", "<｜hy_place▁holder▁no▁2｜>", "<｜hy_end▁of▁sentence｜>", "<|im_end|>"]
-                    )
-                    raw_res = self._clean_output(out["choices"][0]["text"])
+            # PLaMo 3 PFML3 translates a single input block per completion, so skip numbered-line batching
+            if family != "plamo3":
+                try:
+                    if family == "hy_mt_1_8b":
+                        # Batch prompt format for Hy-MT3 / Hy-MT2 1.8B
+                        prompt = (
+                            f"<｜hy_begin▁of▁sentence｜><｜hy_User｜>"
+                            f"Translate each numbered line below into {tl_full}. "
+                            f"Preserve all [1], [2] numbering format exactly on each translated line. "
+                            f"Output ONLY the translated lines:\n\n{formatted_batch}<｜hy_Assistant｜>"
+                        )
+                        out = self._model(
+                            prompt,
+                            max_tokens=1024,
+                            temperature=0.1,
+                            top_p=0.6,
+                            top_k=20,
+                            repeat_penalty=1.05,
+                            stop=["<｜hy_User｜>", "<｜hy_EOT｜>", "<｜hy_place▁holder▁no▁2｜>", "<｜hy_end▁of▁sentence｜>", "<|im_end|>"]
+                        )
+                        raw_res = self._clean_output(out["choices"][0]["text"])
 
-                elif family == "hy_mt_7b":
-                    # Batch prompt format recommended for Hy-MT2 7B
-                    prompt = (
-                        f"<|startoftext|>"
-                        f"Translate each numbered line below into {tl_full}. "
-                        f"Preserve all [1], [2] numbering format exactly on each translated line. "
-                        f"Output ONLY the translated lines:\n\n{formatted_batch}<|extra_0|>"
-                    )
-                    out = self._model(
-                        prompt,
-                        max_tokens=1024,
-                        temperature=0.1,
-                        stop=["<|eos|>", "<|endoftext|>", "<|startoftext|>", "<|extra_0|>"]
-                    )
-                    raw_res = self._clean_output(out["choices"][0]["text"])
-                elif family == "qwen":
-                    # ChatML batch prompt with empty <think> block to disable Qwen3/3.5 reasoning
-                    prompt = (
-                        f"<|im_start|>system\n"
-                        f"Translate each numbered line below into {tl_full}. "
-                        f"Preserve all [1], [2] numbering format exactly on each translated line. "
-                        f"Output ONLY the translated lines without preamble or notes.<|im_end|>\n"
-                        f"<|im_start|>user\n{formatted_batch}<|im_end|>\n"
-                        f"<|im_start|>assistant\n<think>\n\n</think>\n\n"
-                    )
-                    out = self._model(
-                        prompt,
-                        max_tokens=1024,
-                        temperature=0.1,
-                        stop=["<|im_end|>", "<|endoftext|>", "<|im_start|>"]
-                    )
-                    raw_res = self._clean_output(out["choices"][0]["text"])
+                    elif family == "hy_mt_7b":
+                        # Batch prompt format for Hy-MT3 / Hy-MT2 7B
+                        prompt = (
+                            f"<|startoftext|>"
+                            f"Translate each numbered line below into {tl_full}. "
+                            f"Preserve all [1], [2] numbering format exactly on each translated line. "
+                            f"Output ONLY the translated lines:\n\n{formatted_batch}<|extra_0|>"
+                        )
+                        out = self._model(
+                            prompt,
+                            max_tokens=1024,
+                            temperature=0.1,
+                            top_p=0.6,
+                            top_k=20,
+                            repeat_penalty=1.05,
+                            stop=["<|eos|>", "<|endoftext|>", "<|startoftext|>", "<|extra_0|>"]
+                        )
+                        raw_res = self._clean_output(out["choices"][0]["text"])
+                    elif family == "qwen":
+                        # ChatML batch prompt with empty <think> block to disable Qwen3/3.5 reasoning
+                        prompt = (
+                            f"<|im_start|>system\n"
+                            f"Translate each numbered line below into {tl_full}. "
+                            f"Preserve all [1], [2] numbering format exactly on each translated line. "
+                            f"Output ONLY the translated lines without preamble or notes.<|im_end|>\n"
+                            f"<|im_start|>user\n{formatted_batch}<|im_end|>\n"
+                            f"<|im_start|>assistant\n<think>\n\n</think>\n\n"
+                        )
+                        out = self._model(
+                            prompt,
+                            max_tokens=1024,
+                            temperature=0.1,
+                            stop=["<|im_end|>", "<|endoftext|>", "<|im_start|>"]
+                        )
+                        raw_res = self._clean_output(out["choices"][0]["text"])
 
-                else:
-                    messages = [
-                        {
-                            "role": "system",
-                            "content": (
-                                f"Translate each numbered line below into {tl_full}. "
-                                f"Preserve all [1], [2] numbering format exactly on each translated line. "
-                                f"Output ONLY the translated lines without preamble or notes."
-                            )
-                        },
-                        {"role": "user", "content": formatted_batch}
-                    ]
-                    chat_res = self._model.create_chat_completion(
-                        messages=messages,
-                        max_tokens=1024,
-                        temperature=0.1
-                    )
-                    raw_res = self._clean_output(chat_res["choices"][0]["message"]["content"])
+                    else:
+                        messages = [
+                            {
+                                "role": "system",
+                                "content": (
+                                    f"Translate each numbered line below into {tl_full}. "
+                                    f"Preserve all [1], [2] numbering format exactly on each translated line. "
+                                    f"Output ONLY the translated lines without preamble or notes."
+                                )
+                            },
+                            {"role": "user", "content": formatted_batch}
+                        ]
+                        chat_res = self._model.create_chat_completion(
+                            messages=messages,
+                            max_tokens=1024,
+                            temperature=0.1
+                        )
+                        raw_res = self._clean_output(chat_res["choices"][0]["message"]["content"])
 
-                # Parse parsed tags [1] Translated line ...
-                matches = re.findall(r'\[(\d+)\]\s*(.*?)(?=\n\[\d+\]|$)', raw_res, flags=re.DOTALL)
-                parsed_dict = {}
-                for tag_str, trans_line in matches:
-                    try:
-                        num = int(tag_str)
-                        line_clean = trans_line.strip()
-                        extra_tag = re.search(r'\[\d+\]', line_clean)
-                        if extra_tag and extra_tag.start() > 0:
-                            line_clean = line_clean[:extra_tag.start()].strip()
-                        parsed_dict[num] = line_clean
-                    except Exception:
-                        pass
+                    # Parse numbered tags [1] Translated line ...
+                    matches = re.findall(r'\[(\d+)\]\s*(.*?)(?=\n\[\d+\]|$)', raw_res, flags=re.DOTALL)
+                    parsed_dict = {}
+                    for tag_str, trans_line in matches:
+                        try:
+                            num = int(tag_str)
+                            line_clean = trans_line.strip()
+                            extra_tag = re.search(r'\[\d+\]', line_clean)
+                            if extra_tag and extra_tag.start() > 0:
+                                line_clean = line_clean[:extra_tag.start()].strip()
+                            parsed_dict[num] = line_clean
+                        except Exception:
+                            pass
 
-                # If majority of tags were successfully parsed
-                if len(parsed_dict) >= len(items_to_translate) * 0.7:
-                    results = list(texts)
-                    for num, (orig_num, orig_text) in enumerate(items_to_translate, 1):
-                        orig_idx = index_map[orig_num]
-                        if orig_num in parsed_dict and parsed_dict[orig_num]:
-                            results[orig_idx] = parsed_dict[orig_num]
-                        else:
-                            # Fallback individual
-                            results[orig_idx] = self.translate(orig_text, src_lang, target_lang, model_name=model_name)
-                    return results
+                    # If majority of tags were successfully parsed
+                    if len(parsed_dict) >= len(items_to_translate) * 0.7:
+                        results = list(texts)
+                        for num, (orig_num, orig_text) in enumerate(items_to_translate, 1):
+                            orig_idx = index_map[orig_num]
+                            if orig_num in parsed_dict and parsed_dict[orig_num]:
+                                results[orig_idx] = parsed_dict[orig_num]
+                            else:
+                                # Fallback individual
+                                results[orig_idx] = self.translate(orig_text, src_lang, target_lang, model_name=model_name)
+                        return results
 
-            except Exception as e:
-                log_sys(f"[WARN] [LocalLLM] Batch translation pass failed: {e}. Falling back to sequential.")
+                except Exception as e:
+                    log_sys(f"[WARN] [LocalLLM] Batch translation pass failed: {e}. Falling back to sequential.")
 
         # Fallback to sequential individual translations
         results = []

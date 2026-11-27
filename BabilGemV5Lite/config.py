@@ -108,7 +108,6 @@ def save_config():
         "custom_light_colors": getattr(state, "custom_light_colors", {}),
         "ocr_engine": getattr(state, "ocr_engine", "rapidocr"),
         "ocr_model_tier": getattr(state, "ocr_model_tier", "medium"),
-        "winocr_prep_mode": getattr(state, "winocr_prep_mode", "None"),
         "rapidocr_fast_mode": getattr(state, "rapidocr_fast_mode", True),
         "smart_bg_filter_enabled": getattr(state, "smart_bg_filter_enabled", True),
         "filter_vertical_signs": getattr(state, "filter_vertical_signs", True),
@@ -190,7 +189,7 @@ def save_config():
         "lunahook_auto_hide_on_text": getattr(state, "lunahook_auto_hide_on_text", False),
         "lunahook_inpaint_region": getattr(state, "lunahook_inpaint_region", None),
         "local_models_dir": getattr(state, "local_models_dir", ""),
-        "local_active_model": getattr(state, "local_active_model", "Hy-MT2-1.8B-UD-Q4_K_XL.gguf"),
+        "local_active_model": getattr(state, "local_active_model", "Hy-MT3-1.8B-Q4_K_M.gguf"),
         "local_gpu_layers": getattr(state, "local_gpu_layers", -1),
         "auto_load_local_model": getattr(state, "auto_load_local_model", False)
     }
@@ -244,7 +243,6 @@ def load_config():
                 state.custom_light_colors = data.get("custom_light_colors", {})
                 state.ocr_engine = data.get("ocr_engine", "rapidocr")
                 state.ocr_model_tier = data.get("ocr_model_tier", "medium")
-                state.winocr_prep_mode = data.get("winocr_prep_mode", "None")
                 state.rapidocr_fast_mode = data.get("rapidocr_fast_mode", True)
                 state.smart_bg_filter_enabled = data.get("smart_bg_filter_enabled", True)
                 state.filter_vertical_signs = data.get("filter_vertical_signs", True)
@@ -393,7 +391,7 @@ def load_config():
                 state.lunahook_auto_hide_on_text = data.get("lunahook_auto_hide_on_text", False)
                 state.lunahook_inpaint_region = data.get("lunahook_inpaint_region", None)
                 state.local_models_dir = data.get("local_models_dir", getattr(state, "local_models_dir", ""))
-                state.local_active_model = data.get("local_active_model", "Hy-MT2-1.8B-UD-Q4_K_XL.gguf")
+                state.local_active_model = data.get("local_active_model", "Hy-MT3-1.8B-Q4_K_M.gguf")
                 state.local_gpu_layers = data.get("local_gpu_layers", -1)
                 state.local_vram_status = "unloaded"
                 state.local_loaded_model_name = ""

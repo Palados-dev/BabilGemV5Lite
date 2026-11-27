@@ -9,7 +9,7 @@ A portable real-time translation and inpainting tool designed for Visual Novels 
 * **Memory Hook (LunaHook):** Intercepts game text directly from RAM for 32-bit and 64-bit processes.
 * **Screen OCR (DirectML PP-OCRv6):** GPU-accelerated text detection and recognition from game windows.
 * **Manga Inpainting (AOT-GAN):** Erases original dialogue and restores underlying art textures.
-* **Local Offline Translation (Vulkan LLM):** Runs quantized GGUF models locally (Hy-MT2 by Unsloth, Gemma 4 by TheStageAI) via Vulkan GPU acceleration.
+* **Local Offline Translation (Vulkan LLM):** Runs quantized GGUF models locally (Hy-MT3 by Tencent, Gemma 4 by TheStageAI, PLaMo 3 Translate by Preferred Networks) via Vulkan GPU acceleration.
 * **Window Upscaling (Anime4K):** Real-time shader upscaling for windowed games.
 * **100% Portable:** Fully self-contained. Embedded Python runtime. No writes to AppData, registry, or external drives.
 
@@ -55,12 +55,17 @@ BabilGemV5Lite is powered by several fantastic open-source projects, AI models, 
   * *Role:* High-resolution Large Mask Inpainting model for clean dialogue removal and complex background reconstruction.
   * *Format:* DirectML-optimized static ONNX model (`lama_dml_opt.onnx`), patched for DirectX 12 GPU execution and downloaded automatically from Hugging Face.
   * *License:* Apache-2.0
-* **[Hy-MT2 GGUF (Unsloth Dynamic Quantization)](https://huggingface.co/unsloth/Hy-MT2-1.8B-GGUF)** by Unsloth AI (based on Tencent Hunyuan)
-  * *Role:* High-accuracy neural translation model dynamically quantized for ultra-fast, local 100% offline translation.
+* **[Hy-MT3 GGUF](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF)** ([7B GGUF](https://huggingface.co/tencent/Hy-MT3-7B-GGUF)) by Tencent
+  * *Role:* Next-generation multilingual neural translation models (1.8B and 7B, supporting 102 languages) for fast, local 100% offline translation and game localization.
   * *Runtime:* Accelerated via `llama-cpp-python` with Vulkan GPU backend.
-* **[Gemma 4 GGUF](https://huggingface.co/TheStageAI/gemma-4-E2B-it-GGUF)** by TheStageAI (based on Google Gemma)
+  * *License:* Apache-2.0
+* **[Gemma 4 GGUF](https://huggingface.co/TheStageAI/gemma-4-E2B-it-GGUF)** ([E4B GGUF](https://huggingface.co/TheStageAI/gemma-4-E4B-it-GGUF)) by TheStageAI (based on Google Gemma)
   * *Role:* Lightweight quantized instruction and translation models (E2B and E4B) for local text generation and translation.
   * *Runtime:* Accelerated via `llama-cpp-python` with Vulkan GPU backend.
+* **[PLaMo 3 Translate GGUF](https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF)** ([2B GGUF](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF)) by Preferred Networks (PFN)
+  * *Role:* Lightweight JA↔EN focused and multilingual local translation models (0.8B and 2B) using the PFML3 prompt format.
+  * *Runtime:* Accelerated via `llama-cpp-python` with Vulkan GPU backend.
+  * *License:* [PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-en)
 * **[RapidOCR](https://github.com/RapidAI/RapidOCR)** by RapidAI
   * *Role:* Cross-platform ONNX runtime wrapper for PP-OCR inference.
   * *License:* Apache-2.0

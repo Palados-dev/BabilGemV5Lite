@@ -24,7 +24,6 @@ custom_dark_colors = {}
 custom_light_colors = {}
 ocr_engine = "rapidocr"  # Always rapidocr / PP-OCR
 ocr_model_tier = "medium"  # "medium", "small", "tiny"
-winocr_prep_mode = "None"  # "None", "Grayscale", "CLAHE_Sharpen", "CLAHE_Gamma", "CLAHE_Sharpen_Gamma"
 last_translate_time = 0.0
 chrome_path = ""
 auto_start_chrome = False
@@ -284,7 +283,7 @@ ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 _default_models_dir = r"F:\hf_cache\modules" if os.path.isdir(r"F:\hf_cache\modules") else os.path.join(ROOT_DIR, "models")
 
 local_models_dir = _default_models_dir
-local_active_model = "Hy-MT2-1.8B-UD-Q4_K_XL.gguf"
+local_active_model = "Hy-MT3-1.8B-Q4_K_M.gguf"
 local_gpu_layers = -1
 local_vram_status = "unloaded"        # "unloaded", "loading", "loaded", "error"
 local_loaded_model_name = ""

@@ -9,49 +9,41 @@ import state
 from ui.logger import log_sys
 
 SUPPORTED_MODELS = {
-    "Hy-MT2-1.8B-UD-Q4_K_XL.gguf": {
-        "title": "Hy-MT2 1.8B (UD-Q4_K_XL)",
-        "family": "Hy-MT2",
-        "size_str": "1.09 GB",
-        "size_bytes": 1169028064,
-        "vram_req": "~1.5 GB",
-        "filename": "Hy-MT2-1.8B-UD-Q4_K_XL.gguf",
-        "url": "https://huggingface.co/unsloth/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-UD-Q4_K_XL.gguf?download=true",
-        "desc_tr": "Hafif, çok hızlı ve yüksek kaliteli Unsloth dinamik yerel çeviri modeli (1.8B).",
-        "desc_en": "Lightweight, ultra-fast and high-quality Unsloth dynamic local translation model (1.8B)."
+    "Hy-MT3-1.8B-Q4_K_M.gguf": {
+        "title": "Hy-MT3 1.8B (Q4_K_M)",
+        "family": "Hy-MT3",
+        "size_str": "1.26 GB",
+        "size_bytes": 1348432160,
+        "vram_req": "~1.8 GB",
+        "filename": "Hy-MT3-1.8B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf?download=true",
+        "desc_key": "model_desc_hymt3_1_8b_q4",
+        "desc_tr": "Hafif, çok hızlı ve 102 dil destekli yeni nesil yerel çeviri modeli (Hy-MT3 1.8B Q4).",
+        "desc_en": "Lightweight, ultra-fast next-gen local translation model supporting 102 languages (Hy-MT3 1.8B Q4)."
     },
-    "Hy-MT2-1.8B-UD-Q6_K_XL.gguf": {
-        "title": "Hy-MT2 1.8B (UD-Q6_K_XL)",
-        "family": "Hy-MT2",
-        "size_str": "1.53 GB",
-        "size_bytes": 1644419264,
-        "vram_req": "~2.0 GB",
-        "filename": "Hy-MT2-1.8B-UD-Q6_K_XL.gguf",
-        "url": "https://huggingface.co/unsloth/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-UD-Q6_K_XL.gguf?download=true",
-        "desc_tr": "Yüksek kaliteli 6-bit Unsloth dinamik yerel çeviri modeli (1.8B).",
-        "desc_en": "High-quality 6-bit Unsloth dynamic local translation model (1.8B)."
+    "Hy-MT3-1.8B-Q8_0.gguf": {
+        "title": "Hy-MT3 1.8B (Q8_0)",
+        "family": "Hy-MT3",
+        "size_str": "1.78 GB",
+        "size_bytes": 1908528448,
+        "vram_req": "~2.4 GB",
+        "filename": "Hy-MT3-1.8B-Q8_0.gguf",
+        "url": "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q8_0.gguf?download=true",
+        "desc_key": "model_desc_hymt3_1_8b_q8",
+        "desc_tr": "Yüksek hassasiyetli 8-bit 102 dil destekli yerel çeviri modeli (Hy-MT3 1.8B Q8).",
+        "desc_en": "High-precision 8-bit local translation model supporting 102 languages (Hy-MT3 1.8B Q8)."
     },
-    "Hy-MT2-1.8B-UD-Q8_K_XL.gguf": {
-        "title": "Hy-MT2 1.8B (UD-Q8_K_XL)",
-        "family": "Hy-MT2",
-        "size_str": "2.24 GB",
-        "size_bytes": 2400022464,
-        "vram_req": "~2.8 GB",
-        "filename": "Hy-MT2-1.8B-UD-Q8_K_XL.gguf",
-        "url": "https://huggingface.co/unsloth/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-UD-Q8_K_XL.gguf?download=true",
-        "desc_tr": "Yüksek hassasiyetli 8-bit Unsloth dinamik yerel çeviri modeli (1.8B).",
-        "desc_en": "High-precision 8-bit Unsloth dynamic local translation model (1.8B)."
-    },
-    "Hy-MT2-7B-UD-Q4_K_XL.gguf": {
-        "title": "Hy-MT2 7B (UD-Q4_K_XL)",
-        "family": "Hy-MT2",
-        "size_str": "4.45 GB",
-        "size_bytes": 4782001952,
-        "vram_req": "~5.5 GB",
-        "filename": "Hy-MT2-7B-UD-Q4_K_XL.gguf",
-        "url": "https://huggingface.co/unsloth/Hy-MT2-7B-GGUF/resolve/main/Hy-MT2-7B-UD-Q4_K_XL.gguf?download=true",
-        "desc_tr": "Gelişmiş çeviri doğruluğu, deyim ve bağlam anlama (Unsloth dinamik 7B).",
-        "desc_en": "Advanced translation accuracy, idiom & context understanding (Unsloth dynamic 7B)."
+    "Hy-MT3-7B-Q4_K_M.gguf": {
+        "title": "Hy-MT3 7B (Q4_K_M)",
+        "family": "Hy-MT3",
+        "size_str": "4.79 GB",
+        "size_bytes": 5145531232,
+        "vram_req": "~5.8 GB",
+        "filename": "Hy-MT3-7B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/tencent/Hy-MT3-7B-GGUF/resolve/main/Hy-MT3-7B-Q4_K_M.gguf?download=true",
+        "desc_key": "model_desc_hymt3_7b_q4",
+        "desc_tr": "Gelişmiş çeviri doğruluğu, oyun yerelleştirme ve bağlam anlama (Hy-MT3 7B Q4).",
+        "desc_en": "Advanced translation accuracy, game localization & context understanding (Hy-MT3 7B Q4)."
     },
     "gemma-4-E2B-it-S-TS-Q4_K_S.gguf": {
         "title": "Gemma 4 E2B-it (Q4_K_S)",
@@ -61,6 +53,7 @@ SUPPORTED_MODELS = {
         "vram_req": "~3.0 GB",
         "filename": "gemma-4-E2B-it-S-TS-Q4_K_S.gguf",
         "url": "https://huggingface.co/TheStageAI/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-S-TS-Q4_K_S.gguf",
+        "desc_key": "model_desc_gemma4_e2b",
         "desc_tr": "Google Gemma 4 mimarili genel dil ve çeviri modeli (E2B).",
         "desc_en": "Google Gemma 4 architecture general language & translation model (E2B)."
     },
@@ -72,8 +65,33 @@ SUPPORTED_MODELS = {
         "vram_req": "~4.5 GB",
         "filename": "gemma-4-E4B-it-S-TS-Q4_K_S.gguf",
         "url": "https://huggingface.co/TheStageAI/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-S-TS-Q4_K_S.gguf",
+        "desc_key": "model_desc_gemma4_e4b",
         "desc_tr": "Google Gemma 4 yüksek akıl yürütme ve doğal çeviri modeli (E4B).",
         "desc_en": "Google Gemma 4 advanced reasoning & natural translation model (E4B)."
+    },
+    "plamo-3-translate-0.8b-Q4_K_M.gguf": {
+        "title": "PLaMo 3 Translate 0.8B (Q4_K_M)",
+        "family": "PLaMo 3",
+        "size_str": "547 MB",
+        "size_bytes": 573126848,
+        "vram_req": "~1.0 GB",
+        "filename": "plamo-3-translate-0.8b-Q4_K_M.gguf",
+        "url": "https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF/resolve/main/plamo-3-translate-0.8b-Q4_K_M.gguf?download=true",
+        "desc_key": "model_desc_plamo3_0_8b_q4",
+        "desc_tr": "Ultra hafif, çok hızlı ve JA↔EN odaklı yerel çeviri modeli (PLaMo 3 Translate 0.8B).",
+        "desc_en": "Ultra-lightweight, fast JA↔EN focused local translation model (PLaMo 3 Translate 0.8B)."
+    },
+    "plamo-3-translate-2b-Q4_K_M.gguf": {
+        "title": "PLaMo 3 Translate 2B (Q4_K_M)",
+        "family": "PLaMo 3",
+        "size_str": "1.68 GB",
+        "size_bytes": 1807203040,
+        "vram_req": "~2.3 GB",
+        "filename": "plamo-3-translate-2b-Q4_K_M.gguf",
+        "url": "https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF/resolve/main/plamo-3-translate-2b-Q4_K_M.gguf?download=true",
+        "desc_key": "model_desc_plamo3_2b_q4",
+        "desc_tr": "Gelişmiş JA↔EN ve çok dilli yüksek kaliteli yerel çeviri modeli (PLaMo 3 Translate 2B).",
+        "desc_en": "Advanced high-quality JA↔EN and multilingual local translation model (PLaMo 3 Translate 2B)."
     }
 }
 

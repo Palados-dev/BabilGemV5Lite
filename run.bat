@@ -120,8 +120,8 @@ if not exist "%PY_DIR%\.deps_done" (
     )
 
     echo [3c/5] Installing Vulkan GPU acceleration module ^(llama-cpp-python^)...
-    echo   -^> URL: https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.35-vulkan/llama_cpp_python-0.3.35-py3-none-win_amd64.whl
-    "%PY%" -m pip install https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.35-vulkan/llama_cpp_python-0.3.35-py3-none-win_amd64.whl
+    echo   -^> URL: https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.38-vulkan/llama_cpp_python-0.3.38-py3-none-win_amd64.whl
+    "%PY%" -m pip install https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.38-vulkan/llama_cpp_python-0.3.38-py3-none-win_amd64.whl
     if %ERRORLEVEL% NEQ 0 (
         echo [ERROR] Failed to download/install Vulkan llama-cpp-python wheel!
         pause
@@ -129,7 +129,7 @@ if not exist "%PY_DIR%\.deps_done" (
     )
 
     echo [3d/5] Verifying installed Python modules and DirectML provider...
-    "%PY%" -c "import onnxruntime as ort; provs = ort.get_available_providers(); print('  -> ONNX Providers:', provs); assert 'DmlExecutionProvider' in provs, f'DmlExecutionProvider missing: {provs}'; import PySide6, win32gui, rapidocr_onnxruntime, dxcam, cv2, llama_cpp; print('  -> Core modules verified OK')"
+    "%PY%" -c "import onnxruntime as ort; provs = ort.get_available_providers(); print('  -> ONNX Providers:', provs); assert 'DmlExecutionProvider' in provs, f'DmlExecutionProvider missing: {provs}'; import PySide6, win32gui, rapidocr_onnxruntime, cv2, llama_cpp; print('  -> Core modules verified OK')"
     if %ERRORLEVEL% NEQ 0 (
         echo [ERROR] Python dependency or DirectML verification failed!
         pause

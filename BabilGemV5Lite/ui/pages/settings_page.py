@@ -1223,19 +1223,6 @@ class SettingsPage(BasePage):
             self.lbl_ocr_engine_desc.setText("🧠 Slow / Powerful")
             self.lbl_ocr_engine_desc.setStyleSheet(f"color: {C['yellow']};")
 
-    def on_winocr_prep_mode_change(self, val):
-        rev_map = {
-            "None": "None",
-            "Grayscale": "Grayscale",
-            "Grayscale + Median Blur": "Gray_Median",
-            "Grayscale + Autocontrast": "Gray_Autocontrast",
-            "Grayscale + Bilateral Filter": "Gray_Bilateral"
-        }
-        mode = rev_map.get(val, "None")
-        state.winocr_prep_mode = mode
-        config.save_config()
-        log_sys(f"[INFO] [Config] WinOCR PreP Mode changed: {val}")
-
     def on_target_word_cb(self):
         state.word_learning_enabled = self.target_word_cb.isChecked()
         state.in_game_word_translate = self.target_word_cb.isChecked()

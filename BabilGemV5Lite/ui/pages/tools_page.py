@@ -401,7 +401,11 @@ class ToolsPage(BasePage):
             info_vbox = QVBoxLayout()
             info_vbox.setSpacing(2)
             name_lbl = QLabel(f"<b>{mdata['title']}</b> &nbsp; <span style='color:{C['accent']};'>({mdata['size_str']})</span> &nbsp; <span style='color:{C['text_muted']}; font-size:10px;'>[VRAM: {mdata['vram_req']}]</span>")
-            desc_text = mdata['desc_tr'] if getattr(state, "app_language", "tr") == "tr" else mdata['desc_en']
+            desc_key = mdata.get("desc_key")
+            if desc_key:
+                desc_text = tr(desc_key)
+            else:
+                desc_text = mdata['desc_tr'] if getattr(state, "app_language", "tr") == "tr" else mdata['desc_en']
             desc_lbl = QLabel(desc_text)
             desc_lbl.setStyleSheet(f"color: {C['text_muted']}; font-size: 10px;")
             info_vbox.addWidget(name_lbl)
@@ -1675,13 +1679,46 @@ class ToolsPage(BasePage):
         if hasattr(self, "card_local_ai") and hasattr(self.card_local_ai, "hdr_label") and self.card_local_ai.hdr_label:
             self.card_local_ai.hdr_label.setText(tr("card_local_ai"))
         if hasattr(self, "lbl_models_folder"):
-            self.lbl_models_folder.setText(tr("lbl_models_folder"))
+            self.lbl_models_folder.setText(tr("lbl_local_models_folder"))
         if hasattr(self, "btn_browse_models"):
-            self.btn_browse_models.setText(f"📁 {tr('btn_browse')}")
-        if hasattr(self, "lbl_active_model"):
-            self.lbl_active_model.setText(tr("lbl_active_model"))
+            self.btn_browse_models.setText(tr("btn_browse_models_folder"))
+            self.btn_browse_models.setToolTip(tr("tt_browse_models_folder"))
+        if hasattr(self, "lbl_active_local_model"):
+            self.lbl_active_local_model.setText(tr("lbl_active_local_model"))
         if hasattr(self, "btn_delete_active_model"):
-            self.btn_delete_active_model.setText(tr("btn_delete_model"))
+            self.btn_delete_active_model.setText(tr("btn_delete_active_model"))
+            self.btn_delete_active_model.setToolTip(tr("tt_delete_model"))
+        if hasattr(self, "btn_purge_vram"):
+            self.btn_purge_vram.setText(tr("btn_purge_local_vram"))
+            self.btn_purge_vram.setToolTip(tr("tt_purge_local_vram"))
+        if hasattr(self, "lbl_hf_title"):
+            self.lbl_hf_title.setText(tr("lbl_available_downloads"))
+        if hasattr(self, "lbl_custom_download"):
+            self.lbl_custom_download.setText(tr("lbl_custom_download_title"))
+        if hasattr(self, "txt_custom_model_url"):
+            self.txt_custom_model_url.setPlaceholderText(tr("ph_custom_download_url"))
+        if hasattr(self, "btn_custom_download"):
+            self.btn_custom_download.setText(tr("btn_custom_download"))
+            self.btn_custom_download.setToolTip(tr("tt_custom_download"))
+        try:
+            from core.model_manager import SUPPORTED_MODELS
+            for key, widgets in getattr(self, "hf_download_widgets", {}).items():
+                mdata = SUPPORTED_MODELS.get(key)
+                if not mdata:
+                    continue
+                desc_lbl = widgets.get("desc_lbl")
+                if desc_lbl:
+                    desc_key = mdata.get("desc_key")
+                    desc_text = tr(desc_key) if desc_key else (
+                        mdata["desc_tr"] if getattr(state, "app_language", "tr") == "tr" else mdata["desc_en"]
+                    )
+                    desc_lbl.setText(desc_text)
+                btn_del = widgets.get("btn_del")
+                if btn_del:
+                    btn_del.setText(tr("btn_delete_model"))
+                    btn_del.setToolTip(tr("tt_delete_model"))
+        except Exception:
+            pass
         if hasattr(self, "btn_load_unload_vram"):
             is_loaded = False
             try:
@@ -2327,7 +2364,7 @@ class ToolsPage(BasePage):
                 elif s2_e.startswith("local_"):
                     fname = s2_e[len("local_"):]
                 else:
-                    fname = "Hy-MT2-1.8B-Q4_K_M.gguf"
+                    fname = "Hy-MT3-1.8B-Q4_K_M.gguf"
             import threading
             threading.Thread(target=self._async_switch_local_model, args=(fname,), daemon=True).start()
 
