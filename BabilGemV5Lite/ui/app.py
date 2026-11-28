@@ -1188,10 +1188,6 @@ class BabilApp(QMainWindow):
                 for rb in rb_map.values():
                     if rb is not None:
                         rb.blockSignals(False)
-            if hasattr(self, 'live_keep_visible_cb'):
-                self.live_keep_visible_cb.blockSignals(True)
-                self.live_keep_visible_cb.setChecked(getattr(state, "live_sub_keep_visible", False))
-                self.live_keep_visible_cb.blockSignals(False)
             if hasattr(self, 'live_tsuki_mode_cb'):
                 self.live_tsuki_mode_cb.blockSignals(True)
                 self.live_tsuki_mode_cb.setChecked(getattr(state, "live_sub_tsuki_mode", False))

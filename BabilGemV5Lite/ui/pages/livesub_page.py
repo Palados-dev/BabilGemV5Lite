@@ -97,12 +97,6 @@ class LiveSubPage(BasePage):
         self.live_inpaint_cb.stateChanged.connect(self.on_live_inpaint_cb)
         self.card_live_mode.body_layout.addWidget(self.live_inpaint_cb)
         
-        self.live_keep_visible_cb = QCheckBox(tr("cb_keep_visible"))
-        self.live_keep_visible_cb.setToolTip(tr("tt_keep_visible"))
-        self.live_keep_visible_cb.setChecked(getattr(state, "live_sub_keep_visible", False))
-        self.live_keep_visible_cb.stateChanged.connect(self.on_live_keep_visible_cb)
-        self.card_live_mode.body_layout.addWidget(self.live_keep_visible_cb)
-        
         self.live_tsuki_mode_cb = QCheckBox(tr("cb_tsuki_mode"))
         self.live_tsuki_mode_cb.setToolTip(tr("tt_tsuki_mode"))
         self.live_tsuki_mode_cb.setChecked(getattr(state, "live_sub_tsuki_mode", False))
@@ -127,57 +121,7 @@ class LiveSubPage(BasePage):
         self.live_ocr_slider.valueChanged.connect(lambda v: self.on_live_ocr_slider(v/100.0))
         self.card_live_mode.body_layout.addWidget(self.live_ocr_slider)
         
-        self.card_live_mode.body_layout.addStretch()
-        scroll_layout.addWidget(self.card_live_mode, 0, 0)
-        
-        # Style Card
-        self.card_live_style = self._card(scroll_content, tr("card_subtitle_styling"))
-        
-        tf = QWidget()
-        tl = QHBoxLayout(tf)
-        tl.setContentsMargins(0,0,0,0)
-        self.lbl_live_text_color_title = QLabel(tr("lbl_text_color"))
-        tl.addWidget(self.lbl_live_text_color_title)
-        tl.addStretch()
-        self.live_text_color_menu = QComboBox()
-        self.live_text_color_menu.addItems([tr("color_white"), tr("color_yellow"), tr("color_cyan"), tr("color_green"), tr("color_red"), tr("color_orange")])
-        color_rev = {
-            "White": tr("color_white"),
-            "Yellow": tr("color_yellow"),
-            "Cyan": tr("color_cyan"),
-            "Green": tr("color_green"),
-            "Red": tr("color_red"),
-            "Orange": tr("color_orange")
-        }
-        self.live_text_color_menu.setCurrentText(color_rev.get(getattr(state, "live_subtitle_text_color", "Yellow"), tr("color_yellow")))
-        self.live_text_color_menu.currentTextChanged.connect(self.on_live_text_color_change)
-        tl.addWidget(self.live_text_color_menu)
-        self.card_live_style.body_layout.addWidget(tf)
-        
-        self.live_stroke_cb = QCheckBox(tr("cb_text_stroke"))
-        self.live_stroke_cb.setChecked(getattr(state, "live_subtitle_font_stroke", True))
-        self.live_stroke_cb.stateChanged.connect(self.on_live_stroke_cb)
-        self.card_live_style.body_layout.addWidget(self.live_stroke_cb)
-        
-        sf = QWidget()
-        sl = QHBoxLayout(sf)
-        sl.setContentsMargins(0,0,0,0)
-        self.lbl_live_font_size_title = QLabel(tr("lbl_text_size"))
-        sl.addWidget(self.lbl_live_font_size_title)
-        sl.addStretch()
-        self.lbl_live_font_size = QLabel(f"{getattr(state, 'live_subtitle_font_size', 20)} px")
-        self.lbl_live_font_size.setStyleSheet(f"color: {C['accent']}; font-weight: bold;")
-        sl.addWidget(self.lbl_live_font_size)
-        self.card_live_style.body_layout.addWidget(sf)
-        
-        self.live_font_size_slider = QSlider(Qt.Horizontal)
-        self.live_font_size_slider.setRange(10, 48)
-        self.live_font_size_slider.setValue(getattr(state, "live_subtitle_font_size", 20))
-        self.live_font_size_slider.valueChanged.connect(self.on_live_subtitle_font_size_slider)
-        self.card_live_style.body_layout.addWidget(self.live_font_size_slider)
-        
-        self.card_live_style.body_layout.addStretch()
-        scroll_layout.addWidget(self.card_live_style, 0, 1)
+        scroll_layout.addWidget(self.card_live_mode, 0, 0, 1, 2)
 
         # Quick BabilBoxOverlay Card (synced with ToolsPage & C# overlay strip)
         self.card_livesub_box_overlay = self._card(scroll_content, tr("box_overlay_section_title"))
@@ -226,6 +170,7 @@ class LiveSubPage(BasePage):
         self.card_livesub_box_overlay.body_layout.addWidget(self.live_box_dynamic_expand_cb)
 
         scroll_layout.addWidget(self.card_livesub_box_overlay, 1, 0, 1, 2)
+        scroll_layout.setRowStretch(2, 1)
 
         self._populate_box_overlay_combos()
         self.sync_box_overlay_ui()
@@ -248,27 +193,10 @@ class LiveSubPage(BasePage):
         if hasattr(self, "live_inpaint_cb"):
             self.live_inpaint_cb.setText(tr("cb_live_inpaint"))
             self.live_inpaint_cb.setToolTip(tr("tt_live_inpaint"))
-        if hasattr(self, "live_keep_visible_cb"):
-            self.live_keep_visible_cb.setText(tr("cb_keep_visible"))
-            self.live_keep_visible_cb.setToolTip(tr("tt_keep_visible"))
         if hasattr(self, "live_tsuki_mode_cb"):
             self.live_tsuki_mode_cb.setText(tr("cb_tsuki_mode"))
             self.live_tsuki_mode_cb.setToolTip(tr("tt_tsuki_mode"))
         if hasattr(self, "lbl_live_ocr_interval_title"): self.lbl_live_ocr_interval_title.setText(tr("lbl_ocr_interval"))
-        
-        if hasattr(self, "card_live_style") and self.card_live_style.hdr_label: self.card_live_style.hdr_label.setText(tr("card_subtitle_styling"))
-        if hasattr(self, "lbl_live_text_color_title"): self.lbl_live_text_color_title.setText(tr("lbl_text_color"))
-        if hasattr(self, "live_text_color_menu"):
-            self.live_text_color_menu.blockSignals(True)
-            self.live_text_color_menu.clear()
-            self.live_text_color_menu.addItems([tr("color_white"), tr("color_yellow"), tr("color_cyan"), tr("color_green"), tr("color_red"), tr("color_orange")])
-            color_rev = {"White": tr("color_white"), "Yellow": tr("color_yellow"), "Cyan": tr("color_cyan"), "Green": tr("color_green"), "Red": tr("color_red"), "Orange": tr("color_orange")}
-            self.live_text_color_menu.setCurrentText(color_rev.get(getattr(state, "live_subtitle_text_color", "Yellow"), tr("color_yellow")))
-            self.live_text_color_menu.blockSignals(False)
-        if hasattr(self, "live_stroke_cb"):
-            self.live_stroke_cb.setText(tr("cb_text_stroke"))
-            self.live_stroke_cb.setToolTip(tr("tt_text_stroke"))
-        if hasattr(self, "lbl_live_font_size_title"): self.lbl_live_font_size_title.setText(tr("lbl_text_size"))
 
         if hasattr(self, "card_livesub_box_overlay") and self.card_livesub_box_overlay.hdr_label:
             self.card_livesub_box_overlay.hdr_label.setText(tr("box_overlay_section_title"))
@@ -297,8 +225,6 @@ class LiveSubPage(BasePage):
             self.livesub_title_lbl.setStyleSheet(f"font-size: 24px; font-weight: bold; color: {C['text']}; letter-spacing: 0.5px;")
         if hasattr(self, "lbl_live_ocr_delay") and self.lbl_live_ocr_delay:
             self.lbl_live_ocr_delay.setStyleSheet(f"color: {C['cyan']}; font-weight: bold;")
-        if hasattr(self, "lbl_live_font_size") and self.lbl_live_font_size:
-            self.lbl_live_font_size.setStyleSheet(f"color: {C['cyan']}; font-weight: bold;")
         if hasattr(self, "lbl_livesub_box_hint") and self.lbl_livesub_box_hint:
             self.lbl_livesub_box_hint.setStyleSheet(f"font-size: 11px; color: {C['text_dim']}; margin-bottom: 4px;")
 
@@ -445,10 +371,6 @@ class LiveSubPage(BasePage):
             if not state.live_subtitle_mode:
                 state.ui_queue.put(lambda: state.out_instance.hide())
 
-    def on_live_keep_visible_cb(self):
-        state.live_sub_keep_visible = self.live_keep_visible_cb.isChecked()
-        config.save_config()
-
     def on_live_tsuki_mode_cb(self):
         state.live_sub_tsuki_mode = self.live_tsuki_mode_cb.isChecked()
         config.save_config()
@@ -470,37 +392,4 @@ class LiveSubPage(BasePage):
         state.live_ocr_interval = round(val, 2)
         self.lbl_live_ocr_delay.setText(f"{state.live_ocr_interval:.2f} s")
         config.save_config()
-
-    def on_live_text_color_change(self, val):
-        color_map = {
-            tr("color_white"): "White",
-            tr("color_yellow"): "Yellow",
-            tr("color_cyan"): "Cyan",
-            tr("color_green"): "Green",
-            tr("color_red"): "Red",
-            tr("color_orange"): "Orange",
-            "White": "White",
-            "Yellow": "Yellow",
-            "Cyan": "Cyan",
-            "Green": "Green",
-            "Red": "Red",
-            "Orange": "Orange"
-        }
-        state.live_subtitle_text_color = color_map.get(val, "Yellow")
-        config.save_config()
-        import core.ocr_engine as ocr_eng
-        ocr_eng.trigger_live_sub_redraw()
-
-    def on_live_stroke_cb(self):
-        state.live_subtitle_font_stroke = self.live_stroke_cb.isChecked()
-        config.save_config()
-        import core.ocr_engine as ocr_eng
-        ocr_eng.trigger_live_sub_redraw()
-
-    def on_live_subtitle_font_size_slider(self, val):
-        state.live_subtitle_font_size = int(val)
-        self.lbl_live_font_size.setText(f"{state.live_subtitle_font_size} px")
-        config.save_config()
-        import core.ocr_engine as ocr_eng
-        ocr_eng.trigger_live_sub_redraw()
 
