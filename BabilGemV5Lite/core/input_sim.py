@@ -223,9 +223,9 @@ def mouse_listener():
             except Exception:
                 pass
                 
-            # 2. Triple click on live subtitle area detection
+            # Legacy live subtitle triple-click edit mode is disabled when C# BabilBoxOverlay handles box controls directly.
             try:
-                if getattr(state, "live_subtitle_mode", False) and win32gui is not None:
+                if getattr(state, "live_subtitle_mode", False) and not getattr(state, "box_overlay_enabled", True) and win32gui is not None:
                     # Check left mouse button (0x01)
                     left_pressed = (user32.GetAsyncKeyState(0x01) & 0x8000) != 0
                     if left_pressed and not last_left_state and not simulating:

@@ -5,6 +5,8 @@
 # Embedded Python & Virtual Environments
 python/
 */python/
+dotnet/
+*/dotnet/
 node/
 */node/
 node_modules/
@@ -111,10 +113,17 @@ Desktop.ini
 $RECYCLE.BIN/
 .DS_Store
 
-# BabilBoxOverlay
-BabilBoxOverlay/
-tools/box_overlay/
-*/tools/box_overlay/
+# BabilBoxOverlay (.NET 10 WPF Overlay)
+BabilBoxOverlay/**/bin/
+BabilBoxOverlay/**/obj/
+BabilBoxOverlay/tests/
+BabilBoxOverlay/.vs/
+*.user
+*.suo
+tools/box_overlay/*.exe
+*/tools/box_overlay/*.exe
+tools/box_overlay/*.pdb
+*/tools/box_overlay/*.pdb
 test_e2e*
 */test_e2e*
 tests_e2e/

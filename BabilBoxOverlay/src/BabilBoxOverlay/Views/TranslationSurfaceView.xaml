@@ -1,0 +1,39 @@
+<UserControl x:Class="BabilBoxOverlay.Views.TranslationSurfaceView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True">
+    <Grid x:Name="SurfaceRoot" Background="Transparent">
+        <Border x:Name="SurfaceBackgroundBorder"
+                SnapsToDevicePixels="True"
+                UseLayoutRounding="True">
+            <!-- Opacity applies exclusively to TextContainer so BgOpacity never dims text -->
+            <Grid x:Name="TextContainer"
+                  IsHitTestVisible="False"
+                  VerticalAlignment="Center">
+                <TextBlock x:Name="ShadowTextBlock"
+                           Margin="1,1,0,0"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Foreground="{DynamicResource ThemeTextHaloBrush}"
+                           TextOptions.TextRenderingMode="Grayscale"
+                           TextOptions.TextFormattingMode="Ideal" />
+                <TextBlock x:Name="PrimaryTextBlock"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Foreground="{DynamicResource ThemeTextBrush}"
+                           TextOptions.TextRenderingMode="Grayscale"
+                           TextOptions.TextFormattingMode="Ideal">
+                    <TextBlock.Effect>
+                        <DropShadowEffect x:Name="TextHaloEffect"
+                                          ShadowDepth="0"
+                                          BlurRadius="6"
+                                          Opacity="0.95"
+                                          Color="#000000" />
+                    </TextBlock.Effect>
+                </TextBlock>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

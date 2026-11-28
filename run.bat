@@ -10,6 +10,7 @@ set "PYW=%PY_DIR%\pythonw.exe"
 set "NODE_DIR=%APP_DIR%\node"
 set "NODE_EXE=%NODE_DIR%\node.exe"
 set "NPM_CMD=%NODE_DIR%\npm.cmd"
+set "DOTNET_DIR=%APP_DIR%\dotnet"
 
 :: Strict isolation environment
 set "HF_HOME=%APP_DIR%\models\.cache\huggingface"
@@ -39,6 +40,25 @@ if not exist "%APP_DIR%\models\PP-OCRv6_small_det_infer.onnx" set "NEEDS_SETUP=1
 if not exist "%APP_DIR%\models\PP-OCRv6_medium_det_infer.onnx" set "NEEDS_SETUP=1"
 if not exist "%APP_DIR%\tools\lunahook\LunaHook64.dll" set "NEEDS_SETUP=1"
 if not exist "%APP_DIR%\tools\magpie\Magpie.exe" set "NEEDS_SETUP=1"
+
+:: Check for .NET 10 Windows Desktop Runtime (portable or system-wide)
+set "HAS_DOTNET10=0"
+dir /b /ad "%DOTNET_DIR%\shared\Microsoft.WindowsDesktop.App\10.*" >nul 2>&1 && set "HAS_DOTNET10=1"
+if "%HAS_DOTNET10%"=="0" dir /b /ad "%ProgramFiles%\dotnet\shared\Microsoft.WindowsDesktop.App\10.*" >nul 2>&1 && set "HAS_DOTNET10=1"
+if "%HAS_DOTNET10%"=="0" set "NEEDS_SETUP=1"
+
+:: Point DOTNET_ROOT to portable or system .NET 10 runtime before launch
+dir /b /ad "%DOTNET_DIR%\shared\Microsoft.WindowsDesktop.App\10.*" >nul 2>&1
+if not errorlevel 1 (
+    set "DOTNET_ROOT=%DOTNET_DIR%"
+    set "DOTNET_ROOT_X64=%DOTNET_DIR%"
+) else (
+    dir /b /ad "%ProgramFiles%\dotnet\shared\Microsoft.WindowsDesktop.App\10.*" >nul 2>&1
+    if not errorlevel 1 (
+        set "DOTNET_ROOT=%ProgramFiles%\dotnet"
+        set "DOTNET_ROOT_X64=%ProgramFiles%\dotnet"
+    )
+)
 
 if "%NEEDS_SETUP%"=="0" if "%DEBUG_MODE%"=="0" (
     start "" "%PYW%" main.py
@@ -96,6 +116,31 @@ if not exist "%SystemRoot%\System32\vcruntime140_1.dll" (
         exit /b 1
     )
     echo [OK] Visual C++ Redistributable verified.
+)
+
+:: =====================================================================
+:: 2b. Portable .NET 10 Windows Desktop Runtime (for BoxTranslate Overlay)
+:: =====================================================================
+if "%HAS_DOTNET10%"=="0" (
+    echo [2b/5] .NET 10 Windows Desktop Runtime not found. Installing portable x64 runtime...
+    echo   -^> URL: https://dot.net/v1/dotnet-install.ps1
+    set "BABIL_DOTNETDIR=%DOTNET_DIR%"
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $dir=$env:BABIL_DOTNETDIR; New-Item -Path $dir -ItemType Directory -Force | Out-Null; $inst=Join-Path $env:TEMP 'dotnet-install.ps1'; Write-Host '  -> Downloading dotnet-install.ps1...'; Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile $inst; Write-Host '  -> Installing .NET 10 Desktop Runtime (x64)...'; & $inst -Runtime windowsdesktop -Channel 10.0 -Architecture x64 -InstallDir $dir -NoPath; Remove-Item $inst -Force -ErrorAction SilentlyContinue"
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] Failed to install portable .NET 10 Windows Desktop Runtime!
+        pause
+        exit /b 1
+    )
+    dir /b /ad "%DOTNET_DIR%\shared\Microsoft.WindowsDesktop.App\10.*" >nul 2>&1
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] .NET 10 Windows Desktop Runtime still missing after setup!
+        pause
+        exit /b 1
+    )
+    set "HAS_DOTNET10=1"
+    set "DOTNET_ROOT=%DOTNET_DIR%"
+    set "DOTNET_ROOT_X64=%DOTNET_DIR%"
+    echo [OK] Portable .NET 10 Desktop Runtime installed at dotnet\.
 )
 
 :: =====================================================================
@@ -208,6 +253,18 @@ if "%NEED_BOOTSTRAP%"=="1" (
 :: =====================================================================
 :: 6. Launch Application
 :: =====================================================================
+dir /b /ad "%DOTNET_DIR%\shared\Microsoft.WindowsDesktop.App\10.*" >nul 2>&1
+if not errorlevel 1 (
+    set "DOTNET_ROOT=%DOTNET_DIR%"
+    set "DOTNET_ROOT_X64=%DOTNET_DIR%"
+) else (
+    dir /b /ad "%ProgramFiles%\dotnet\shared\Microsoft.WindowsDesktop.App\10.*" >nul 2>&1
+    if not errorlevel 1 (
+        set "DOTNET_ROOT=%ProgramFiles%\dotnet"
+        set "DOTNET_ROOT_X64=%ProgramFiles%\dotnet"
+    )
+)
+
 if "%DEBUG_MODE%"=="1" (
     echo [DEBUG] Launching in console debug mode...
     "%PY%" main.py

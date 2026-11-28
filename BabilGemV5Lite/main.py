@@ -122,7 +122,7 @@ def main():
     import core.input_sim as input_sim
     import core.ocr_engine as ocr_engine
     from ui.app import BabilApp
-    from ui.overlays import Output, OverlayNotification, LiveInpaintOutput, LunaHookOutput
+    from ui.overlays import Output, OverlayNotification, LiveInpaintOutput
     from ui.logger import log_sys
 
     # 4. Initialize UI and Queue Processor
@@ -133,13 +133,13 @@ def main():
 
     splash.set_status("splash_loading_overlays", 72, "HUD & Subtitle Layers")
     state.out_instance = Output()
-    state.luna_out_instance = LunaHookOutput()
+    # Legacy LunaHookOutput is retired; box outputs route to C# BabilBoxOverlay.
+    state.luna_out_instance = None
     state.live_inpaint_instance = LiveInpaintOutput()
     state.overlay_instance = OverlayNotification()
 
     state.cached_overlay_hwnds = [
         int(state.out_instance.winId()),
-        int(state.luna_out_instance.winId()),
         int(state.live_inpaint_instance.winId()),
         int(state.overlay_instance.winId())
     ]

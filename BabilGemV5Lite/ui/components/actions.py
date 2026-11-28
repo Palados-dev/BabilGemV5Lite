@@ -544,7 +544,8 @@ def apply_configured_keybindings(app_ref):
 
         def _do_hide_and_purge():
             import core.ocr_engine as ocr_eng
-            ocr_eng.reset_ocr_translation_caches()
+            # Preserve New Text baseline across hide clicks (e.g. mouse_left advancing VN dialogue)
+            ocr_eng.reset_ocr_translation_caches(preserve_tsuki=bool(getattr(state, "live_sub_tsuki_mode", False)))
             if state.out_instance:
                 state.ui_queue.put(lambda: state.out_instance.hide_overlay())
             if getattr(state, "live_inpaint_instance", None):

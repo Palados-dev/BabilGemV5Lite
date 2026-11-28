@@ -586,6 +586,9 @@ class SettingsPage(BasePage):
                 mw.retranslate_ui()
             else:
                 self.retranslate_ui()
+            box_svc = getattr(state, "box_overlay_instance", None)
+            if box_svc is not None and box_svc.is_running():
+                box_svc.sync_config()
 
     def retranslate_ui(self):
         """Retranslates all text strings for SettingsPage."""

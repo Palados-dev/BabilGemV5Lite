@@ -354,6 +354,9 @@ class DashboardPage(BasePage):
         reset_ocr_translation_caches()
         if state.out_instance:
             state.ui_queue.put(lambda: state.out_instance.hide())
+        box_svc = getattr(state, "box_overlay_instance", None)
+        if box_svc is not None and box_svc.is_running():
+            box_svc.hide()
             
         if new_val:
             # Mutual exclusion: enable CV2 inpaint mode when Live Inpaint is active
@@ -401,6 +404,9 @@ class DashboardPage(BasePage):
             state.ui_queue.put(lambda: state.out_instance.hide_overlay())
         if getattr(state, "live_inpaint_instance", None):
             state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
+        box_svc = getattr(state, "box_overlay_instance", None)
+        if box_svc is not None and box_svc.is_running():
+            box_svc.hide()
         if getattr(state, "lama_inpaint", None) is not None:
             import core.lama_utils as lama_utils
             lama_utils.unload_lama()
@@ -423,6 +429,9 @@ class DashboardPage(BasePage):
             state.ui_queue.put(lambda: state.out_instance.hide_overlay())
         if getattr(state, "live_inpaint_instance", None):
             state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
+        box_svc = getattr(state, "box_overlay_instance", None)
+        if box_svc is not None and box_svc.is_running():
+            box_svc.hide()
         if getattr(state, "manga_aot", None) is not None:
             import core.manga_aot_utils as manga_aot_utils
             manga_aot_utils.unload_manga_aot()
@@ -443,6 +452,9 @@ class DashboardPage(BasePage):
             state.ui_queue.put(lambda: state.out_instance.hide_overlay())
         if getattr(state, "live_inpaint_instance", None):
             state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
+        box_svc = getattr(state, "box_overlay_instance", None)
+        if box_svc is not None and box_svc.is_running():
+            box_svc.hide()
         log_sys("[System] Inpaint: CV2 Inpaint")
         if getattr(state, "manga_aot", None) is not None or getattr(state, "lama_inpaint", None) is not None:
             from core.ocr_engine import unload_inpaint_models_only
@@ -454,6 +466,7 @@ class DashboardPage(BasePage):
 
     def _qt_box_translate(self):
         state.use_cv2_inpaint = False
+        state.box_overlay_enabled = True
         state.box_refresh_active = False
         if getattr(state, "live_inpaint_mode", False):
             state.live_inpaint_mode = False
@@ -465,7 +478,10 @@ class DashboardPage(BasePage):
             state.ui_queue.put(lambda: state.out_instance.hide_overlay())
         if getattr(state, "live_inpaint_instance", None):
             state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
-        log_sys("[System] Inpaint Off: Overlay")
+        box_svc = getattr(state, "box_overlay_instance", None)
+        if box_svc is not None and box_svc.is_running():
+            box_svc.sync_config()
+        log_sys("[System] Inpaint Off: BoxOverlay")
         if getattr(state, "manga_aot", None) is not None or getattr(state, "lama_inpaint", None) is not None:
             from core.ocr_engine import unload_inpaint_models_only
             unload_inpaint_models_only()
@@ -477,6 +493,8 @@ class DashboardPage(BasePage):
     def _qt_tsuki(self):
         state.live_sub_tsuki_mode = not getattr(state, "live_sub_tsuki_mode", False)
         state.tsuki_buffer = []
+        state.tsuki_n = ""
+        state.tsuki_tr = ""
         if not getattr(state, "live_sub_keep_visible", False):
             import core.ocr_engine as ocr_eng
             ocr_eng.trigger_live_sub_redraw()

@@ -1,0 +1,225 @@
+<Window x:Class="BabilBoxOverlay.Windows.FontPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="304"
+        Height="404"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        AllowsTransparency="False"
+        Background="Transparent"
+        Topmost="True"
+        ShowActivated="False"
+        ShowInTaskbar="False"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Border Background="{DynamicResource ThemePopupBgBrush}"
+            BorderBrush="{DynamicResource ThemeBorderLightBrush}"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="10">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                <Button DockPanel.Dock="Right"
+                        Style="{StaticResource OverlayPillButtonStyle}"
+                        Width="22"
+                        Height="22"
+                        Padding="0"
+                        Content="✕"
+                        Click="OnCloseClick" />
+                <ToggleButton x:Name="AlignToggle"
+                              DockPanel.Dock="Right"
+                              Style="{StaticResource OverlayTogglePillButtonStyle}"
+                              Width="26"
+                              Height="22"
+                              Margin="0,0,4,0"
+                              Content="≡"
+                              FontSize="12"
+                              AutomationProperties.Name="Text Alignment"
+                              AutomationProperties.HelpText="Toggle text alignment (Center / Left)"
+                              Click="OnAlignToggleClick" />
+                <ToggleButton x:Name="StrokeToggle"
+                              DockPanel.Dock="Right"
+                              Style="{StaticResource OverlayTogglePillButtonStyle}"
+                              Width="26"
+                              Height="22"
+                              Margin="0,0,4,0"
+                              Content="S"
+                              FontSize="11"
+                              AutomationProperties.Name="Text Stroke"
+                              AutomationProperties.HelpText="Toggle text outline / halo"
+                              Click="OnStrokeToggleClick" />
+                <ToggleButton x:Name="BoldToggle"
+                              DockPanel.Dock="Right"
+                              Style="{StaticResource OverlayTogglePillButtonStyle}"
+                              Width="26"
+                              Height="22"
+                              Margin="0,0,4,0"
+                              Content="B"
+                              FontSize="11"
+                              AutomationProperties.Name="Bold Font"
+                              AutomationProperties.HelpText="Toggle bold font weight"
+                              Click="OnBoldToggleClick" />
+                <TextBlock x:Name="HeaderTitleText"
+                           Text="Font Family"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource ThemeTextBrush}"
+                           VerticalAlignment="Center" />
+            </DockPanel>
+
+            <!-- Text Color Swatches -->
+            <Grid Grid.Row="1" Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="50" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="TextColorLabel"
+                           Grid.Column="0"
+                           Text="Yazı:"
+                           FontSize="10.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource ThemeTextDimBrush}"
+                           VerticalAlignment="Center" />
+                <StackPanel x:Name="TextColorSwatchesPanel"
+                            Grid.Column="1"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center">
+                    <Button x:Name="TextColorAutoButton"
+                            Style="{StaticResource OverlayPillButtonStyle}"
+                            Height="20"
+                            FontSize="9.5"
+                            Padding="6,0"
+                            Margin="0,0,5,0"
+                            Tag=""
+                            Content="Oto"
+                            Click="OnTextColorSwatchClick" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#ffffff" Foreground="#ffffff" Click="OnTextColorSwatchClick" AutomationProperties.Name="White Text" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#fff176" Foreground="#fff176" Click="OnTextColorSwatchClick" AutomationProperties.Name="Yellow Text" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#80deea" Foreground="#80deea" Click="OnTextColorSwatchClick" AutomationProperties.Name="Cyan Text" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#a5d6a7" Foreground="#a5d6a7" Click="OnTextColorSwatchClick" AutomationProperties.Name="Green Text" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#ffab91" Foreground="#ffab91" Click="OnTextColorSwatchClick" AutomationProperties.Name="Peach Text" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#f48fb1" Foreground="#f48fb1" Click="OnTextColorSwatchClick" AutomationProperties.Name="Pink Text" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#c5cae9" Foreground="#c5cae9" Margin="0" Click="OnTextColorSwatchClick" AutomationProperties.Name="Lavender Text" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Outline Color Swatches -->
+            <Grid Grid.Row="2" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="50" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StrokeColorLabel"
+                           Grid.Column="0"
+                           Text="Anahat:"
+                           FontSize="10.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource ThemeTextDimBrush}"
+                           VerticalAlignment="Center" />
+                <StackPanel x:Name="StrokeColorSwatchesPanel"
+                            Grid.Column="1"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center">
+                    <Button x:Name="StrokeColorAutoButton"
+                            Style="{StaticResource OverlayPillButtonStyle}"
+                            Height="20"
+                            FontSize="9.5"
+                            Padding="6,0"
+                            Margin="0,0,5,0"
+                            Tag=""
+                            Content="Oto"
+                            Click="OnStrokeColorSwatchClick" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#000000" Foreground="#000000" Click="OnStrokeColorSwatchClick" AutomationProperties.Name="Black Outline" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#1a1a2e" Foreground="#1a1a2e" Click="OnStrokeColorSwatchClick" AutomationProperties.Name="Navy Outline" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#4a0e0e" Foreground="#4a0e0e" Click="OnStrokeColorSwatchClick" AutomationProperties.Name="Crimson Outline" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#0b3d2e" Foreground="#0b3d2e" Click="OnStrokeColorSwatchClick" AutomationProperties.Name="Emerald Outline" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#3e2723" Foreground="#3e2723" Click="OnStrokeColorSwatchClick" AutomationProperties.Name="Espresso Outline" />
+                    <Button Style="{StaticResource OverlayColorSwatchButtonStyle}" Tag="#ffffff" Foreground="#ffffff" Margin="0" Click="OnStrokeColorSwatchClick" AutomationProperties.Name="White Outline" />
+                </StackPanel>
+            </Grid>
+
+            <Border x:Name="SearchBorder"
+                    Grid.Row="3"
+                    Background="{DynamicResource ThemeInputBgBrush}"
+                    BorderBrush="{DynamicResource ThemeBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="8,4"
+                    Margin="0,0,0,8">
+                <Grid>
+                    <TextBlock x:Name="SearchPlaceholder"
+                               Text="Filter fonts..."
+                               FontSize="11"
+                               Foreground="{DynamicResource ThemeTextMutedBrush}"
+                               IsHitTestVisible="False"
+                               VerticalAlignment="Center" />
+                    <TextBox x:Name="SearchBox"
+                             ContextMenu="{x:Null}"
+                             Background="Transparent"
+                             Foreground="{DynamicResource ThemeTextBrush}"
+                             CaretBrush="{DynamicResource ThemeAccentBrush}"
+                             BorderThickness="0"
+                             FontSize="11"
+                             TextChanged="OnSearchTextChanged" />
+                </Grid>
+            </Border>
+
+            <ListBox x:Name="FontsListBox"
+                     Grid.Row="4"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     Padding="0"
+                     Focusable="False"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.CanContentScroll="True"
+                     VirtualizingPanel.IsVirtualizing="True"
+                     VirtualizingPanel.VirtualizationMode="Recycling"
+                     VirtualizingPanel.ScrollUnit="Pixel">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Margin" Value="0" />
+                        <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="BorderThickness" Value="0" />
+                        <Setter Property="Focusable" Value="False" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Button Style="{StaticResource OverlayPillButtonStyle}"
+                                Height="26"
+                                Margin="0,0,0,4"
+                                HorizontalContentAlignment="Left"
+                                Padding="8,0"
+                                Content="{Binding}"
+                                FontFamily="{Binding}"
+                                Tag="{Binding}"
+                                Click="OnFontItemClick" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+    </Border>
+</Window>

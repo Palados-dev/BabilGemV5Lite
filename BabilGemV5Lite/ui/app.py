@@ -913,6 +913,19 @@ class BabilApp(QMainWindow):
                 page.apply_theme(C)
         self.update()
         self.refresh_dashboard()
+        box_svc = getattr(state, "box_overlay_instance", None)
+        if box_svc is not None and box_svc.is_running():
+            box_svc.sync_theme()
+
+    def sync_box_overlay_ui(self):
+        """Synchronize BoxOverlay setting widgets across pages after on-strip edits."""
+        for page_key in ("tools", "livesub"):
+            page = getattr(self, "pages", {}).get(page_key)
+            if page is not None and hasattr(page, "sync_box_overlay_ui"):
+                try:
+                    page.sync_box_overlay_ui()
+                except Exception:
+                    pass
 
     def _update_dynamic_theme_styles(self):
         """
@@ -991,10 +1004,11 @@ class BabilApp(QMainWindow):
         if hasattr(self, "lbl_screenshot_speed_val") and self.lbl_screenshot_speed_val:
             self.lbl_screenshot_speed_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 40px;")
 
-        # Active box toggle tab buttons (only if ToolsPage is already instantiated)
-        if "tools" in self.pages and getattr(self.pages["tools"], "btn_tab_luna", None):
-            active_tab = getattr(state, "active_box_type", "luna")
-            self.pages["tools"]._set_box_tab(active_tab)
+        # Legacy box customizer references guarded while ToolsPage uses unified BabilBoxOverlay controls.
+        for lbl_name in ("lbl_box_overlay_bg_val", "lbl_box_overlay_txt_val", "lbl_box_overlay_font_val", "lbl_box_overlay_delay_val"):
+            lbl_w = getattr(self, lbl_name, None)
+            if lbl_w:
+                lbl_w.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 45px;")
 
         # --- 3. LunaHook / Textractor Page Components (only if instantiated) ---
         if "lunahook" in self.pages:

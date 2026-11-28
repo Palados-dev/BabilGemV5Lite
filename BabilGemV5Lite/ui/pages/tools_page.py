@@ -794,7 +794,7 @@ class ToolsPage(BasePage):
         self.card_tools_style.body_layout.addWidget(self.auto_hide_slider)
         
         # =========================================================================
-        # Box Customization Section (Dual Architecture: LunaHook vs OCR Box)
+        # BabilBoxOverlay Unified Strip & Shadow Customization Section
         # =========================================================================
         sep_box = QFrame()
         self.disp_sep_box = sep_box
@@ -802,313 +802,221 @@ class ToolsPage(BasePage):
         sep_box.setStyleSheet(f"color: {C['border']}; margin-top: 12px; margin-bottom: 8px;")
         self.card_tools_style.body_layout.addWidget(sep_box)
 
-        self.lbl_box_customization_title = QLabel(f"📐  {tr('card_overlay_box')}")
+        self.lbl_box_customization_title = QLabel(f"📐  {tr('box_overlay_section_title')}")
         self.lbl_box_customization_title.setStyleSheet(f"font-size: 13px; font-weight: bold; color: {C['accent']}; margin-bottom: 2px;")
         self.card_tools_style.body_layout.addWidget(self.lbl_box_customization_title)
 
-        # Dual Tab Switcher Buttons
-        tab_btn_box = QWidget()
-        tab_btn_lay = QHBoxLayout(tab_btn_box)
-        tab_btn_lay.setContentsMargins(0, 4, 0, 8)
-        tab_btn_lay.setSpacing(10)
-
-        self.btn_tab_luna = QPushButton(tr("tab_lunahook_box"))
-        self.btn_tab_luna.setCursor(Qt.PointingHandCursor)
-        self.btn_tab_luna.setToolTip(tr("tt_tab_lunahook_box"))
-        self.btn_tab_luna.clicked.connect(lambda: self._set_box_tab("luna"))
-        tab_btn_lay.addWidget(self.btn_tab_luna)
-
-        self.btn_tab_ocr = QPushButton(tr("tab_ocr_box"))
-        self.btn_tab_ocr.setCursor(Qt.PointingHandCursor)
-        self.btn_tab_ocr.setToolTip(tr("tt_tab_ocr_box"))
-        self.btn_tab_ocr.clicked.connect(lambda: self._set_box_tab("ocr"))
-        tab_btn_lay.addWidget(self.btn_tab_ocr)
-        tab_btn_lay.addStretch()
-        self.card_tools_style.body_layout.addWidget(tab_btn_box)
-
-        self.lbl_box_active_hint = QLabel(tr("lbl_box_active_note"))
+        self.lbl_box_active_hint = QLabel(tr("box_overlay_section_hint"))
         self.lbl_box_active_hint.setWordWrap(True)
         self.lbl_box_active_hint.setStyleSheet(f"font-size: 11px; color: {C['text_dim']}; margin-top: 0px; margin-bottom: 8px;")
         self.card_tools_style.body_layout.addWidget(self.lbl_box_active_hint)
 
-        # -------------------------------------------------------------------------
-        # Panel 1: LunaHook Dedicated Semi-Transparent Box
-        # -------------------------------------------------------------------------
-        self.panel_luna_box = QWidget()
-        luna_lay = QVBoxLayout(self.panel_luna_box)
-        luna_lay.setContentsMargins(6, 4, 6, 6)
-        luna_lay.setSpacing(8)
+        self.panel_box_overlay = QWidget()
+        box_lay = QVBoxLayout(self.panel_box_overlay)
+        box_lay.setContentsMargins(6, 4, 6, 6)
+        box_lay.setSpacing(8)
 
-        # Row 1: Box Style & Accent Color
-        luna_r1 = QWidget()
-        luna_r1_lay = QHBoxLayout(luna_r1)
-        luna_r1_lay.setContentsMargins(0, 0, 0, 0)
-        luna_r1_lay.setSpacing(12)
+        # Row 1: Layout Mode & Bar Visibility Mode
+        box_r1 = QWidget()
+        box_r1_lay = QHBoxLayout(box_r1)
+        box_r1_lay.setContentsMargins(0, 0, 0, 0)
+        box_r1_lay.setSpacing(10)
 
-        self.lbl_luna_box_style = QLabel(tr("lbl_luna_box_style"))
-        luna_r1_lay.addWidget(self.lbl_luna_box_style)
-        self.luna_box_style_menu = QComboBox()
-        self.luna_box_style_menu.setToolTip(tr("tt_luna_box_style"))
-        self.luna_box_style_menu.addItems([
-            tr("luna_style_obsidian"),
-            tr("luna_style_cyber"),
-            tr("luna_style_twilight"),
-            tr("luna_style_cinematic"),
-            tr("luna_style_emerald"),
-            tr("luna_style_minimal")
-        ])
-        rev_luna_styles = {
-            "Obsidian": tr("luna_style_obsidian"),
-            "Cyber": tr("luna_style_cyber"),
-            "Twilight": tr("luna_style_twilight"),
-            "Cinematic": tr("luna_style_cinematic"),
-            "Emerald": tr("luna_style_emerald"),
-            "Minimal": tr("luna_style_minimal")
-        }
-        self.luna_box_style_menu.setCurrentText(rev_luna_styles.get(getattr(state, "lunahook_box_style", "Obsidian"), tr("luna_style_obsidian")))
-        self.luna_box_style_menu.currentTextChanged.connect(self.on_luna_box_style_change)
-        luna_r1_lay.addWidget(self.luna_box_style_menu)
+        self.lbl_box_overlay_layout = QLabel(tr("box_overlay_layout_lbl"))
+        box_r1_lay.addWidget(self.lbl_box_overlay_layout)
+        self.box_overlay_mode_combo = QComboBox()
+        self.box_overlay_mode_combo.currentIndexChanged.connect(self.on_box_overlay_mode_change)
+        box_r1_lay.addWidget(self.box_overlay_mode_combo)
 
-        luna_r1_lay.addSpacing(16)
-        self.lbl_luna_accent = QLabel(tr("lbl_luna_accent"))
-        luna_r1_lay.addWidget(self.lbl_luna_accent)
-        self.luna_accent_menu = QComboBox()
-        self.luna_accent_menu.setToolTip(tr("tt_luna_accent"))
-        self.luna_accent_menu.addItems([
-            tr("luna_accent_cyan"),
-            tr("luna_accent_violet"),
-            tr("luna_accent_emerald"),
-            tr("luna_accent_amber"),
-            tr("luna_accent_white"),
-            tr("luna_accent_none")
-        ])
-        rev_luna_accents = {
-            "#00e5ff": tr("luna_accent_cyan"),
-            "#d946ef": tr("luna_accent_violet"),
-            "#2ed573": tr("luna_accent_emerald"),
-            "#fbbf24": tr("luna_accent_amber"),
-            "#ffffff": tr("luna_accent_white"),
-            "None": tr("luna_accent_none")
-        }
-        self.luna_accent_menu.setCurrentText(rev_luna_accents.get(getattr(state, "lunahook_box_accent", "#00e5ff"), tr("luna_accent_cyan")))
-        self.luna_accent_menu.currentTextChanged.connect(self.on_luna_accent_change)
-        luna_r1_lay.addWidget(self.luna_accent_menu)
-        luna_r1_lay.addStretch()
-        luna_lay.addWidget(luna_r1)
+        box_r1_lay.addSpacing(12)
+        self.lbl_box_overlay_vis = QLabel(tr("box_overlay_vis_lbl"))
+        box_r1_lay.addWidget(self.lbl_box_overlay_vis)
+        self.box_overlay_vis_combo = QComboBox()
+        self.box_overlay_vis_combo.currentIndexChanged.connect(self.on_box_overlay_vis_change)
+        box_r1_lay.addWidget(self.box_overlay_vis_combo)
+        box_r1_lay.addStretch()
+        box_lay.addWidget(box_r1)
 
-        # Row 2: Opacity Slider
-        luna_r2 = QWidget()
-        luna_r2_lay = QHBoxLayout(luna_r2)
-        luna_r2_lay.setContentsMargins(0, 0, 0, 0)
-        self.lbl_luna_opacity_title = QLabel(tr("lbl_luna_opacity"))
-        luna_r2_lay.addWidget(self.lbl_luna_opacity_title)
-        luna_r2_lay.addStretch()
-        self.lbl_luna_opacity_val = QLabel(f"{getattr(state, 'lunahook_box_opacity', 78)}%")
-        self.lbl_luna_opacity_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 45px;")
-        self.lbl_luna_opacity_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        luna_r2_lay.addWidget(self.lbl_luna_opacity_val)
-        luna_lay.addWidget(luna_r2)
+        # Row 2: Hover Auto-Hide Delay Slider
+        box_r2 = QWidget()
+        box_r2_lay = QHBoxLayout(box_r2)
+        box_r2_lay.setContentsMargins(0, 0, 0, 0)
+        self.lbl_box_overlay_delay_title = QLabel(tr("box_overlay_hide_delay_lbl"))
+        box_r2_lay.addWidget(self.lbl_box_overlay_delay_title)
+        box_r2_lay.addStretch()
+        delay_ms = int(getattr(state, "box_overlay_bar_hide_delay_ms", 350))
+        self.lbl_box_overlay_delay_val = QLabel(f"{delay_ms} ms")
+        self.lbl_box_overlay_delay_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 55px;")
+        self.lbl_box_overlay_delay_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        box_r2_lay.addWidget(self.lbl_box_overlay_delay_val)
+        box_lay.addWidget(box_r2)
 
-        self.luna_opacity_slider = QSlider(Qt.Horizontal)
-        self.luna_opacity_slider.setRange(20, 100)
-        self.luna_opacity_slider.setValue(int(getattr(state, "lunahook_box_opacity", 78)))
-        self.luna_opacity_slider.setToolTip(tr("tt_luna_opacity"))
-        self.luna_opacity_slider.valueChanged.connect(self.on_luna_opacity_change)
-        luna_lay.addWidget(self.luna_opacity_slider)
+        self.box_overlay_delay_slider = QSlider(Qt.Horizontal)
+        self.box_overlay_delay_slider.setRange(100, 1500)
+        self.box_overlay_delay_slider.setSingleStep(50)
+        self.box_overlay_delay_slider.setValue(max(100, min(1500, delay_ms)))
+        self.box_overlay_delay_slider.valueChanged.connect(self.on_box_overlay_delay_change)
+        box_lay.addWidget(self.box_overlay_delay_slider)
 
-        # Row 3: Font Family & Style
-        luna_r_font = QWidget()
-        luna_r_font_lay = QHBoxLayout(luna_r_font)
-        luna_r_font_lay.setContentsMargins(0, 2, 0, 0)
-        luna_r_font_lay.setSpacing(12)
+        # Row 3: Background Opacity & Text Opacity Sliders
+        box_r3 = QWidget()
+        box_r3_lay = QGridLayout(box_r3)
+        box_r3_lay.setContentsMargins(0, 0, 0, 0)
+        box_r3_lay.setSpacing(8)
 
-        self.lbl_luna_font_family = QLabel(tr("lbl_font_family"))
-        luna_r_font_lay.addWidget(self.lbl_luna_font_family)
+        self.lbl_box_overlay_bg_title = QLabel(tr("box_overlay_bg_opacity_lbl"))
+        bg_pct = int(round(float(getattr(state, "box_overlay_bg_opacity", 0.78)) * 100))
+        self.lbl_box_overlay_bg_val = QLabel(f"{bg_pct}%")
+        self.lbl_box_overlay_bg_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 42px;")
+        self.lbl_box_overlay_bg_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.box_overlay_bg_slider = QSlider(Qt.Horizontal)
+        self.box_overlay_bg_slider.setRange(0, 100)
+        self.box_overlay_bg_slider.setValue(bg_pct)
+        self.box_overlay_bg_slider.valueChanged.connect(self.on_box_overlay_bg_opacity_change)
 
-        self.luna_font_om = QComboBox()
-        self.luna_font_om.setEditable(True)
-        self.luna_font_om.setInsertPolicy(QComboBox.NoInsert)
-        self.luna_font_om.setMinimumWidth(220)
+        self.lbl_box_overlay_txt_title = QLabel(tr("box_overlay_text_opacity_lbl"))
+        txt_pct = int(round(float(getattr(state, "box_overlay_text_opacity", 1.0)) * 100))
+        self.lbl_box_overlay_txt_val = QLabel(f"{txt_pct}%")
+        self.lbl_box_overlay_txt_val.setStyleSheet(f"color: {C['cyan']}; font-weight: bold; min-width: 42px;")
+        self.lbl_box_overlay_txt_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.box_overlay_txt_slider = QSlider(Qt.Horizontal)
+        self.box_overlay_txt_slider.setRange(5, 100)
+        self.box_overlay_txt_slider.setValue(txt_pct)
+        self.box_overlay_txt_slider.valueChanged.connect(self.on_box_overlay_text_opacity_change)
+
+        box_r3_lay.addWidget(self.lbl_box_overlay_bg_title, 0, 0)
+        box_r3_lay.addWidget(self.box_overlay_bg_slider, 0, 1)
+        box_r3_lay.addWidget(self.lbl_box_overlay_bg_val, 0, 2)
+        box_r3_lay.addWidget(self.lbl_box_overlay_txt_title, 1, 0)
+        box_r3_lay.addWidget(self.box_overlay_txt_slider, 1, 1)
+        box_r3_lay.addWidget(self.lbl_box_overlay_txt_val, 1, 2)
+        box_r3_lay.setColumnStretch(1, 1)
+        box_lay.addWidget(box_r3)
+
+        # Row 4: Font Family, Size, Align & Text Color
+        box_r4 = QWidget()
+        box_r4_lay = QHBoxLayout(box_r4)
+        box_r4_lay.setContentsMargins(0, 2, 0, 0)
+        box_r4_lay.setSpacing(10)
+
+        self.lbl_box_overlay_font_family = QLabel(tr("lbl_font_family"))
+        box_r4_lay.addWidget(self.lbl_box_overlay_font_family)
+
+        self.box_overlay_font_om = QComboBox()
+        self.box_overlay_font_om.setEditable(True)
+        self.box_overlay_font_om.setInsertPolicy(QComboBox.NoInsert)
+        self.box_overlay_font_om.setMinimumWidth(180)
         from PySide6.QtWidgets import QCompleter
-        self.luna_font_om.completer().setCompletionMode(QCompleter.PopupCompletion)
-        self.luna_font_om.completer().setFilterMode(Qt.MatchContains)
-        self.luna_font_om.currentTextChanged.connect(self.on_luna_font_change)
-        luna_r_font_lay.addWidget(self.luna_font_om)
+        self.box_overlay_font_om.completer().setCompletionMode(QCompleter.PopupCompletion)
+        self.box_overlay_font_om.completer().setFilterMode(Qt.MatchContains)
+        self.box_overlay_font_om.currentTextChanged.connect(self.on_box_overlay_font_change)
+        box_r4_lay.addWidget(self.box_overlay_font_om)
 
-        self.luna_font_bold_cb = QCheckBox(tr("cb_bold"))
-        self.luna_font_bold_cb.setChecked(getattr(state, "text_font_bold", False))
-        self.luna_font_bold_cb.stateChanged.connect(self.on_luna_font_bold_change)
-        luna_r_font_lay.addWidget(self.luna_font_bold_cb)
-        luna_r_font_lay.addStretch()
-        luna_lay.addWidget(luna_r_font)
+        self.lbl_box_overlay_font_size = QLabel(tr("box_overlay_font_size_lbl"))
+        box_r4_lay.addWidget(self.lbl_box_overlay_font_size)
+        self.box_overlay_font_spin = QSpinBox()
+        self.box_overlay_font_spin.setRange(10, 72)
+        self.box_overlay_font_spin.setValue(int(getattr(state, "box_overlay_font_size", 22)))
+        self.box_overlay_font_spin.setSuffix(" px")
+        self.box_overlay_font_spin.valueChanged.connect(self.on_box_overlay_font_size_change)
+        box_r4_lay.addWidget(self.box_overlay_font_spin)
 
-        # Row 4: Subtitle Typography (Font Size & Text Color & Stroke)
-        luna_r3 = QWidget()
-        luna_r3_lay = QHBoxLayout(luna_r3)
-        luna_r3_lay.setContentsMargins(0, 2, 0, 0)
-        luna_r3_lay.setSpacing(12)
+        self.lbl_box_overlay_align = QLabel(tr("box_overlay_text_align_lbl"))
+        box_r4_lay.addWidget(self.lbl_box_overlay_align)
+        self.box_overlay_align_combo = QComboBox()
+        self.box_overlay_align_combo.currentIndexChanged.connect(self.on_box_overlay_align_change)
+        box_r4_lay.addWidget(self.box_overlay_align_combo)
+        box_r4_lay.addStretch()
+        box_lay.addWidget(box_r4)
 
-        self.lbl_luna_font_size_title = QLabel(tr("lbl_text_size"))
-        luna_r3_lay.addWidget(self.lbl_luna_font_size_title)
-        self.lbl_luna_font_size_val = QLabel(f"{getattr(state, 'lunahook_box_font_size', 22)} px")
-        self.lbl_luna_font_size_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 45px;")
-        luna_r3_lay.addWidget(self.lbl_luna_font_size_val)
+        # Row 5: Bold, Stroke, Lock, Dynamic Expand
+        box_r5 = QWidget()
+        box_r5_lay = QHBoxLayout(box_r5)
+        box_r5_lay.setContentsMargins(0, 2, 0, 0)
+        box_r5_lay.setSpacing(12)
 
-        self.luna_font_size_slider = QSlider(Qt.Horizontal)
-        self.luna_font_size_slider.setRange(12, 44)
-        self.luna_font_size_slider.setValue(int(getattr(state, "lunahook_box_font_size", 22)))
-        self.luna_font_size_slider.valueChanged.connect(self.on_luna_font_size_change)
-        luna_r3_lay.addWidget(self.luna_font_size_slider)
+        self.box_overlay_bold_cb = QCheckBox(tr("box_overlay_bold_cb"))
+        self.box_overlay_bold_cb.setChecked(bool(getattr(state, "box_overlay_font_bold", False)))
+        self.box_overlay_bold_cb.stateChanged.connect(self.on_box_overlay_bold_change)
+        box_r5_lay.addWidget(self.box_overlay_bold_cb)
 
-        luna_r3_lay.addSpacing(16)
-        self.lbl_luna_text_color_title = QLabel(tr("lbl_text_color"))
-        luna_r3_lay.addWidget(self.lbl_luna_text_color_title)
-        self.luna_text_color_menu = QComboBox()
-        self.luna_text_color_menu.addItems([tr("color_white"), tr("color_yellow"), tr("color_cyan"), tr("color_green"), tr("color_red"), tr("color_orange")])
-        rev_luna_colors = {
-            "White": tr("color_white"),
-            "Yellow": tr("color_yellow"),
-            "Cyan": tr("color_cyan"),
-            "Green": tr("color_green"),
-            "Red": tr("color_red"),
-            "Orange": tr("color_orange")
-        }
-        self.luna_text_color_menu.setCurrentText(rev_luna_colors.get(getattr(state, "lunahook_box_text_color", "White"), tr("color_white")))
-        self.luna_text_color_menu.currentTextChanged.connect(self.on_luna_text_color_change)
-        luna_r3_lay.addWidget(self.luna_text_color_menu)
+        self.box_overlay_stroke_cb = QCheckBox(tr("box_overlay_stroke_cb"))
+        self.box_overlay_stroke_cb.setChecked(bool(getattr(state, "box_overlay_font_stroke", True)))
+        self.box_overlay_stroke_cb.stateChanged.connect(self.on_box_overlay_stroke_change)
+        box_r5_lay.addWidget(self.box_overlay_stroke_cb)
 
-        self.luna_stroke_cb = QCheckBox(tr("cb_text_stroke"))
-        self.luna_stroke_cb.setChecked(getattr(state, "trans_font_stroke", True))
-        self.luna_stroke_cb.stateChanged.connect(self.on_luna_stroke_change)
-        luna_r3_lay.addWidget(self.luna_stroke_cb)
-        luna_lay.addWidget(luna_r3)
+        self.box_overlay_locked_cb = QCheckBox(tr("box_overlay_locked_cb"))
+        self.box_overlay_locked_cb.setChecked(bool(getattr(state, "box_overlay_locked", False)))
+        self.box_overlay_locked_cb.stateChanged.connect(self.on_box_overlay_lock_change)
+        box_r5_lay.addWidget(self.box_overlay_locked_cb)
 
-        # Row 4: Action Buttons (Set Size/Position & Reset)
-        luna_btns = QWidget()
-        luna_btns_lay = QHBoxLayout(luna_btns)
-        luna_btns_lay.setContentsMargins(0, 6, 0, 0)
-        luna_btns_lay.setSpacing(10)
+        self.box_overlay_dynamic_expand_cb = QCheckBox(tr("box_overlay_dynamic_expand_cb"))
+        self.box_overlay_dynamic_expand_cb.setChecked(bool(getattr(state, "box_overlay_dynamic_expand", True)))
+        self.box_overlay_dynamic_expand_cb.stateChanged.connect(self.on_box_overlay_dynamic_expand_change)
+        box_r5_lay.addWidget(self.box_overlay_dynamic_expand_cb)
+        box_r5_lay.addStretch()
+        box_lay.addWidget(box_r5)
 
-        self.btn_luna_edit_geom = QPushButton(f"📐  {tr('btn_luna_edit_geom')}")
-        self.btn_luna_edit_geom.setObjectName("PrimaryBtn")
-        self.btn_luna_edit_geom.setCursor(Qt.PointingHandCursor)
-        self.btn_luna_edit_geom.setToolTip(tr("tt_luna_edit_geom"))
-        self.btn_luna_edit_geom.clicked.connect(self.on_enable_luna_box_edit)
-        luna_btns_lay.addWidget(self.btn_luna_edit_geom)
+        # Row 5b: Custom Text Color & Outline Color Overrides
+        box_r5b = QWidget()
+        box_r5b_lay = QHBoxLayout(box_r5b)
+        box_r5b_lay.setContentsMargins(0, 2, 0, 0)
+        box_r5b_lay.setSpacing(8)
 
-        self.btn_luna_reset_geom = QPushButton(f"🔄  {tr('btn_luna_reset_geom')}")
-        self.btn_luna_reset_geom.setObjectName("DangerBtn")
-        self.btn_luna_reset_geom.setCursor(Qt.PointingHandCursor)
-        self.btn_luna_reset_geom.setToolTip(tr("tt_luna_reset_geom"))
-        self.btn_luna_reset_geom.clicked.connect(self.on_reset_luna_box_geom)
-        luna_btns_lay.addWidget(self.btn_luna_reset_geom)
-        luna_btns_lay.addStretch()
-        luna_lay.addWidget(luna_btns)
+        self.lbl_box_overlay_color = QLabel(tr("box_overlay_text_color_lbl"))
+        box_r5b_lay.addWidget(self.lbl_box_overlay_color)
+        self.btn_box_overlay_color = QPushButton()
+        self.btn_box_overlay_color.setCursor(Qt.PointingHandCursor)
+        self.btn_box_overlay_color.clicked.connect(self.on_pick_box_overlay_color)
+        box_r5b_lay.addWidget(self.btn_box_overlay_color)
 
-        self.card_tools_style.body_layout.addWidget(self.panel_luna_box)
+        self.btn_box_overlay_color_reset = QPushButton("✕")
+        self.btn_box_overlay_color_reset.setFixedWidth(26)
+        self.btn_box_overlay_color_reset.setCursor(Qt.PointingHandCursor)
+        self.btn_box_overlay_color_reset.clicked.connect(self.on_reset_box_overlay_color)
+        box_r5b_lay.addWidget(self.btn_box_overlay_color_reset)
 
-        # -------------------------------------------------------------------------
-        # Panel 2: OCR Box Translate (Solid / Colorkey Architecture)
-        # -------------------------------------------------------------------------
-        self.panel_ocr_box = QWidget()
-        ocr_lay = QVBoxLayout(self.panel_ocr_box)
-        ocr_lay.setContentsMargins(6, 4, 6, 6)
-        ocr_lay.setSpacing(8)
+        box_r5b_lay.addSpacing(12)
+        self.lbl_box_overlay_stroke_color = QLabel(tr("box_overlay_stroke_color_lbl"))
+        box_r5b_lay.addWidget(self.lbl_box_overlay_stroke_color)
+        self.btn_box_overlay_stroke_color = QPushButton()
+        self.btn_box_overlay_stroke_color.setCursor(Qt.PointingHandCursor)
+        self.btn_box_overlay_stroke_color.clicked.connect(self.on_pick_box_overlay_stroke_color)
+        box_r5b_lay.addWidget(self.btn_box_overlay_stroke_color)
 
-        # Row 1: Box Style
-        bf_style = QWidget()
-        bl_style = QHBoxLayout(bf_style)
-        bl_style.setContentsMargins(0, 0, 0, 0)
-        self.lbl_box_style_title = QLabel(tr("lbl_box_style"))
-        bl_style.addWidget(self.lbl_box_style_title)
-        bl_style.addStretch()
+        self.btn_box_overlay_stroke_color_reset = QPushButton("✕")
+        self.btn_box_overlay_stroke_color_reset.setFixedWidth(26)
+        self.btn_box_overlay_stroke_color_reset.setCursor(Qt.PointingHandCursor)
+        self.btn_box_overlay_stroke_color_reset.clicked.connect(self.on_reset_box_overlay_stroke_color)
+        box_r5b_lay.addWidget(self.btn_box_overlay_stroke_color_reset)
+        box_r5b_lay.addStretch()
+        box_lay.addWidget(box_r5b)
 
-        self.live_sub_box_style_menu = QComboBox()
-        self.live_sub_box_style_menu.setToolTip(tr("tt_box_style"))
-        self.live_sub_box_style_menu.addItems([
-            tr("box_style_brackets"),
-            tr("box_style_cyber"),
-            tr("box_style_anime"),
-            tr("box_style_cinematic"),
-            tr("box_style_chamfer"),
-            tr("box_style_pill")
-        ])
-        reverse_style = {
-            "Brackets": tr("box_style_brackets"),
-            "Cyber": tr("box_style_cyber"),
-            "Anime": tr("box_style_anime"),
-            "Cinematic": tr("box_style_cinematic"),
-            "Chamfer": tr("box_style_chamfer"),
-            "Chamfered": tr("box_style_chamfer"),
-            "Pill": tr("box_style_pill"),
-            "Curved": tr("box_style_pill")
-        }
-        self.live_sub_box_style_menu.setCurrentText(reverse_style.get(getattr(state, "live_sub_box_style", "Brackets"), tr("box_style_brackets")))
-        self.live_sub_box_style_menu.currentTextChanged.connect(self.on_live_sub_box_style_change)
-        bl_style.addWidget(self.live_sub_box_style_menu)
-        ocr_lay.addWidget(bf_style)
+        # Row 6: Action Buttons (Preview & Reset Position)
+        box_btns = QWidget()
+        box_btns_lay = QHBoxLayout(box_btns)
+        box_btns_lay.setContentsMargins(0, 6, 0, 0)
+        box_btns_lay.setSpacing(10)
 
-        # Row 2: Background Mode & Border Color
-        bf = QWidget()
-        bl = QHBoxLayout(bf)
-        bl.setContentsMargins(0, 4, 0, 0)
-        self.lbl_bg_mode_title = QLabel(tr("lbl_bg_mode"))
-        bl.addWidget(self.lbl_bg_mode_title)
-        self.live_sub_bg_menu = QComboBox()
-        self.live_sub_bg_menu.addItems([tr("bg_solid")])
-        self.live_sub_bg_menu.setCurrentText(tr("bg_solid"))
-        state.live_sub_bg_mode = "Solid"
-        self.live_sub_bg_menu.currentTextChanged.connect(self.on_live_sub_bg_mode_change)
-        bl.addWidget(self.live_sub_bg_menu)
+        self._box_preview_active = False
+        self.btn_box_overlay_preview = QPushButton(tr("box_overlay_btn_preview"))
+        self.btn_box_overlay_preview.setObjectName("PrimaryBtn")
+        self.btn_box_overlay_preview.setCursor(Qt.PointingHandCursor)
+        self.btn_box_overlay_preview.clicked.connect(self.on_toggle_box_overlay_preview)
+        box_btns_lay.addWidget(self.btn_box_overlay_preview)
 
-        bl.addStretch()
-        self.lbl_border_color_title = QLabel(tr("lbl_border_color"))
-        bl.addWidget(self.lbl_border_color_title)
-        self.live_sub_border_menu = QComboBox()
-        self.live_sub_border_menu.addItems([tr("color_white"), tr("color_cyan"), tr("color_red"), tr("color_green"), tr("color_yellow"), tr("color_orange"), tr("border_none")])
-        reverse_color = {
-            "#ffffff": tr("color_white"),
-            "#00ffff": tr("color_cyan"),
-            "#ff4757": tr("color_red"),
-            "#2ed573": tr("color_green"),
-            "#ffa502": tr("color_yellow"),
-            "#ff7f50": tr("color_orange"),
-            "None": tr("border_none")
-        }
-        self.live_sub_border_menu.setCurrentText(reverse_color.get(getattr(state, "live_sub_border_color", "#ffffff"), tr("color_white")))
-        self.live_sub_border_menu.currentTextChanged.connect(self.on_live_sub_border_color_change)
-        bl.addWidget(self.live_sub_border_menu)
-        ocr_lay.addWidget(bf)
+        self.btn_box_overlay_reset = QPushButton(tr("box_overlay_btn_reset"))
+        self.btn_box_overlay_reset.setObjectName("DangerBtn")
+        self.btn_box_overlay_reset.setCursor(Qt.PointingHandCursor)
+        self.btn_box_overlay_reset.clicked.connect(self.on_reset_box_overlay_geom)
+        box_btns_lay.addWidget(self.btn_box_overlay_reset)
+        box_btns_lay.addStretch()
+        box_lay.addWidget(box_btns)
 
-        # Row 3: Action Buttons
-        bbtns = QWidget()
-        bbl = QHBoxLayout(bbtns)
-        bbl.setContentsMargins(0, 6, 0, 0)
-        bbl.setSpacing(10)
+        self.card_tools_style.body_layout.addWidget(self.panel_box_overlay)
+        self._populate_box_overlay_combos()
+        self.sync_box_overlay_ui()
 
-        self.btn_edit_geom = QPushButton(f"📐  {tr('btn_edit_geom')}")
-        self.btn_edit_geom.setObjectName("PrimaryBtn")
-        self.btn_edit_geom.setCursor(Qt.PointingHandCursor)
-        self.btn_edit_geom.setToolTip(tr("tt_edit_geom"))
-        self.btn_edit_geom.clicked.connect(self.on_enable_live_sub_edit)
-        bbl.addWidget(self.btn_edit_geom)
-
-        self.btn_reset_geom = QPushButton(f"🔄  {tr('btn_reset_geom')}")
-        self.btn_reset_geom.setObjectName("DangerBtn")
-        self.btn_reset_geom.setCursor(Qt.PointingHandCursor)
-        self.btn_reset_geom.setToolTip(tr("tt_reset_geom"))
-        self.btn_reset_geom.clicked.connect(self.on_reset_live_sub_geom)
-        bbl.addWidget(self.btn_reset_geom)
-        bbl.addStretch()
-        ocr_lay.addWidget(bbtns)
-
-        self.card_tools_style.body_layout.addWidget(self.panel_ocr_box)
-
-        # Populate font combo in luna box panel if available
-        
-        # Initialize Tab State with saved active_box_type
-        
-        
         self.card_tools_style.body_layout.addStretch()
         scroll_layout.addWidget(self.card_tools_style, 1, 0, 1, 2)
         
@@ -1120,16 +1028,19 @@ class ToolsPage(BasePage):
         
         # Defer heavy font enumeration and local model folder scans until right after first frame
         curr_font = getattr(state, "text_font_family", "Default") or "Default"
-        for cb_name in ("text_font_om", "luna_font_om"):
-            cb = getattr(self, cb_name, None)
-            if cb is not None and cb.count() == 0:
-                cb.blockSignals(True)
-                cb.addItem(curr_font)
-                cb.setCurrentText(curr_font)
-                cb.blockSignals(False)
+        if hasattr(self, "text_font_om") and self.text_font_om.count() == 0:
+            self.text_font_om.blockSignals(True)
+            self.text_font_om.addItem(curr_font)
+            self.text_font_om.setCurrentText(curr_font)
+            self.text_font_om.blockSignals(False)
+        box_font = getattr(state, "box_overlay_font_family", "Segoe UI") or "Segoe UI"
+        if hasattr(self, "box_overlay_font_om") and self.box_overlay_font_om.count() == 0:
+            self.box_overlay_font_om.blockSignals(True)
+            self.box_overlay_font_om.addItem(box_font)
+            self.box_overlay_font_om.setCurrentText(box_font)
+            self.box_overlay_font_om.blockSignals(False)
         self.text_font_om.currentTextChanged.connect(self.on_text_font_change)
         self.update_trans_preview()
-        self._set_box_tab(getattr(state, "active_box_type", "luna"))
         self._initial_scan_pending = True
         self.apply_theme(C)
         QTimer.singleShot(0, self.update_font_combo)
@@ -1572,66 +1483,46 @@ class ToolsPage(BasePage):
         if hasattr(self, "inpaint_font_spin"):
             self.inpaint_font_spin.setToolTip(tr("tt_inpaint_font_size"))
 
-        if hasattr(self, "lbl_box_customization_title"): self.lbl_box_customization_title.setText(f"📐  {tr('card_overlay_box')}")
-        active_tab = getattr(state, "active_box_type", "luna")
-        if hasattr(self, "btn_tab_luna"):
-            self.btn_tab_luna.setText(f"{tr('tab_lunahook_box')}  [✓ {tr('lbl_active')}]" if active_tab == "luna" else tr("tab_lunahook_box"))
-        if hasattr(self, "btn_tab_ocr"):
-            self.btn_tab_ocr.setText(f"{tr('tab_ocr_box')}  [✓ {tr('lbl_active')}]" if active_tab == "ocr" else tr("tab_ocr_box"))
-        if hasattr(self, "lbl_box_active_hint"): self.lbl_box_active_hint.setText(tr("lbl_box_active_note"))
-        if hasattr(self, "lbl_luna_font_family"): self.lbl_luna_font_family.setText(tr("lbl_font_family"))
-        if hasattr(self, "luna_font_bold_cb"): self.luna_font_bold_cb.setText(tr("cb_bold"))
-        if hasattr(self, "lbl_luna_box_style"): self.lbl_luna_box_style.setText(tr("lbl_luna_box_style"))
-        if hasattr(self, "lbl_luna_accent"): self.lbl_luna_accent.setText(tr("lbl_luna_accent"))
-        if hasattr(self, "lbl_luna_opacity_title"): self.lbl_luna_opacity_title.setText(tr("lbl_luna_opacity"))
-        if hasattr(self, "btn_luna_edit_geom"): self.btn_luna_edit_geom.setText(f"📐  {tr('btn_luna_edit_geom')}")
-        if hasattr(self, "btn_luna_reset_geom"): self.btn_luna_reset_geom.setText(f"🔄  {tr('btn_luna_reset_geom')}")
-        if hasattr(self, "card_live_box") and hasattr(self.card_live_box, "hdr_label") and self.card_live_box.hdr_label: self.card_live_box.hdr_label.setText(tr("card_overlay_box"))
-        if hasattr(self, "lbl_box_style_title"): self.lbl_box_style_title.setText(tr("lbl_box_style"))
-        if hasattr(self, "live_sub_box_style_menu"):
-            self.live_sub_box_style_menu.blockSignals(True)
-            self.live_sub_box_style_menu.clear()
-            self.live_sub_box_style_menu.addItems([
-                tr("box_style_brackets"),
-                tr("box_style_cyber"),
-                tr("box_style_anime"),
-                tr("box_style_cinematic"),
-                tr("box_style_chamfer"),
-                tr("box_style_pill")
-            ])
-            reverse_style = {
-                "Brackets": tr("box_style_brackets"),
-                "Cyber": tr("box_style_cyber"),
-                "Anime": tr("box_style_anime"),
-                "Cinematic": tr("box_style_cinematic"),
-                "Chamfer": tr("box_style_chamfer"),
-                "Chamfered": tr("box_style_chamfer"),
-                "Pill": tr("box_style_pill"),
-                "Curved": tr("box_style_pill")
-            }
-            self.live_sub_box_style_menu.setCurrentText(reverse_style.get(getattr(state, "live_sub_box_style", "Brackets"), tr("box_style_brackets")))
-            self.live_sub_box_style_menu.blockSignals(False)
-        if hasattr(self, "lbl_bg_mode_title"): self.lbl_bg_mode_title.setText(tr("lbl_bg_mode"))
-        if hasattr(self, "live_sub_bg_menu"):
-            self.live_sub_bg_menu.blockSignals(True)
-            self.live_sub_bg_menu.clear()
-            self.live_sub_bg_menu.addItems([tr("bg_solid")])
-            self.live_sub_bg_menu.setCurrentText(tr("bg_solid"))
-            self.live_sub_bg_menu.blockSignals(False)
-        if hasattr(self, "lbl_border_color_title"): self.lbl_border_color_title.setText(tr("lbl_border_color"))
-        if hasattr(self, "live_sub_border_menu"):
-            self.live_sub_border_menu.blockSignals(True)
-            self.live_sub_border_menu.clear()
-            self.live_sub_border_menu.addItems([tr("color_white"), tr("color_cyan"), tr("color_red"), tr("color_green"), tr("color_yellow"), tr("color_orange"), tr("border_none")])
-            reverse_color = {"#ffffff": tr("color_white"), "#00ffff": tr("color_cyan"), "#ff4757": tr("color_red"), "#2ed573": tr("color_green"), "#ffa502": tr("color_yellow"), "#ff7f50": tr("color_orange"), "None": tr("border_none")}
-            self.live_sub_border_menu.setCurrentText(reverse_color.get(getattr(state, "live_sub_border_color", "#ffffff"), tr("color_white")))
-            self.live_sub_border_menu.blockSignals(False)
-        if hasattr(self, "btn_edit_geom"):
-            self.btn_edit_geom.setText(f"📐  {tr('btn_edit_geom')}")
-            self.btn_edit_geom.setToolTip(tr("tt_edit_geom"))
-        if hasattr(self, "btn_reset_geom"):
-            self.btn_reset_geom.setText(f"🔄  {tr('btn_reset_geom')}")
-            self.btn_reset_geom.setToolTip(tr("tt_reset_geom"))
+        if hasattr(self, "lbl_box_customization_title"):
+            self.lbl_box_customization_title.setText(f"📐  {tr('box_overlay_section_title')}")
+        if hasattr(self, "lbl_box_active_hint"):
+            self.lbl_box_active_hint.setText(tr("box_overlay_section_hint"))
+        if hasattr(self, "lbl_box_overlay_layout"):
+            self.lbl_box_overlay_layout.setText(tr("box_overlay_layout_lbl"))
+        if hasattr(self, "lbl_box_overlay_vis"):
+            self.lbl_box_overlay_vis.setText(tr("box_overlay_vis_lbl"))
+        if hasattr(self, "lbl_box_overlay_delay_title"):
+            self.lbl_box_overlay_delay_title.setText(tr("box_overlay_hide_delay_lbl"))
+        if hasattr(self, "lbl_box_overlay_bg_title"):
+            self.lbl_box_overlay_bg_title.setText(tr("box_overlay_bg_opacity_lbl"))
+        if hasattr(self, "lbl_box_overlay_txt_title"):
+            self.lbl_box_overlay_txt_title.setText(tr("box_overlay_text_opacity_lbl"))
+        if hasattr(self, "lbl_box_overlay_font_family"):
+            self.lbl_box_overlay_font_family.setText(tr("lbl_font_family"))
+        if hasattr(self, "lbl_box_overlay_font_size"):
+            self.lbl_box_overlay_font_size.setText(tr("box_overlay_font_size_lbl"))
+        if hasattr(self, "lbl_box_overlay_align"):
+            self.lbl_box_overlay_align.setText(tr("box_overlay_text_align_lbl"))
+        if hasattr(self, "box_overlay_bold_cb"):
+            self.box_overlay_bold_cb.setText(tr("box_overlay_bold_cb"))
+        if hasattr(self, "box_overlay_stroke_cb"):
+            self.box_overlay_stroke_cb.setText(tr("box_overlay_stroke_cb"))
+        if hasattr(self, "box_overlay_locked_cb"):
+            self.box_overlay_locked_cb.setText(tr("box_overlay_locked_cb"))
+        if hasattr(self, "box_overlay_dynamic_expand_cb"):
+            self.box_overlay_dynamic_expand_cb.setText(tr("box_overlay_dynamic_expand_cb"))
+        if hasattr(self, "lbl_box_overlay_color"):
+            self.lbl_box_overlay_color.setText(tr("box_overlay_text_color_lbl"))
+        if hasattr(self, "lbl_box_overlay_stroke_color"):
+            self.lbl_box_overlay_stroke_color.setText(tr("box_overlay_stroke_color_lbl"))
+        if hasattr(self, "btn_box_overlay_preview"):
+            self.btn_box_overlay_preview.setText(tr("box_overlay_btn_preview"))
+        if hasattr(self, "btn_box_overlay_reset"):
+            self.btn_box_overlay_reset.setText(tr("box_overlay_btn_reset"))
+        if hasattr(self, "_populate_box_overlay_combos"):
+            self._populate_box_overlay_combos()
+        if hasattr(self, "sync_box_overlay_ui"):
+            self.sync_box_overlay_ui()
 
         if hasattr(self, "card_disp") and self.card_disp.hdr_label: self.card_disp.hdr_label.setText(tr("card_appearance"))
         if hasattr(self, "lbl_pm"): self.lbl_pm.setText(tr("lbl_placement_mode"))
@@ -1825,10 +1716,14 @@ class ToolsPage(BasePage):
             self.lbl_box_customization_title.setStyleSheet(f"font-size: 13px; font-weight: bold; color: {C['accent']}; margin-bottom: 2px;")
         if hasattr(self, "lbl_box_active_hint") and self.lbl_box_active_hint:
             self.lbl_box_active_hint.setStyleSheet(f"font-size: 11px; color: {C['text_dim']}; margin-top: 0px; margin-bottom: 8px;")
-        if hasattr(self, "lbl_luna_opacity_val") and self.lbl_luna_opacity_val:
-            self.lbl_luna_opacity_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 45px;")
-        if hasattr(self, "lbl_luna_font_size_val") and self.lbl_luna_font_size_val:
-            self.lbl_luna_font_size_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 45px;")
+        if hasattr(self, "lbl_box_overlay_delay_val") and self.lbl_box_overlay_delay_val:
+            self.lbl_box_overlay_delay_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 55px;")
+        if hasattr(self, "lbl_box_overlay_bg_val") and self.lbl_box_overlay_bg_val:
+            self.lbl_box_overlay_bg_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 42px;")
+        if hasattr(self, "lbl_box_overlay_txt_val") and self.lbl_box_overlay_txt_val:
+            self.lbl_box_overlay_txt_val.setStyleSheet(f"color: {C.get('cyan', C['accent'])}; font-weight: bold; min-width: 42px;")
+        if hasattr(self, "sync_box_overlay_ui"):
+            self.sync_box_overlay_ui()
         if hasattr(self, "lbl_trans_stroke_width") and self.lbl_trans_stroke_width:
             self.lbl_trans_stroke_width.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 20px;")
         if hasattr(self, "lbl_hide_delay") and self.lbl_hide_delay:
@@ -1837,11 +1732,6 @@ class ToolsPage(BasePage):
             self.lbl_screenshot_quality_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 40px;")
         if hasattr(self, "lbl_screenshot_speed_val") and self.lbl_screenshot_speed_val:
             self.lbl_screenshot_speed_val.setStyleSheet(f"color: {C['accent']}; font-weight: bold; min-width: 40px;")
-
-        # Active box toggle tab buttons
-        if hasattr(self, "_set_box_tab") and hasattr(self, "btn_tab_luna") and self.btn_tab_luna:
-            active_tab = getattr(state, "active_box_type", "luna")
-            self._set_box_tab(active_tab)
 
         # --- 4. Interactive Quick Translation Card Dynamic Theme Styling ---
         self._update_quick_trans_styles(C)
@@ -2377,10 +2267,11 @@ class ToolsPage(BasePage):
     def update_font_combo(self):
         combos = []
         if hasattr(self, 'text_font_om'): combos.append(self.text_font_om)
-        if hasattr(self, 'luna_font_om'): combos.append(self.luna_font_om)
+        if hasattr(self, 'box_overlay_font_om'): combos.append(self.box_overlay_font_om)
         if not combos: return
-        
+
         current_text = getattr(state, "text_font_family", "Default")
+        box_font = getattr(state, "box_overlay_font_family", "Segoe UI") or "Segoe UI"
         for cb in combos:
             cb.blockSignals(True)
             cb.clear()
@@ -2453,11 +2344,18 @@ class ToolsPage(BasePage):
                 elif text in installed_recs or text in sys_recommended:
                     model.setData(model.index(i, 0), QColor("#90EE90"), Qt.ForegroundRole)
                     
-            idx = cb.findText(current_text)
+            target_font = (
+                box_font
+                if cb is getattr(self, "box_overlay_font_om", None)
+                else current_text
+            )
+            idx = cb.findText(target_font)
             if idx >= 0:
                 cb.setCurrentIndex(idx)
             else:
-                cb.setCurrentText("Default")
+                cb.setCurrentText(
+                    target_font if cb is getattr(self, "box_overlay_font_om", None) else "Default"
+                )
             cb.blockSignals(False)
             
         if hasattr(self, 'btn_fav_font'):
@@ -2487,40 +2385,27 @@ class ToolsPage(BasePage):
         state.text_font_bold = (state_val == 2 or state_val is True)
         import config
         config.save_config()
-        if hasattr(self, 'luna_font_bold_cb') and self.luna_font_bold_cb.isChecked() != state.text_font_bold:
-            self.luna_font_bold_cb.blockSignals(True)
-            self.luna_font_bold_cb.setChecked(state.text_font_bold)
-            self.luna_font_bold_cb.blockSignals(False)
         if hasattr(self, 'text_font_bold_cb') and self.text_font_bold_cb.isChecked() != state.text_font_bold:
             self.text_font_bold_cb.blockSignals(True)
             self.text_font_bold_cb.setChecked(state.text_font_bold)
             self.text_font_bold_cb.blockSignals(False)
         self.update_trans_preview()
-        import core.ocr_engine as ocr_eng
-        ocr_eng.trigger_live_sub_redraw()
 
     def on_text_font_change(self, val):
         state.text_font_family = val
         import config
         config.save_config()
-        if hasattr(self, 'luna_font_om') and self.luna_font_om.currentText() != val:
-            self.luna_font_om.blockSignals(True)
-            self.luna_font_om.setCurrentText(val)
-            self.luna_font_om.blockSignals(False)
         if hasattr(self, 'text_font_om') and self.text_font_om.currentText() != val:
             self.text_font_om.blockSignals(True)
             self.text_font_om.setCurrentText(val)
             self.text_font_om.blockSignals(False)
         self.update_trans_preview()
-        
+
         if hasattr(self, 'btn_fav_font'):
             if val in getattr(state, "favorite_fonts", []):
                 self.btn_fav_font.setIcon(self._make_star_icon("#FFD700", True))
             else:
                 self.btn_fav_font.setIcon(self._make_star_icon("#888", False))
-            
-        import core.ocr_engine as ocr_eng
-        ocr_eng.trigger_live_sub_redraw()
 
     def pick_trans_text_color(self):
         color = QColorDialog.getColor(QColor(getattr(state, "trans_text_color", "#ffffff")), self, "Select Color", QColorDialog.DontUseNativeDialog)
@@ -2547,22 +2432,13 @@ class ToolsPage(BasePage):
     def on_trans_stroke_change(self, state_val):
         is_checked = (state_val == 2 or state_val is True)
         state.trans_font_stroke = is_checked
-        state.lunahook_box_font_stroke = is_checked
         import config
         config.save_config()
-        if hasattr(self, 'luna_stroke_cb') and self.luna_stroke_cb.isChecked() != is_checked:
-            self.luna_stroke_cb.blockSignals(True)
-            self.luna_stroke_cb.setChecked(is_checked)
-            self.luna_stroke_cb.blockSignals(False)
         if hasattr(self, 'trans_stroke_cb') and self.trans_stroke_cb.isChecked() != is_checked:
             self.trans_stroke_cb.blockSignals(True)
             self.trans_stroke_cb.setChecked(is_checked)
             self.trans_stroke_cb.blockSignals(False)
         self.update_trans_preview()
-        if getattr(state, "luna_out_instance", None):
-            state.ui_queue.put(lambda: state.luna_out_instance.update())
-        import core.ocr_engine as ocr_eng
-        ocr_eng.trigger_live_sub_redraw()
 
     def on_trans_stroke_width_change(self, val):
         try: state.trans_stroke_width = int(val)
@@ -2995,252 +2871,295 @@ class ToolsPage(BasePage):
         
         dialog.exec()
 
-    def _set_box_tab(self, tab):
-        branch = getattr(state, "theme_branch", "dark")
-        preset = getattr(state, "theme_preset", "default_dark")
-        custom_map = getattr(state, "custom_dark_colors" if branch == "dark" else "custom_light_colors", {})
-        C = theme.get_resolved_theme(branch, preset, custom_map)
+    def _populate_box_overlay_combos(self):
+        """Populate BoxOverlay combo boxes using language-independent item data."""
+        mode_items = [
+            (tr("box_overlay_mode_bar_bottom"), "bar_bottom"),
+            (tr("box_overlay_mode_bar_top"), "bar_top"),
+            (tr("box_overlay_mode_box"), "box"),
+        ]
+        if hasattr(self, "box_overlay_mode_combo"):
+            self.box_overlay_mode_combo.blockSignals(True)
+            self.box_overlay_mode_combo.clear()
+            for label, val in mode_items:
+                self.box_overlay_mode_combo.addItem(label, val)
+            self.box_overlay_mode_combo.blockSignals(False)
 
-        state.active_box_type = tab
+        vis_items = [
+            (tr("box_overlay_vis_peek"), "peek_line"),
+            (tr("box_overlay_vis_auto_hide"), "auto_hide"),
+            (tr("box_overlay_vis_always"), "always"),
+        ]
+        if hasattr(self, "box_overlay_vis_combo"):
+            self.box_overlay_vis_combo.blockSignals(True)
+            self.box_overlay_vis_combo.clear()
+            for label, val in vis_items:
+                self.box_overlay_vis_combo.addItem(label, val)
+            self.box_overlay_vis_combo.blockSignals(False)
+
+        align_items = [
+            (tr("box_overlay_align_center"), "center"),
+            (tr("box_overlay_align_left"), "left"),
+        ]
+        if hasattr(self, "box_overlay_align_combo"):
+            self.box_overlay_align_combo.blockSignals(True)
+            self.box_overlay_align_combo.clear()
+            for label, val in align_items:
+                self.box_overlay_align_combo.addItem(label, val)
+            self.box_overlay_align_combo.blockSignals(False)
+
+    @staticmethod
+    def _select_combo_data(combo, value, fallback_index=0):
+        idx = combo.findData(value)
+        combo.setCurrentIndex(idx if idx >= 0 else fallback_index)
+
+    def sync_box_overlay_ui(self):
+        """Synchronize ToolsPage BoxOverlay controls from current state."""
+        if hasattr(self, "box_overlay_mode_combo"):
+            self.box_overlay_mode_combo.blockSignals(True)
+            self._select_combo_data(self.box_overlay_mode_combo, getattr(state, "box_overlay_mode", "bar_bottom"))
+            self.box_overlay_mode_combo.blockSignals(False)
+
+        vis_mode = getattr(state, "box_overlay_bar_visibility", "peek_line")
+        if hasattr(self, "box_overlay_vis_combo"):
+            self.box_overlay_vis_combo.blockSignals(True)
+            self._select_combo_data(self.box_overlay_vis_combo, vis_mode)
+            self.box_overlay_vis_combo.blockSignals(False)
+
+        delay_ms = max(100, min(1500, int(getattr(state, "box_overlay_bar_hide_delay_ms", 350) or 350)))
+        if hasattr(self, "box_overlay_delay_slider"):
+            self.box_overlay_delay_slider.blockSignals(True)
+            self.box_overlay_delay_slider.setValue(delay_ms)
+            self.box_overlay_delay_slider.setEnabled(vis_mode != "always")
+            self.box_overlay_delay_slider.blockSignals(False)
+        if hasattr(self, "lbl_box_overlay_delay_val"):
+            self.lbl_box_overlay_delay_val.setText(f"{delay_ms} ms")
+
+        bg_pct = max(0, min(100, int(round(float(getattr(state, "box_overlay_bg_opacity", 0.78)) * 100))))
+        if hasattr(self, "box_overlay_bg_slider"):
+            self.box_overlay_bg_slider.blockSignals(True)
+            self.box_overlay_bg_slider.setValue(bg_pct)
+            self.box_overlay_bg_slider.blockSignals(False)
+        if hasattr(self, "lbl_box_overlay_bg_val"):
+            self.lbl_box_overlay_bg_val.setText(f"{bg_pct}%")
+
+        txt_pct = max(5, min(100, int(round(float(getattr(state, "box_overlay_text_opacity", 1.0)) * 100))))
+        if hasattr(self, "box_overlay_txt_slider"):
+            self.box_overlay_txt_slider.blockSignals(True)
+            self.box_overlay_txt_slider.setValue(txt_pct)
+            self.box_overlay_txt_slider.blockSignals(False)
+        if hasattr(self, "lbl_box_overlay_txt_val"):
+            self.lbl_box_overlay_txt_val.setText(f"{txt_pct}%")
+
+        font_family = str(getattr(state, "box_overlay_font_family", "Segoe UI") or "Segoe UI")
+        if hasattr(self, "box_overlay_font_om") and self.box_overlay_font_om.currentText() != font_family:
+            self.box_overlay_font_om.blockSignals(True)
+            idx = self.box_overlay_font_om.findText(font_family)
+            if idx >= 0:
+                self.box_overlay_font_om.setCurrentIndex(idx)
+            else:
+                self.box_overlay_font_om.setCurrentText(font_family)
+            self.box_overlay_font_om.blockSignals(False)
+
+        font_size = max(10, min(72, int(getattr(state, "box_overlay_font_size", 22) or 22)))
+        if hasattr(self, "box_overlay_font_spin"):
+            self.box_overlay_font_spin.blockSignals(True)
+            self.box_overlay_font_spin.setValue(font_size)
+            self.box_overlay_font_spin.blockSignals(False)
+
+        if hasattr(self, "box_overlay_align_combo"):
+            self.box_overlay_align_combo.blockSignals(True)
+            self._select_combo_data(self.box_overlay_align_combo, getattr(state, "box_overlay_text_align", "center"))
+            self.box_overlay_align_combo.blockSignals(False)
+
+        if hasattr(self, "box_overlay_bold_cb"):
+            self.box_overlay_bold_cb.blockSignals(True)
+            self.box_overlay_bold_cb.setChecked(bool(getattr(state, "box_overlay_font_bold", False)))
+            self.box_overlay_bold_cb.blockSignals(False)
+
+        if hasattr(self, "box_overlay_stroke_cb"):
+            self.box_overlay_stroke_cb.blockSignals(True)
+            self.box_overlay_stroke_cb.setChecked(bool(getattr(state, "box_overlay_font_stroke", True)))
+            self.box_overlay_stroke_cb.blockSignals(False)
+
+        if hasattr(self, "box_overlay_locked_cb"):
+            self.box_overlay_locked_cb.blockSignals(True)
+            self.box_overlay_locked_cb.setChecked(bool(getattr(state, "box_overlay_locked", False)))
+            self.box_overlay_locked_cb.blockSignals(False)
+
+        if hasattr(self, "box_overlay_dynamic_expand_cb"):
+            self.box_overlay_dynamic_expand_cb.blockSignals(True)
+            self.box_overlay_dynamic_expand_cb.setChecked(bool(getattr(state, "box_overlay_dynamic_expand", True)))
+            self.box_overlay_dynamic_expand_cb.blockSignals(False)
+
+        if hasattr(self, "btn_box_overlay_color"):
+            self._style_color_swatch_btn(
+                self.btn_box_overlay_color,
+                getattr(state, "box_overlay_text_color", ""),
+                tr("box_overlay_text_color_auto"),
+            )
+
+        if hasattr(self, "btn_box_overlay_stroke_color"):
+            self._style_color_swatch_btn(
+                self.btn_box_overlay_stroke_color,
+                getattr(state, "box_overlay_stroke_color", ""),
+                tr("box_overlay_stroke_color_auto"),
+            )
+
+    @staticmethod
+    def _style_color_swatch_btn(btn, hex_val, auto_label):
+        custom_col = str(hex_val or "").strip()
+        if custom_col:
+            btn.setText(custom_col.upper())
+            qcol = QColor(custom_col)
+            fg = "#000000" if qcol.isValid() and qcol.lightness() > 140 else "#ffffff"
+            btn.setStyleSheet(
+                f"background-color: {custom_col}; color: {fg}; font-weight: bold; min-width: 72px; padding: 4px 10px; border-radius: 5px;"
+            )
+        else:
+            btn.setText(auto_label)
+            btn.setStyleSheet("min-width: 96px;")
+
+    def _commit_box_overlay_change(self, sync_pages=True):
+        """Persist state, push live IPC config update, and refresh peer UI pages."""
         import config
         config.save_config()
+        svc = getattr(state, "box_overlay_instance", None)
+        if svc is not None and svc.is_running():
+            svc.sync_config()
+        if sync_pages and self.main_window and hasattr(self.main_window, "sync_box_overlay_ui"):
+            self.main_window.sync_box_overlay_ui()
 
-        if tab == "luna":
-            self.panel_luna_box.setVisible(True)
-            self.panel_ocr_box.setVisible(False)
-            self.btn_tab_luna.setText(f"{tr('tab_lunahook_box')}  [✓ {tr('lbl_active')}]")
-            self.btn_tab_ocr.setText(tr("tab_ocr_box"))
-            self.btn_tab_luna.setStyleSheet(f"background: {C['accent']}; color: #ffffff; font-weight: bold; border-radius: 6px; padding: 6px 14px;")
-            self.btn_tab_ocr.setStyleSheet(f"background: {C.get('card', '#161b26')}; color: {C['text_dim']}; border: 1px solid {C['border']}; border-radius: 6px; padding: 6px 14px;")
+    def on_box_overlay_mode_change(self, _index):
+        mode = self.box_overlay_mode_combo.currentData()
+        if mode in ("bar_bottom", "bar_top", "box"):
+            state.box_overlay_mode = mode
+            self._commit_box_overlay_change()
+
+    def on_box_overlay_vis_change(self, _index):
+        vis = self.box_overlay_vis_combo.currentData()
+        if vis in ("peek_line", "auto_hide", "always"):
+            state.box_overlay_bar_visibility = vis
+            if hasattr(self, "box_overlay_delay_slider"):
+                self.box_overlay_delay_slider.setEnabled(vis != "always")
+            self._commit_box_overlay_change()
+
+    def on_box_overlay_delay_change(self, val):
+        delay_ms = max(100, min(1500, int(val)))
+        state.box_overlay_bar_hide_delay_ms = delay_ms
+        if hasattr(self, "lbl_box_overlay_delay_val"):
+            self.lbl_box_overlay_delay_val.setText(f"{delay_ms} ms")
+        self._commit_box_overlay_change(sync_pages=False)
+
+    def on_box_overlay_bg_opacity_change(self, val):
+        pct = max(0, min(100, int(val)))
+        state.box_overlay_bg_opacity = round(pct / 100.0, 2)
+        if hasattr(self, "lbl_box_overlay_bg_val"):
+            self.lbl_box_overlay_bg_val.setText(f"{pct}%")
+        self._commit_box_overlay_change(sync_pages=False)
+
+    def on_box_overlay_text_opacity_change(self, val):
+        pct = max(5, min(100, int(val)))
+        state.box_overlay_text_opacity = round(pct / 100.0, 2)
+        if hasattr(self, "lbl_box_overlay_txt_val"):
+            self.lbl_box_overlay_txt_val.setText(f"{pct}%")
+        self._commit_box_overlay_change(sync_pages=False)
+
+    def on_box_overlay_font_change(self, val):
+        clean = (val or "").strip()
+        if not clean:
+            return
+        if clean == "Default":
+            clean = "Segoe UI"
         else:
-            self.panel_luna_box.setVisible(False)
-            self.panel_ocr_box.setVisible(True)
-            self.btn_tab_luna.setText(tr("tab_lunahook_box"))
-            self.btn_tab_ocr.setText(f"{tr('tab_ocr_box')}  [✓ {tr('lbl_active')}]")
-            self.btn_tab_ocr.setStyleSheet(f"background: {C['accent']}; color: #ffffff; font-weight: bold; border-radius: 6px; padding: 6px 14px;")
-            self.btn_tab_luna.setStyleSheet(f"background: {C.get('card', '#161b26')}; color: {C['text_dim']}; border: 1px solid {C['border']}; border-radius: 6px; padding: 6px 14px;")
+            families = getattr(ToolsPage, "_cached_font_families", None)
+            if families is None:
+                families = list(QFontDatabase.families())
+                ToolsPage._cached_font_families = families
+            if clean not in families and self.box_overlay_font_om.findText(clean) < 0:
+                return
+        state.box_overlay_font_family = clean
+        self._commit_box_overlay_change()
 
-        import core.ocr_engine as ocr_eng
-        ocr_eng.trigger_live_sub_redraw()
+    def on_box_overlay_font_size_change(self, val):
+        state.box_overlay_font_size = max(10, min(72, int(val)))
+        self._commit_box_overlay_change(sync_pages=False)
 
-    def on_luna_font_change(self, val):
-        self.on_text_font_change(val)
+    def on_box_overlay_align_change(self, _index):
+        align = self.box_overlay_align_combo.currentData()
+        if align in ("center", "left"):
+            state.box_overlay_text_align = align
+            self._commit_box_overlay_change()
 
-    def on_luna_font_bold_change(self, state_val):
-        self.on_text_font_bold_change(state_val)
+    def on_box_overlay_bold_change(self, state_val):
+        state.box_overlay_font_bold = (state_val == 2 or state_val is True)
+        self._commit_box_overlay_change()
 
-    def on_luna_box_style_change(self, val):
-        styles_map = {
-            tr("luna_style_obsidian"): "Obsidian",
-            tr("luna_style_cyber"): "Cyber",
-            tr("luna_style_twilight"): "Twilight",
-            tr("luna_style_cinematic"): "Cinematic",
-            tr("luna_style_emerald"): "Emerald",
-            tr("luna_style_minimal"): "Minimal",
-            "Obsidian": "Obsidian",
-            "Cyber": "Cyber",
-            "Twilight": "Twilight",
-            "Sinematik": "Cinematic",
-            "Cinematic": "Cinematic",
-            "Zümrüt": "Emerald",
-            "Emerald": "Emerald",
-            "Minimal": "Minimal",
-            "Frosted Obsidian (Buzlu Cam)": "Obsidian",
-            "Frosted Obsidian (Dark Glass)": "Obsidian",
-            "Cyber Glow (Siber HUD)": "Cyber",
-            "Cyber Glow (Sci-Fi HUD)": "Cyber",
-            "Velvet Twilight (Alacakaranlık)": "Twilight",
-            "Velvet Twilight (Amethyst)": "Twilight",
-            "Cinematic Horizon (Sinematik)": "Cinematic",
-            "Cinematic Horizon (Widescreen)": "Cinematic",
-            "Aurora Emerald (Zümrüt Cam)": "Emerald",
-            "Aurora Emerald (Teal Glass)": "Emerald",
-            "Minimal Pure Glass (Saf Cam)": "Minimal",
-            "Minimal Pure Glass (Clean)": "Minimal"
-        }
-        state.lunahook_box_style = styles_map.get(val, "Obsidian")
-        config.save_config()
-        if getattr(state, "luna_out_instance", None):
-            state.ui_queue.put(lambda: state.luna_out_instance.update())
+    def on_box_overlay_stroke_change(self, state_val):
+        state.box_overlay_font_stroke = (state_val == 2 or state_val is True)
+        self._commit_box_overlay_change()
 
-    def on_luna_accent_change(self, val):
-        accents_map = {
-            tr("luna_accent_cyan"): "#00e5ff",
-            tr("luna_accent_violet"): "#d946ef",
-            tr("luna_accent_emerald"): "#2ed573",
-            tr("luna_accent_amber"): "#fbbf24",
-            tr("luna_accent_white"): "#ffffff",
-            tr("luna_accent_none"): "None",
-            "Turkuaz": "#00e5ff",
-            "Eflatun": "#d946ef",
-            "Zümrüt": "#2ed573",
-            "Altın": "#fbbf24",
-            "Beyaz": "#ffffff",
-            "Yok": "None",
-            "Cyan Laser": "#00e5ff",
-            "Violet Neon": "#d946ef",
-            "Emerald Mist": "#2ed573",
-            "Amber Gold": "#fbbf24",
-            "Pure White": "#ffffff",
-            "None": "None",
-            "Cyan Laser (Turkuaz)": "#00e5ff",
-            "Violet Neon (Eflatun)": "#d946ef",
-            "Emerald Mist (Zümrüt)": "#2ed573",
-            "Amber Gold (Altın Sarısı)": "#fbbf24",
-            "Pure White (Beyaz)": "#ffffff",
-            "Yok (Çerçevesiz)": "None"
-        }
-        state.lunahook_box_accent = accents_map.get(val, "#00e5ff")
-        config.save_config()
-        if getattr(state, "luna_out_instance", None):
-            state.ui_queue.put(lambda: state.luna_out_instance.update())
+    def on_box_overlay_lock_change(self, state_val):
+        state.box_overlay_locked = (state_val == 2 or state_val is True)
+        self._commit_box_overlay_change()
 
-    def on_luna_opacity_change(self, val):
-        state.lunahook_box_opacity = val
-        if hasattr(self, "lbl_luna_opacity_val"):
-            self.lbl_luna_opacity_val.setText(f"{val}%")
-        config.save_config()
-        if getattr(state, "luna_out_instance", None):
-            state.ui_queue.put(lambda: state.luna_out_instance.update())
+    def on_box_overlay_dynamic_expand_change(self, state_val):
+        state.box_overlay_dynamic_expand = (state_val == 2 or state_val is True)
+        self._commit_box_overlay_change()
 
-    def on_luna_font_size_change(self, val):
-        state.lunahook_box_font_size = val
-        if hasattr(self, "lbl_luna_font_size_val"):
-            self.lbl_luna_font_size_val.setText(f"{val} px")
-        config.save_config()
-        if getattr(state, "luna_out_instance", None):
-            state.ui_queue.put(lambda: state.luna_out_instance.update())
+    def on_pick_box_overlay_color(self):
+        initial = QColor(getattr(state, "box_overlay_text_color", "") or "#ffffff")
+        color = QColorDialog.getColor(initial, self, tr("box_overlay_text_color_lbl"), QColorDialog.DontUseNativeDialog)
+        if color.isValid():
+            state.box_overlay_text_color = color.name()
+            self._commit_box_overlay_change()
 
-    def on_luna_text_color_change(self, val):
-        color_rev = {
-            tr("color_white"): "White",
-            tr("color_yellow"): "Yellow",
-            tr("color_cyan"): "Cyan",
-            tr("color_green"): "Green",
-            tr("color_red"): "Red",
-            tr("color_orange"): "Orange",
-            "Beyaz": "White",
-            "Sarı": "Yellow",
-            "Turkuaz": "Cyan",
-            "Yeşil": "Green",
-            "Kırmızı": "Red",
-            "Turuncu": "Orange",
-            "White": "White",
-            "Yellow": "Yellow",
-            "Cyan": "Cyan",
-            "Green": "Green",
-            "Red": "Red",
-            "Orange": "Orange"
-        }
-        state.lunahook_box_text_color = color_rev.get(val, "White")
-        config.save_config()
-        if getattr(state, "luna_out_instance", None):
-            state.ui_queue.put(lambda: state.luna_out_instance.update())
+    def on_reset_box_overlay_color(self):
+        state.box_overlay_text_color = ""
+        self._commit_box_overlay_change()
 
-    def on_luna_stroke_change(self, *args):
-        is_checked = self.luna_stroke_cb.isChecked()
-        self.on_trans_stroke_change(is_checked)
+    def on_pick_box_overlay_stroke_color(self):
+        initial = QColor(getattr(state, "box_overlay_stroke_color", "") or "#000000")
+        color = QColorDialog.getColor(initial, self, tr("box_overlay_stroke_color_lbl"), QColorDialog.DontUseNativeDialog)
+        if color.isValid():
+            state.box_overlay_stroke_color = color.name()
+            self._commit_box_overlay_change()
 
-    def on_enable_luna_box_edit(self):
-        if getattr(state, "luna_out_instance", None):
-            state.ui_queue.put(lambda: state.luna_out_instance.enable_edit_mode())
-        log_sys("[INFO] [LunaHook] LunaHook box edit mode opened.")
+    def on_reset_box_overlay_stroke_color(self):
+        state.box_overlay_stroke_color = ""
+        self._commit_box_overlay_change()
 
-    def on_reset_luna_box_geom(self):
-        screen = QApplication.primaryScreen().geometry()
-        screen_w = screen.width()
-        screen_h = screen.height()
-        default_w = 800
-        default_h = 130
-        default_x = (screen_w - default_w) // 2
-        default_y = screen_h - default_h - 100
-        state.lunahook_box_geom = [default_x, default_y, default_w, default_h]
-        config.save_config()
-        log_sys(f"[INFO] [LunaHook] Area reset: {state.lunahook_box_geom}")
-        if getattr(state, "luna_out_instance", None):
-            state.ui_queue.put(lambda: state.luna_out_instance.enable_edit_mode())
+    def on_toggle_box_overlay_preview(self):
+        svc = getattr(state, "box_overlay_instance", None)
+        if self._box_preview_active:
+            if svc is not None and svc.is_running():
+                svc.hide()
+            self._box_preview_active = False
+            return
 
-    def on_live_sub_box_style_change(self, val):
-        style_map = {
-            tr("box_style_brackets"): "Brackets",
-            tr("box_style_cyber"): "Cyber",
-            tr("box_style_anime"): "Anime",
-            tr("box_style_cinematic"): "Cinematic",
-            tr("box_style_chamfer"): "Chamfer",
-            tr("box_style_pill"): "Pill",
-            "Köşebent (Varsayılan)": "Brackets",
-            "Siber HUD": "Cyber",
-            "Anime / RPG": "Anime",
-            "Sinematik": "Cinematic",
-            "Köşe Kesik": "Chamfer",
-            "Kavisli": "Pill",
-            "Brackets (Default)": "Brackets",
-            "Cyber HUD": "Cyber",
-            "Cinematic": "Cinematic",
-            "Chamfered": "Chamfer",
-            "Curved / Pill": "Pill",
-            "Brackets": "Brackets",
-            "Cyber": "Cyber",
-            "Anime": "Anime",
-            "Cinematic": "Cinematic",
-            "Chamfer": "Chamfer",
-            "Chamfered": "Chamfer",
-            "Pill": "Pill",
-            "Curved": "Pill"
-        }
-        state.live_sub_box_style = style_map.get(val, "Brackets")
-        config.save_config()
-        import core.ocr_engine as ocr_eng
-        ocr_eng.trigger_live_sub_redraw()
+        if svc is None:
+            from core.box_overlay_service import BoxOverlayService
+            svc = BoxOverlayService(app_instance=self.main_window)
+            state.box_overlay_instance = svc
+        if not svc.is_running():
+            if not svc.start(timeout=8.0, start_visible=True):
+                log_sys("[WARN] [BoxOverlay] Could not start BabilBoxOverlay for preview.")
+                return
+        svc.sync_config(visible=True)
+        svc.show_preview()
+        self._box_preview_active = True
 
-    def on_live_sub_bg_mode_change(self, val):
-        state.live_sub_bg_mode = "Solid"
-        config.save_config()
-        import core.ocr_engine as ocr_eng
-        ocr_eng.trigger_live_sub_redraw()
-
-    def on_live_sub_border_color_change(self, val):
-        colors_map = {
-            tr("color_white"): "#ffffff",
-            tr("color_cyan"): "#00ffff",
-            tr("color_red"): "#ff4757",
-            tr("color_green"): "#2ed573",
-            tr("color_yellow"): "#ffa502",
-            tr("color_orange"): "#ff7f50",
-            tr("border_none"): "None",
-            "White": "#ffffff",
-            "Cyan": "#00ffff",
-            "Red": "#ff4757",
-            "Green": "#2ed573",
-            "Yellow": "#ffa502",
-            "Orange": "#ff7f50",
-            "None": "None"
-        }
-        state.live_sub_border_color = colors_map.get(val, "#ffffff")
-        config.save_config()
-        import core.ocr_engine as ocr_eng
-        ocr_eng.trigger_live_sub_redraw()
-
-    def on_enable_live_sub_edit(self):
-        state.region_lock = False
-        config.save_config()
-        if state.out_instance:
-            state.ui_queue.put(lambda: state.out_instance.enable_edit_mode())
-        log_sys("[INFO] [Live] Live box edit mode opened.")
-
-    def on_reset_live_sub_geom(self):
-        screen = QApplication.primaryScreen().geometry()
-        screen_w = screen.width()
-        screen_h = screen.height()
-        default_w = 800
-        default_h = 120
-        default_x = (screen_w - default_w) // 2
-        default_y = screen_h - default_h - 100
-        state.live_sub_geom = [default_x, default_y, default_w, default_h]
-        config.save_config()
-        log_sys(f"[INFO] [Live] Area reset: {state.live_sub_geom}")
-        if state.out_instance:
-            state.ui_queue.put(lambda: state.out_instance.enable_edit_mode())
+    def on_reset_box_overlay_geom(self):
+        svc = getattr(state, "box_overlay_instance", None)
+        if svc is not None:
+            svc.reset_geometry()
+        else:
+            state.box_overlay_geom = [560, 760, 800, 160]
+            import config
+            config.save_config()
+        if self.main_window and hasattr(self.main_window, "sync_box_overlay_ui"):
+            self.main_window.sync_box_overlay_ui()
+        log_sys(f"[INFO] [BoxOverlay] Geometry reset: {state.box_overlay_geom}")
 
     def _update_pm_desc(self, mode=None):
         if not hasattr(self, "lbl_pm_note"):

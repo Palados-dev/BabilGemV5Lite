@@ -1587,6 +1587,9 @@ class LunaHookPage(BasePage):
                 self.lunahook_select_region_btn.show()
             if getattr(state, "luna_out_instance", None):
                 state.luna_out_instance.hide_overlay()
+            box_svc = getattr(state, "box_overlay_instance", None)
+            if box_svc is not None and box_svc.is_running():
+                box_svc.hide()
         else:
             if hasattr(self, "textractor_edit_box_btn"):
                 self.textractor_edit_box_btn.show()
@@ -1655,6 +1658,13 @@ class LunaHookPage(BasePage):
                 state.ui_queue.put(lambda: state.overlay_instance.show_message("Luna Inpaint Bölge Seçimi İptal Edildi"))
 
     def on_textractor_edit_box_clicked(self):
+        if getattr(state, "box_overlay_enabled", True):
+            from core.box_overlay_service import get_box_overlay_service
+            state.box_overlay_locked = False
+            import config
+            config.save_config()
+            get_box_overlay_service().show_preview()
+            return
         if getattr(state, "luna_out_instance", None):
             state.luna_out_instance.enable_edit_mode()
         elif getattr(state, "out_instance", None):

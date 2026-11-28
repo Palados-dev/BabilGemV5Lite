@@ -1,0 +1,187 @@
+<Window x:Class="BabilBoxOverlay.Windows.BacklogPopupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="540"
+        Height="410"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        AllowsTransparency="False"
+        Background="Transparent"
+        Topmost="True"
+        ShowActivated="False"
+        ShowInTaskbar="False"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Border Background="{DynamicResource ThemePopupBgBrush}"
+            BorderBrush="{DynamicResource ThemeBorderLightBrush}"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="10">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Header -->
+            <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                <Button x:Name="CloseButton"
+                        DockPanel.Dock="Right"
+                        Style="{StaticResource OverlayPillButtonStyle}"
+                        Width="24"
+                        Height="24"
+                        Padding="0"
+                        Content="✕"
+                        Click="OnCloseClick" />
+                <Button x:Name="ClearButton"
+                        DockPanel.Dock="Right"
+                        Style="{StaticResource OverlayPillButtonStyle}"
+                        Margin="0,0,6,0"
+                        Content="Clear"
+                        Click="OnClearClick" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="HeaderTitleText"
+                               Text="Translation Backlog"
+                               FontSize="12.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource ThemeTextBrush}" />
+                    <TextBlock x:Name="CountBadgeText"
+                               Text="(0)"
+                               Margin="6,0,0,0"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource ThemeTextMutedBrush}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Search filter -->
+            <Border x:Name="SearchBorder"
+                    Grid.Row="1"
+                    Background="{DynamicResource ThemeInputBgBrush}"
+                    BorderBrush="{DynamicResource ThemeBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="8,4"
+                    Margin="0,0,0,8">
+                <Grid>
+                    <TextBlock x:Name="SearchPlaceholder"
+                               Text="Search translations..."
+                               FontSize="11.5"
+                               Foreground="{DynamicResource ThemeTextMutedBrush}"
+                               IsHitTestVisible="False"
+                               VerticalAlignment="Center" />
+                    <TextBox x:Name="SearchBox"
+                             ContextMenu="{x:Null}"
+                             Background="Transparent"
+                             Foreground="{DynamicResource ThemeTextBrush}"
+                             CaretBrush="{DynamicResource ThemeAccentBrush}"
+                             BorderThickness="0"
+                             FontSize="11.5"
+                             TextChanged="OnSearchTextChanged" />
+                </Grid>
+            </Border>
+
+            <!-- Backlog list -->
+            <ListBox x:Name="EntriesListBox"
+                     Grid.Row="2"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     Padding="0"
+                     Focusable="False"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.CanContentScroll="True"
+                     VirtualizingPanel.IsVirtualizing="True"
+                     VirtualizingPanel.VirtualizationMode="Recycling"
+                     VirtualizingPanel.ScrollUnit="Pixel">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Margin" Value="0" />
+                        <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="BorderThickness" Value="0" />
+                        <Setter Property="Focusable" Value="False" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="{DynamicResource ThemeCardBrush}"
+                                BorderBrush="{DynamicResource ThemeBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="7"
+                                Padding="10,8"
+                                Margin="0,0,0,7">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button x:Name="CopyEntryButton"
+                                                Style="{StaticResource OverlayPillButtonStyle}"
+                                                Height="20"
+                                                FontSize="10"
+                                                Padding="6,0"
+                                                Margin="0,0,4,0"
+                                                Content="Copy"
+                                                Tag="{Binding}"
+                                                Loaded="OnCopyButtonLoaded"
+                                                DataContextChanged="OnCopyButtonDataContextChanged"
+                                                Click="OnCopyEntryClick" />
+                                        <Button Style="{StaticResource OverlayPillButtonStyle}"
+                                                Height="20"
+                                                FontSize="10"
+                                                Padding="6,0"
+                                                Content="Show"
+                                                Tag="{Binding}"
+                                                Click="OnSelectEntryClick" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Background="{DynamicResource ThemeGreenDimBrush}"
+                                                BorderBrush="{DynamicResource ThemeGreenBrush}"
+                                                BorderThickness="0.8"
+                                                CornerRadius="4"
+                                                Padding="5,1"
+                                                Margin="0,0,6,0">
+                                            <TextBlock Text="{Binding Id, StringFormat=#{0}}"
+                                                       FontSize="10"
+                                                       FontWeight="Bold"
+                                                       Foreground="{DynamicResource ThemeGreenBrush}" />
+                                        </Border>
+                                        <TextBlock Text="{Binding Timestamp}"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock Grid.Row="1"
+                                           Text="{Binding Text}"
+                                           TextWrapping="Wrap"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource ThemeTextBrush}"
+                                           Cursor="Hand"
+                                           Tag="{Binding}"
+                                           MouseLeftButtonUp="OnEntryTextClick" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+    </Border>
+</Window>

@@ -94,6 +94,7 @@ def save_config():
         "live_sub_box_style": getattr(state, "live_sub_box_style", "Brackets"),
         "live_subtitle_font_size": getattr(state, "live_subtitle_font_size", 20),
         "live_sub_keep_visible": getattr(state, "live_sub_keep_visible", False),
+        "live_sub_tsuki_mode": bool(getattr(state, "live_sub_tsuki_mode", False)),
         "chrome_path": getattr(state, "chrome_path", ""),
         "auto_start_chrome": getattr(state, "auto_start_chrome", False),
         "chrome_daemon_mode": getattr(state, "chrome_daemon_mode", True),
@@ -191,7 +192,23 @@ def save_config():
         "local_models_dir": getattr(state, "local_models_dir", ""),
         "local_active_model": getattr(state, "local_active_model", "Hy-MT3-1.8B-Q4_K_M.gguf"),
         "local_gpu_layers": getattr(state, "local_gpu_layers", -1),
-        "auto_load_local_model": getattr(state, "auto_load_local_model", False)
+        "auto_load_local_model": getattr(state, "auto_load_local_model", False),
+        "box_overlay_enabled": bool(getattr(state, "box_overlay_enabled", True)),
+        "box_overlay_mode": getattr(state, "box_overlay_mode", "bar_bottom"),
+        "box_overlay_geom": list(getattr(state, "box_overlay_geom", [560, 760, 800, 160])),
+        "box_overlay_locked": bool(getattr(state, "box_overlay_locked", False)),
+        "box_overlay_bg_opacity": float(getattr(state, "box_overlay_bg_opacity", 0.78)),
+        "box_overlay_text_opacity": float(getattr(state, "box_overlay_text_opacity", 1.0)),
+        "box_overlay_font_family": getattr(state, "box_overlay_font_family", "Segoe UI"),
+        "box_overlay_font_size": int(getattr(state, "box_overlay_font_size", 22)),
+        "box_overlay_bar_visibility": getattr(state, "box_overlay_bar_visibility", "peek_line"),
+        "box_overlay_bar_hide_delay_ms": int(getattr(state, "box_overlay_bar_hide_delay_ms", 350)),
+        "box_overlay_font_bold": bool(getattr(state, "box_overlay_font_bold", False)),
+        "box_overlay_font_stroke": bool(getattr(state, "box_overlay_font_stroke", True)),
+        "box_overlay_text_align": getattr(state, "box_overlay_text_align", "center"),
+        "box_overlay_text_color": getattr(state, "box_overlay_text_color", ""),
+        "box_overlay_stroke_color": getattr(state, "box_overlay_stroke_color", ""),
+        "box_overlay_dynamic_expand": bool(getattr(state, "box_overlay_dynamic_expand", True))
     }
     try:
         with open(target_file, "w", encoding="utf-8") as f:
@@ -343,7 +360,7 @@ def load_config():
                 state.live_subtitle_mode = False
                 state.live_inpaint_mode = False
                 state.auto_mode = False
-                state.live_sub_tsuki_mode = False
+                state.live_sub_tsuki_mode = bool(data.get("live_sub_tsuki_mode", False))
                 state.bg_clean_enabled = False
                 state.cv2_cache_enabled = False
                 saved_hooks = data.get("lunahook_saved_hooks", data.get("textractor_saved_hooks", {}))
@@ -396,6 +413,30 @@ def load_config():
                 state.local_vram_status = "unloaded"
                 state.local_loaded_model_name = ""
                 state.auto_load_local_model = data.get("auto_load_local_model", False)
+
+                state.box_overlay_enabled = bool(data.get("box_overlay_enabled", True))
+                raw_box_mode = str(data.get("box_overlay_mode", "bar_bottom")).strip().lower()
+                state.box_overlay_mode = raw_box_mode if raw_box_mode in ("bar_top", "bar_bottom", "box") else "bar_bottom"
+                raw_box_geom = data.get("box_overlay_geom", [560, 760, 800, 160])
+                if isinstance(raw_box_geom, (list, tuple)) and len(raw_box_geom) == 4:
+                    state.box_overlay_geom = [int(raw_box_geom[0]), int(raw_box_geom[1]), int(raw_box_geom[2]), int(raw_box_geom[3])]
+                else:
+                    state.box_overlay_geom = [560, 760, 800, 160]
+                state.box_overlay_locked = bool(data.get("box_overlay_locked", False))
+                state.box_overlay_bg_opacity = max(0.0, min(1.0, float(data.get("box_overlay_bg_opacity", 0.78))))
+                state.box_overlay_text_opacity = max(0.05, min(1.0, float(data.get("box_overlay_text_opacity", 1.0))))
+                state.box_overlay_font_family = str(data.get("box_overlay_font_family", "Segoe UI") or "Segoe UI")
+                state.box_overlay_font_size = max(10, min(72, int(data.get("box_overlay_font_size", 22))))
+                raw_bar_vis = str(data.get("box_overlay_bar_visibility", "peek_line")).strip().lower()
+                state.box_overlay_bar_visibility = raw_bar_vis if raw_bar_vis in ("always", "peek_line", "auto_hide") else "peek_line"
+                state.box_overlay_bar_hide_delay_ms = max(100, min(3000, int(data.get("box_overlay_bar_hide_delay_ms", 350))))
+                state.box_overlay_font_bold = bool(data.get("box_overlay_font_bold", False))
+                state.box_overlay_font_stroke = bool(data.get("box_overlay_font_stroke", True))
+                raw_align = str(data.get("box_overlay_text_align", "center")).strip().lower()
+                state.box_overlay_text_align = raw_align if raw_align in ("center", "left") else "center"
+                state.box_overlay_text_color = str(data.get("box_overlay_text_color", "") or "")
+                state.box_overlay_stroke_color = str(data.get("box_overlay_stroke_color", "") or "")
+                state.box_overlay_dynamic_expand = bool(data.get("box_overlay_dynamic_expand", True))
 
                 
                 if "global_binds" in data:

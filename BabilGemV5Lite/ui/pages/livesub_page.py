@@ -178,8 +178,58 @@ class LiveSubPage(BasePage):
         
         self.card_live_style.body_layout.addStretch()
         scroll_layout.addWidget(self.card_live_style, 0, 1)
-        
-        
+
+        # Quick BabilBoxOverlay Card (synced with ToolsPage & C# overlay strip)
+        self.card_livesub_box_overlay = self._card(scroll_content, tr("box_overlay_section_title"))
+        self.lbl_livesub_box_hint = QLabel(tr("box_overlay_section_hint"))
+        self.lbl_livesub_box_hint.setWordWrap(True)
+        self.lbl_livesub_box_hint.setStyleSheet(f"font-size: 11px; color: {C['text_dim']}; margin-bottom: 4px;")
+        self.card_livesub_box_overlay.body_layout.addWidget(self.lbl_livesub_box_hint)
+
+        box_row = QWidget()
+        box_row_lay = QHBoxLayout(box_row)
+        box_row_lay.setContentsMargins(0, 2, 0, 0)
+        box_row_lay.setSpacing(10)
+
+        self.lbl_livesub_box_mode = QLabel(tr("box_overlay_layout_lbl"))
+        box_row_lay.addWidget(self.lbl_livesub_box_mode)
+        self.live_box_mode_combo = QComboBox()
+        self.live_box_mode_combo.currentIndexChanged.connect(self.on_live_box_mode_change)
+        box_row_lay.addWidget(self.live_box_mode_combo)
+
+        box_row_lay.addSpacing(8)
+        self.lbl_livesub_box_vis = QLabel(tr("box_overlay_vis_lbl"))
+        box_row_lay.addWidget(self.lbl_livesub_box_vis)
+        self.live_box_vis_combo = QComboBox()
+        self.live_box_vis_combo.currentIndexChanged.connect(self.on_live_box_vis_change)
+        box_row_lay.addWidget(self.live_box_vis_combo)
+        box_row_lay.addStretch()
+
+        self._live_box_preview_active = False
+        self.btn_live_box_preview = QPushButton(tr("box_overlay_btn_preview"))
+        self.btn_live_box_preview.setObjectName("PrimaryBtn")
+        self.btn_live_box_preview.setCursor(Qt.PointingHandCursor)
+        self.btn_live_box_preview.clicked.connect(self.on_live_box_preview_toggle)
+        box_row_lay.addWidget(self.btn_live_box_preview)
+
+        self.btn_live_box_reset = QPushButton(tr("box_overlay_btn_reset"))
+        self.btn_live_box_reset.setObjectName("DangerBtn")
+        self.btn_live_box_reset.setCursor(Qt.PointingHandCursor)
+        self.btn_live_box_reset.clicked.connect(self.on_live_box_reset_geom)
+        box_row_lay.addWidget(self.btn_live_box_reset)
+
+        self.card_livesub_box_overlay.body_layout.addWidget(box_row)
+
+        self.live_box_dynamic_expand_cb = QCheckBox(tr("box_overlay_dynamic_expand_cb"))
+        self.live_box_dynamic_expand_cb.setChecked(bool(getattr(state, "box_overlay_dynamic_expand", True)))
+        self.live_box_dynamic_expand_cb.stateChanged.connect(self.on_live_box_dynamic_expand_change)
+        self.card_livesub_box_overlay.body_layout.addWidget(self.live_box_dynamic_expand_cb)
+
+        scroll_layout.addWidget(self.card_livesub_box_overlay, 1, 0, 1, 2)
+
+        self._populate_box_overlay_combos()
+        self.sync_box_overlay_ui()
+
         scroll.setWidget(scroll_content)
         layout.addWidget(scroll)
 
@@ -219,7 +269,24 @@ class LiveSubPage(BasePage):
             self.live_stroke_cb.setText(tr("cb_text_stroke"))
             self.live_stroke_cb.setToolTip(tr("tt_text_stroke"))
         if hasattr(self, "lbl_live_font_size_title"): self.lbl_live_font_size_title.setText(tr("lbl_text_size"))
-        
+
+        if hasattr(self, "card_livesub_box_overlay") and self.card_livesub_box_overlay.hdr_label:
+            self.card_livesub_box_overlay.hdr_label.setText(tr("box_overlay_section_title"))
+        if hasattr(self, "lbl_livesub_box_hint"):
+            self.lbl_livesub_box_hint.setText(tr("box_overlay_section_hint"))
+        if hasattr(self, "lbl_livesub_box_mode"):
+            self.lbl_livesub_box_mode.setText(tr("box_overlay_layout_lbl"))
+        if hasattr(self, "lbl_livesub_box_vis"):
+            self.lbl_livesub_box_vis.setText(tr("box_overlay_vis_lbl"))
+        if hasattr(self, "btn_live_box_preview"):
+            self.btn_live_box_preview.setText(tr("box_overlay_btn_preview"))
+        if hasattr(self, "btn_live_box_reset"):
+            self.btn_live_box_reset.setText(tr("box_overlay_btn_reset"))
+        if hasattr(self, "live_box_dynamic_expand_cb"):
+            self.live_box_dynamic_expand_cb.setText(tr("box_overlay_dynamic_expand_cb"))
+        self._populate_box_overlay_combos()
+        self.sync_box_overlay_ui()
+
 
     def apply_theme(self, theme_C=None):
         """Applies dynamic theme styling updates to LiveSubPage."""
@@ -232,11 +299,115 @@ class LiveSubPage(BasePage):
             self.lbl_live_ocr_delay.setStyleSheet(f"color: {C['cyan']}; font-weight: bold;")
         if hasattr(self, "lbl_live_font_size") and self.lbl_live_font_size:
             self.lbl_live_font_size.setStyleSheet(f"color: {C['cyan']}; font-weight: bold;")
+        if hasattr(self, "lbl_livesub_box_hint") and self.lbl_livesub_box_hint:
+            self.lbl_livesub_box_hint.setStyleSheet(f"font-size: 11px; color: {C['text_dim']}; margin-bottom: 4px;")
+
+    def _populate_box_overlay_combos(self):
+        """Populate synced quick BoxOverlay combo boxes."""
+        if hasattr(self, "live_box_mode_combo"):
+            self.live_box_mode_combo.blockSignals(True)
+            self.live_box_mode_combo.clear()
+            for label, val in [
+                (tr("box_overlay_mode_bar_bottom"), "bar_bottom"),
+                (tr("box_overlay_mode_bar_top"), "bar_top"),
+                (tr("box_overlay_mode_box"), "box"),
+            ]:
+                self.live_box_mode_combo.addItem(label, val)
+            self.live_box_mode_combo.blockSignals(False)
+
+        if hasattr(self, "live_box_vis_combo"):
+            self.live_box_vis_combo.blockSignals(True)
+            self.live_box_vis_combo.clear()
+            for label, val in [
+                (tr("box_overlay_vis_peek"), "peek_line"),
+                (tr("box_overlay_vis_auto_hide"), "auto_hide"),
+                (tr("box_overlay_vis_always"), "always"),
+            ]:
+                self.live_box_vis_combo.addItem(label, val)
+            self.live_box_vis_combo.blockSignals(False)
+
+    def sync_box_overlay_ui(self):
+        """Synchronize LiveSubPage BoxOverlay controls from shared state."""
+        if hasattr(self, "live_box_mode_combo"):
+            self.live_box_mode_combo.blockSignals(True)
+            idx = self.live_box_mode_combo.findData(getattr(state, "box_overlay_mode", "bar_bottom"))
+            self.live_box_mode_combo.setCurrentIndex(idx if idx >= 0 else 0)
+            self.live_box_mode_combo.blockSignals(False)
+
+        if hasattr(self, "live_box_vis_combo"):
+            self.live_box_vis_combo.blockSignals(True)
+            idx = self.live_box_vis_combo.findData(getattr(state, "box_overlay_bar_visibility", "peek_line"))
+            self.live_box_vis_combo.setCurrentIndex(idx if idx >= 0 else 0)
+            self.live_box_vis_combo.blockSignals(False)
+
+        if hasattr(self, "live_box_dynamic_expand_cb"):
+            self.live_box_dynamic_expand_cb.blockSignals(True)
+            self.live_box_dynamic_expand_cb.setChecked(bool(getattr(state, "box_overlay_dynamic_expand", True)))
+            self.live_box_dynamic_expand_cb.blockSignals(False)
+
+    def _commit_live_box_overlay_change(self):
+        config.save_config()
+        svc = getattr(state, "box_overlay_instance", None)
+        if svc is not None and svc.is_running():
+            svc.sync_config()
+        if self.main_window and hasattr(self.main_window, "sync_box_overlay_ui"):
+            self.main_window.sync_box_overlay_ui()
+
+    def on_live_box_mode_change(self, _index):
+        mode = self.live_box_mode_combo.currentData()
+        if mode in ("bar_bottom", "bar_top", "box"):
+            state.box_overlay_mode = mode
+            self._commit_live_box_overlay_change()
+
+    def on_live_box_vis_change(self, _index):
+        vis = self.live_box_vis_combo.currentData()
+        if vis in ("peek_line", "auto_hide", "always"):
+            state.box_overlay_bar_visibility = vis
+            self._commit_live_box_overlay_change()
+
+    def on_live_box_dynamic_expand_change(self, state_val):
+        state.box_overlay_dynamic_expand = (state_val == 2 or state_val is True)
+        self._commit_live_box_overlay_change()
+
+    def on_live_box_preview_toggle(self):
+        svc = getattr(state, "box_overlay_instance", None)
+        if self._live_box_preview_active:
+            if svc is not None and svc.is_running():
+                svc.hide()
+            self._live_box_preview_active = False
+            return
+
+        if svc is None:
+            from core.box_overlay_service import BoxOverlayService
+            svc = BoxOverlayService(app_instance=self.main_window)
+            state.box_overlay_instance = svc
+        if not svc.is_running():
+            if not svc.start(timeout=8.0, start_visible=True):
+                log_sys("[WARN] [BoxOverlay] Could not start BabilBoxOverlay for preview.")
+                return
+        svc.sync_config(visible=True)
+        svc.show_preview()
+        self._live_box_preview_active = True
+
+    def on_live_box_reset_geom(self):
+        svc = getattr(state, "box_overlay_instance", None)
+        if svc is not None:
+            svc.reset_geometry()
+        else:
+            state.box_overlay_geom = [560, 760, 800, 160]
+            config.save_config()
+        if self.main_window and hasattr(self.main_window, "sync_box_overlay_ui"):
+            self.main_window.sync_box_overlay_ui()
+        log_sys(f"[INFO] [BoxOverlay] Geometry reset: {state.box_overlay_geom}")
 
     def on_live_subtitle_cb(self):
         state.live_subtitle_mode = self.live_subtitle_cb.isChecked()
         config.save_config()
         self.update_status()
+        if not state.live_subtitle_mode:
+            box_svc = getattr(state, "box_overlay_instance", None)
+            if box_svc is not None and box_svc.is_running():
+                box_svc.hide()
         if state.out_instance:
             state.ui_queue.put(lambda: state.out_instance.update_window_flags())
             if not state.live_subtitle_mode:
@@ -249,8 +420,10 @@ class LiveSubPage(BasePage):
         reset_ocr_translation_caches()
         if state.out_instance:
             state.ui_queue.put(lambda: state.out_instance.hide())
-            
         if new_val:
+            box_svc = getattr(state, "box_overlay_instance", None)
+            if box_svc is not None and box_svc.is_running():
+                box_svc.hide()
             # Enable Live Mode when Live Inpaint is toggled on
             if not state.live_subtitle_mode:
                 state.live_subtitle_mode = True
@@ -280,8 +453,14 @@ class LiveSubPage(BasePage):
         state.live_sub_tsuki_mode = self.live_tsuki_mode_cb.isChecked()
         config.save_config()
         state.tsuki_buffer = []
+        state.tsuki_n = ""
+        state.tsuki_tr = ""
         if not state.live_sub_keep_visible:
-            if state.out_instance:
+            if not getattr(state, "live_inpaint_mode", False):
+                box_svc = getattr(state, "box_overlay_instance", None)
+                if box_svc is not None and box_svc.is_running():
+                    box_svc.hide()
+            elif state.out_instance:
                 state.ui_queue.put(lambda: state.out_instance.hide())
         else:
             import core.ocr_engine as ocr_eng

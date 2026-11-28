@@ -1,54 +1,113 @@
 import time
 
+def _is_box_overlay_route(force_box=False):
+    import state
+    if not getattr(state, "box_overlay_enabled", True):
+        return False
+    if getattr(state, "live_inpaint_mode", False):
+        return False
+    if (getattr(state, "lunahook_mode", False) or getattr(state, "textractor_mode", False)) and getattr(state, "lunahook_render_mode", "box") == "inpaint" and not force_box:
+        return False
+    return bool(
+        force_box
+        or getattr(state, "live_subtitle_mode", False)
+        or getattr(state, "is_box_translate", False)
+        or not getattr(state, "use_cv2_inpaint", True)
+    )
+
+
+def _resolve_latest_box_text():
+    import state
+    last_tr = getattr(state, "last_turkish_translation", "")
+    if not last_tr:
+        cached_data = getattr(state, "last_live_translation_data", None)
+        if cached_data and isinstance(cached_data, tuple) and len(cached_data) > 1:
+            if isinstance(cached_data[1], str):
+                last_tr = cached_data[1]
+            elif isinstance(cached_data[1], list) and cached_data[1]:
+                last_tr = " ".join(str(x) for x in cached_data[1] if x)
+    if not last_tr:
+        last_tr = getattr(state, "last_translated_text", "")
+    return str(last_tr or "").strip()
+
+
 def _route_show_overlay(img, force_box=False, trans_color="#fe01fe", custom_geom=None):
     import state
-    active_box = getattr(state, "active_box_type", "luna")
-    if force_box and active_box == "luna" and getattr(state, "luna_out_instance", None):
-        last_tr = getattr(state, "last_turkish_translation", "")
-        if not last_tr:
-            cached_data = getattr(state, "last_live_translation_data", None)
-            if cached_data and isinstance(cached_data, tuple) and len(cached_data) > 1:
-                if isinstance(cached_data[1], str):
-                    last_tr = cached_data[1]
-                elif isinstance(cached_data[1], list) and cached_data[1]:
-                    last_tr = " ".join(cached_data[1])
-        if not last_tr:
-            last_tr = getattr(state, "last_translated_text", "")
+    if _is_box_overlay_route(force_box=force_box):
+        last_tr = _resolve_latest_box_text()
         if last_tr:
             try:
-                state.luna_out_instance.show_text(last_tr)
-                if getattr(state, "out_instance", None):
-                    state.out_instance.hide()
-                return
-            except Exception: pass
+                from core.box_overlay_service import get_box_overlay_service
+                svc = get_box_overlay_service()
+                svc.sync_config()
+                svc.show_text(
+                    last_tr,
+                    source_text=getattr(state, "last_raw_ocr_text", ""),
+                    entry_id=getattr(state, "trans_counter", 0),
+                )
+            except Exception:
+                pass
+        if getattr(state, "out_instance", None):
+            try:
+                state.out_instance.hide()
+            except Exception:
+                pass
+        if getattr(state, "luna_out_instance", None):
+            try:
+                state.luna_out_instance.hide_overlay()
+            except Exception:
+                pass
+        return
+
     if getattr(state, "out_instance", None):
         try:
             state.out_instance.show(img, force_box=force_box, trans_color=trans_color, custom_geom=custom_geom)
             if force_box and getattr(state, "luna_out_instance", None):
                 state.luna_out_instance.hide_overlay()
-        except Exception: pass
+        except Exception:
+            pass
+
 
 def _route_hide_overlay():
     import state
     state.lunahook_inpaint_visible = False
     state.lunahook_box_visible = False
+    box_svc = getattr(state, "box_overlay_instance", None)
+    if box_svc is not None:
+        try:
+            if hasattr(box_svc, "is_running") and box_svc.is_running():
+                box_svc.hide()
+        except Exception:
+            pass
     if getattr(state, "out_instance", None):
         try:
             if hasattr(state.out_instance, "hide_overlay"):
                 state.out_instance.hide_overlay()
             else:
                 state.out_instance.hide()
-        except Exception: pass
+        except Exception:
+            pass
     if getattr(state, "luna_out_instance", None):
         try:
             state.luna_out_instance.hide_overlay()
-        except Exception: pass
+        except Exception:
+            pass
+
 
 def _route_show_placeholder():
     import state
+    if getattr(state, "box_overlay_enabled", True):
+        try:
+            from core.box_overlay_service import get_box_overlay_service
+            get_box_overlay_service().show_preview()
+            return
+        except Exception:
+            pass
     if getattr(state, "out_instance", None):
-        try: state.out_instance.show_placeholder()
-        except: pass
+        try:
+            state.out_instance.show_placeholder()
+        except Exception:
+            pass
 
 import threading
 lunahook_render_lock = threading.RLock()
@@ -1383,19 +1442,23 @@ def process_translation_overlay(original_img, ocr_data, translated_blocks=None):
     is_box_mode = (getattr(state, "is_box_translate", False) or not getattr(state, "use_cv2_inpaint", True)) and not is_live_inpaint
     
     if (is_live_mode or is_box_mode) and not is_live_inpaint:
-        geom = getattr(state, "live_sub_geom", None)
-        if not geom:
-            geom = [560, 800, 800, 120]
-            state.live_sub_geom = geom
-        x1, y1, w, h = geom
-        bg_mode = getattr(state, "live_sub_bg_mode", "Semi-Transparent")
-        if bg_mode == "Blur":
-            bg_img = capture_screen(region=(x1, y1, x1 + w, y1 + h), hide_overlays=False)
-            if bg_img is None:
-                bg_img = np.zeros((h, w, 3), dtype=np.uint8)
-            original_img = bg_img
+        if getattr(state, "box_overlay_enabled", True):
+            if original_img is None:
+                original_img = np.zeros((160, 800, 3), dtype=np.uint8)
         else:
-            original_img = np.zeros((h, w, 3), dtype=np.uint8)
+            geom = getattr(state, "live_sub_geom", None)
+            if not geom:
+                geom = [560, 800, 800, 120]
+                state.live_sub_geom = geom
+            x1, y1, w, h = geom
+            bg_mode = getattr(state, "live_sub_bg_mode", "Semi-Transparent")
+            if bg_mode == "Blur":
+                bg_img = capture_screen(region=(x1, y1, x1 + w, y1 + h), hide_overlays=False)
+                if bg_img is None:
+                    bg_img = np.zeros((h, w, 3), dtype=np.uint8)
+                original_img = bg_img
+            else:
+                original_img = np.zeros((h, w, 3), dtype=np.uint8)
 
     if original_img is None:
         return None
@@ -1615,7 +1678,31 @@ def process_translation_overlay(original_img, ocr_data, translated_blocks=None):
             tr_out = " ".join([tb.strip() for tb in translated_blocks if tb.strip()]) if translated_blocks else (translated_full if 'translated_full' in locals() else "")
             if tr_out and not tr_out.startswith("[Sistem]") and not tr_out.startswith("[System]"):
                 log_trans(tr_out)
-    
+
+    if (is_live_mode or is_box_mode) and not is_live_inpaint and getattr(state, "box_overlay_enabled", True):
+        from core.box_overlay_service import get_box_overlay_service
+        tr_out = " ".join([str(tb).strip() for tb in (translated_blocks or []) if str(tb).strip()])
+        if tr_out:
+            state.last_turkish_translation = tr_out
+        state.last_live_translation_data = (ocr_data, translated_blocks or [])
+        if getattr(state, "out_instance", None):
+            try:
+                state.ui_queue.put(lambda: state.out_instance.hide())
+            except Exception:
+                pass
+        if getattr(state, "luna_out_instance", None):
+            try:
+                state.ui_queue.put(lambda: state.luna_out_instance.hide_overlay())
+            except Exception:
+                pass
+        svc = get_box_overlay_service()
+        svc.sync_config()
+        if tr_out:
+            svc.show_text(tr_out, source_text=raw_full, entry_id=getattr(state, "trans_counter", 0))
+        elif not getattr(state, "live_sub_keep_visible", False):
+            svc.hide()
+        return None
+
     img_h, img_w = original_img.shape[:2]
     
     if is_live_mode or is_box_mode:
@@ -1821,20 +1908,25 @@ def release_ocr_and_inpaint_vram():
 
 def render_text_to_luna_box(translated_text, seq_id=None):
     """
-    Renders pure text into the dedicated LunaHook Semi-Transparent Glassmorphic Subtitle Box
-    using state.lunahook_box_geom, per-pixel alpha, gradients, and high-contrast typography.
+    Renders pure text into the C# BabilBoxOverlay (or injected test double)
+    with sequence-ID ordering protection.
     """
     if seq_id is not None and seq_id != getattr(state, "lunahook_current_sequence_id", seq_id):
         return
 
     if not translated_text or not translated_text.strip():
+        state.lunahook_box_visible = False
         if getattr(state, "luna_out_instance", None):
             state.ui_queue.put(lambda: state.luna_out_instance.hide_overlay())
+        box_svc = getattr(state, "box_overlay_instance", None)
+        if box_svc is not None and box_svc.is_running():
+            box_svc.hide()
         return
 
     clean_text = translated_text.strip()
     state.lunahook_box_visible = True
     state.lunahook_inpaint_visible = False
+
     if getattr(state, "luna_out_instance", None):
         def _show_box(t=clean_text, s_id=seq_id):
             if s_id is not None and s_id != getattr(state, "lunahook_current_sequence_id", s_id):
@@ -1843,7 +1935,22 @@ def render_text_to_luna_box(translated_text, seq_id=None):
             state.lunahook_inpaint_visible = False
             state.luna_out_instance.show_text(t)
         state.ui_queue.put(_show_box)
-    elif getattr(state, "out_instance", None):
+        return
+
+    if getattr(state, "box_overlay_enabled", True):
+        if getattr(state, "out_instance", None):
+            state.ui_queue.put(lambda: state.out_instance.hide())
+        from core.box_overlay_service import get_box_overlay_service
+        svc = get_box_overlay_service()
+        svc.sync_config()
+        svc.show_text(
+            clean_text,
+            source_text=getattr(state, "last_lunahook_orig_text", ""),
+            entry_id=getattr(state, "trans_counter", 0),
+        )
+        return
+
+    if getattr(state, "out_instance", None):
         def _show_fallback_box(t=clean_text, s_id=seq_id):
             if s_id is not None and s_id != getattr(state, "lunahook_current_sequence_id", s_id):
                 return
@@ -2390,16 +2497,13 @@ def render_lunahook_inpaint(translated_text, is_stage2=False, seq_id=None, is_on
 
 def render_text_to_sub_box(translated_text):
     """
-    Renders pure text into the Box Translate (Subtitle Box) overlay using state.live_sub_geom,
-    applying current box style, background mode, and typography without requiring OCR.
+    Renders pure text into the Box Translate overlay, routing through C# BabilBoxOverlay when enabled.
     """
     if not translated_text or not translated_text.strip():
-        if getattr(state, "out_instance", None):
-            state.ui_queue.put(lambda: _route_hide_overlay())
+        _route_hide_overlay()
         return
 
-    active_box = getattr(state, "active_box_type", "luna")
-    if active_box == "luna":
+    if getattr(state, "box_overlay_enabled", True) or getattr(state, "active_box_type", "luna") == "luna":
         render_text_to_luna_box(translated_text)
         if getattr(state, "out_instance", None):
             state.ui_queue.put(lambda: state.out_instance.hide())
@@ -2452,6 +2556,15 @@ def render_text_to_sub_box(translated_text):
 
 def trigger_live_sub_redraw():
     """Redraws the live subtitle box immediately when dragged, resized, or setting changes."""
+    if getattr(state, "box_overlay_enabled", True) and not getattr(state, "live_inpaint_mode", False):
+        box_svc = getattr(state, "box_overlay_instance", None)
+        if box_svc is not None and box_svc.is_running():
+            box_svc.sync_config()
+            last_tr = _resolve_latest_box_text()
+            if last_tr:
+                box_svc.show_text(last_tr, entry_id=getattr(state, "trans_counter", 0))
+            return
+
     active_box = getattr(state, "active_box_type", "luna")
     if getattr(state, "textractor_mode", False) or getattr(state, "lunahook_mode", False) or active_box == "luna":
         last_tr = getattr(state, "last_turkish_translation", "")
@@ -2603,8 +2716,7 @@ def background_worker_loop():
                                         except Exception:
                                             pass
                                     else:
-                                        if state.out_instance:
-                                            state.ui_queue.put(lambda: _route_hide_overlay())
+                                        state.ui_queue.put(lambda: _route_hide_overlay())
                                     _process_words_for_learning("", force=True)
                                     state.last_raw_ocr_text = ""
                                     state.last_auto_text = ""
@@ -2784,8 +2896,8 @@ def translate_now():
         _translate_start_time = time.time()
         
         try:
-            # Reset all translation and background caches during manual translation
-            reset_ocr_translation_caches()
+            # Reset OCR caches while keeping New Text (tsuki) baseline across manual translations
+            reset_ocr_translation_caches(preserve_tsuki=bool(getattr(state, "live_sub_tsuki_mode", False)))
 
             ocr_region = state.profiles.get(state.current_profile_id, {}).get("region")
             if not ocr_region:
@@ -2837,6 +2949,8 @@ def translate_now():
                 log_sys(f"[Process] Translation complete ({elapsed:.2f}s).")
             else:
                 log_sys("[WARN] [Manual] No text found to process.")
+                state.tsuki_n = ""
+                state.tsuki_tr = ""
                 _process_words_for_learning("", force=True)
                 state.ui_queue.put(lambda: _route_hide_overlay())
                 if (state.bg_clean_enabled or getattr(state, "cv2_cache_enabled", False)) and not getattr(state, "live_subtitle_mode", False):
@@ -2849,20 +2963,21 @@ def translate_now():
     
     threading.Thread(target=_do_translate, daemon=True).start()
 
-def reset_ocr_translation_caches():
-    """Completely resets all OCR, stability, background, and translation overlay caches."""
+def reset_ocr_translation_caches(preserve_tsuki=False):
+    """Resets OCR, stability, and background caches; clears New Text state unless preserved."""
     with getattr(state, "bg_clean_lock", __import__("contextlib").nullcontext()):
         state.acc_clean_bg = None
         state.acc_mask = None
     state.last_rendered_envelopes = None
     state.last_live_translation_data = None
-    state.last_turkish_translation = ""
+    if not preserve_tsuki:
+        state.last_turkish_translation = ""
+        state.tsuki_n = ""
+        state.tsuki_tr = ""
     state.last_raw_ocr_text = ""
     state.last_auto_text = ""
     state.last_translated_text = ""
     state.last_seen_text_clean = ""
-    state.tsuki_n = ""
-    state.tsuki_tr = ""
     state.stable_ticks = 0
     state.empty_ticks = 0
     state.live_inpaint_empty_ticks = 0

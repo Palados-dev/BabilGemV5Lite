@@ -193,13 +193,21 @@ luna_out_instance = None
 
 # C# BoxTranslate Overlay Panel Configuration (decoupled from OCR region_lock)
 box_overlay_enabled = True
-box_overlay_mode = "bar_top"           # "bar_top", "bar_bottom", or "box"
+box_overlay_mode = "bar_bottom"        # "bar_top", "bar_bottom", or "box"
 box_overlay_geom = [560, 760, 800, 160]
 box_overlay_locked = False             # Independent from state.region_lock
 box_overlay_bg_opacity = 0.78          # 0.0 - 1.0 (independent from text opacity)
 box_overlay_text_opacity = 1.0         # 0.05 - 1.0 (independent from bg opacity)
 box_overlay_font_family = "Segoe UI"
 box_overlay_font_size = 22
+box_overlay_bar_visibility = "peek_line"  # "always", "peek_line", or "auto_hide"
+box_overlay_bar_hide_delay_ms = 350    # 100 - 3000 ms
+box_overlay_font_bold = False
+box_overlay_font_stroke = True
+box_overlay_text_align = "center"      # "center" or "left"
+box_overlay_text_color = ""            # Optional #RRGGBB override; empty uses theme text
+box_overlay_stroke_color = ""          # Optional #RRGGBB override; empty uses auto contrast
+box_overlay_dynamic_expand = True      # Auto-expand overlay height to fit text at configured font size
 box_overlay_instance = None
 box_overlay_hwnds = []
 
