@@ -436,7 +436,7 @@ class DashboardPage(BasePage):
             import core.manga_aot_utils as manga_aot_utils
             manga_aot_utils.unload_manga_aot()
             log_sys("[System] AOT-GAN model cleared from VRAM.")
-        log_sys("[System] Inpaint: LaMa Inpainting (DirectML)")
+        log_sys("[System] Inpaint: LaMa Inpainting")
         if getattr(state, "lama_inpaint", None) is None:
             import core.lama_utils as lama_utils
             lama_utils.load_lama()

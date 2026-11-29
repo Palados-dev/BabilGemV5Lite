@@ -143,6 +143,10 @@ def main():
         int(state.live_inpaint_instance.winId()),
         int(state.overlay_instance.winId())
     ]
+    state.out_instance._hwnd_cache = state.cached_overlay_hwnds[0]
+    state.live_inpaint_instance._hwnd_cache = state.cached_overlay_hwnds[1]
+    state.overlay_instance._hwnd_cache = state.cached_overlay_hwnds[2]
+    state.overlay_noti_hwnd = state.cached_overlay_hwnds[2]
 
     # 5. Initialize background workers & AI engine pre-warming
     splash.set_status("splash_loading_workers", 84, "Hotkeys & Background Pipeline")

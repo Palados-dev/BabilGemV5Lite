@@ -133,7 +133,7 @@ screenshot_cg_png_compress_level = 6
 # Anime4K & Theater Mode Configuration
 anime4k_enabled = False
 anime4k_mode = "M"  # "S", "M", "L", "VL", "UL"
-anime4k_model = "anime4k-l"  # "anime4k-l", "anime4k-vl", "anime4k-ul", "anime4k-s", "anime4k-soft"
+anime4k_model = "cunny2-4x24"
 anime4k_fill_screen = True
 anime4k_scale_factor = 2.0
 anime4k_theater_active = False
@@ -142,7 +142,15 @@ anime4k_screenshot_upscale = True
 anime4k_prefer_gpu = True
 anime4k_target_title = ""
 anime4k_target_hwnd = None
-anime4k_fps_limit = 0  # 0 = Unlimited, 24 = 24 FPS, 30 = 30 FPS, 60 = 60 FPS
+anime4k_fps_limit = 0  # 0 = Unlimited, 20..144 = FPS cap
+upscale_profile = "good"
+upscale_engine_mode = "auto"
+upscale_cunny_denoise = False
+upscale_anime4k_480p = False
+upscale_scaleforce_2x = False
+upscale_resampler = "lanczos"
+upscale_cas_enabled = False
+upscale_cas_sharpness = 0.35
 
 current_mouse_binds = {}
 global_binds = {
@@ -155,6 +163,7 @@ global_binds = {
     "live_sub": "f8",
     "take_screenshot": "p",
     "toggle_anime4k_theater": "f11",
+    "toggle_borderless_fullscreen": "f10",
     "lunahook_dual_translate": "f9"
 }
 

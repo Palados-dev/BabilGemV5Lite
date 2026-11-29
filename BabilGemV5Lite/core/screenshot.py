@@ -362,7 +362,7 @@ def take_dual_screenshot():
                 
                 raw_path = os.path.join(raw_dir, f"{safe_title}_raw_{timestamp}.{ext}")
                 
-                # Check Anime4K Upscale for CG Mode
+                # Check Upscale for CG Mode
                 if getattr(state, "anime4k_enabled", False) or getattr(state, "anime4k_screenshot_upscale", False):
                     try:
                         import core.pyanime4k_service as py4k
@@ -375,9 +375,9 @@ def take_dual_screenshot():
                         if raw_img_np.shape[1] < target_w or raw_img_np.shape[0] < target_h:
                             raw_up = py4k.upscale_image(raw_img_np, target_w, target_h, model=model, fill_screen=fill)
                             raw_img = Image.fromarray(raw_up)
-                            log_sys(f"[INFO] [Screenshot] Anime4K AI CG Upscale applied ({target_w}x{target_h}, {model}).")
+                            log_sys(f"[INFO] [Screenshot] CG Upscale applied ({target_w}x{target_h}, {model}).")
                     except Exception as e:
-                        log_sys(f"[WARN] [Screenshot] Anime4K CG upscale failed: {e}")
+                        log_sys(f"[WARN] [Screenshot] CG upscale failed: {e}")
 
                 # Resolve CG effort/speed based on chosen format
                 if "webp" in fmt_key:
@@ -446,7 +446,7 @@ def take_dual_screenshot():
                 if processed_img is None:
                     processed_img = raw_img
 
-                # Check Anime4K Upscale for Screenshots
+                # Check Upscale for Screenshots
                 if getattr(state, "anime4k_enabled", False) or getattr(state, "anime4k_screenshot_upscale", False):
                     try:
                         import core.pyanime4k_service as py4k
@@ -466,9 +466,9 @@ def take_dual_screenshot():
                                 proc_np = np.array(processed_img)
                                 proc_up = py4k.upscale_image(proc_np, target_w, target_h, model=model, fill_screen=fill)
                                 processed_img = Image.fromarray(proc_up)
-                            log_sys(f"[INFO] [Screenshot] Anime4K AI Upscale applied ({target_w}x{target_h}, {model}).")
+                            log_sys(f"[INFO] [Screenshot] Upscale applied ({target_w}x{target_h}, {model}).")
                     except Exception as e:
-                        log_sys(f"[WARN] [Screenshot] Anime4K upscale failed: {e}")
+                        log_sys(f"[WARN] [Screenshot] Upscale failed: {e}")
                 
                 fmt_key = getattr(state, "screenshot_format", "webp_lossy")
                 quality = getattr(state, "screenshot_quality", 95)

@@ -17,7 +17,7 @@ from ui.components.dialogs import (
 from ui.components.actions import (
     get_key_display_name, switch_profile_by_id, toggle_translation_engine,
     toggle_auto_hide, toggle_bg_clean, toggle_input_lock, toggle_auto_mode,
-    apply_configured_keybindings
+    trigger_borderless_fullscreen, apply_configured_keybindings
 )
 
 __all__ = [
@@ -41,5 +41,6 @@ __all__ = [
     "toggle_bg_clean",
     "toggle_input_lock",
     "toggle_auto_mode",
+    "trigger_borderless_fullscreen",
     "apply_configured_keybindings",
 ]

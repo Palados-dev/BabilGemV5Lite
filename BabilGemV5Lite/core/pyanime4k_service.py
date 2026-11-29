@@ -96,11 +96,37 @@ def get_best_device():
     return 'cpu'
 
 PYANIME4K_MODEL_MAP = {
+    "anime4k-s": "acnet-hdn0",
+    "anime4k-soft": "acnet-hdn0",
     "anime4k-l": "acnet-hdn0",
     "anime4k-vl": "acnet-hdn1",
     "anime4k-ul": "acnet-hdn2",
-    "anime4k-s": "acnet-hdn0",
-    "anime4k-soft": "acnet-hdn0",
+    "anime4k-gan-s": "acnet-hdn0",
+    "anime4k-gan-m": "acnet-hdn1",
+    "anime4k-gan-l": "acnet-hdn2",
+    "anime4k-denoise-l": "acnet-hdn0",
+    "anime4k-denoise-vl": "acnet-hdn1",
+    "cunny2-veryfast": "acnet-hdn0",
+    "cunny2-faster": "acnet-hdn0",
+    "cunny2-fast": "acnet-hdn0",
+    "cunny2-3x12": "acnet-hdn0",
+    "cunny2-4x12": "acnet-hdn1",
+    "cunny2-4x16": "acnet-hdn1",
+    "cunny2-4x24": "acnet-hdn1",
+    "cunny2-4x32": "acnet-hdn2",
+    "cunny2-8x32": "acnet-hdn2",
+    "cunny-4x8": "acnet-hdn0",
+    "cunny-4x16": "acnet-hdn1",
+    "cunny-8x8": "acnet-hdn1",
+    "cunny-8x16": "acnet-hdn1",
+    "cunny-16x16": "acnet-hdn2",
+    "cunny-4x8-dn": "acnet-hdn0",
+    "cunny-4x16-dn": "acnet-hdn1",
+    "cunny-8x8-dn": "acnet-hdn1",
+    "cunny-8x16-dn": "acnet-hdn1",
+    "cunny-16x16-dn": "acnet-hdn2",
+    "fsrcnnx": "acnet-hdn0",
+    "fsrcnnx-lineart": "acnet-hdn0",
     "lossless-large": "acnet-hdn0",
 }
 
@@ -108,7 +134,10 @@ def get_processor(model="anime4k-l"):
     global _processor_cache
     if not _ensure_imported():
         return None
-    actual_model = PYANIME4K_MODEL_MAP.get(model, model)
+    actual_model = PYANIME4K_MODEL_MAP.get(model)
+    if actual_model is None:
+        raw_name = str(model or "").strip().lower()
+        actual_model = model if raw_name.startswith(("acnet", "arnet")) else "acnet-hdn0"
     dev = get_best_device()
     key = (dev, actual_model)
     if key not in _processor_cache:
@@ -133,12 +162,26 @@ def unload_pyanime4k():
 
 def upscale_image(img_np, target_w=1920, target_h=1080, model="acnet-gan", fill_screen=True):
     """
-    Upscales image to target resolution using official pyanime4k.Processor.
+    Upscales image to target resolution using ScaleForce or official pyanime4k.Processor.
     If fill_screen is True: fills target resolution with no black bars.
     If fill_screen is False: preserves aspect ratio.
     """
     if img_np is None or img_np.size == 0:
         return None
+
+    model_low = str(model or "").strip().lower()
+    if model_low in ("scaleforce", "scaleforce-cas"):
+        import state
+        from core.scaleforce import upscale_scaleforce
+
+        cas_s = float(getattr(state, "upscale_cas_sharpness", 0.35)) if model_low == "scaleforce-cas" else 0.0
+        return upscale_scaleforce(
+            img_np,
+            target_w=target_w,
+            target_h=target_h,
+            fill_screen=fill_screen,
+            cas_sharpness=cas_s,
+        )
 
     nh, nw = img_np.shape[:2]
     if nw == target_w and nh == target_h:

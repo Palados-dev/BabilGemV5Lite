@@ -40,6 +40,12 @@ if not exist "%APP_DIR%\models\PP-OCRv6_small_det_infer.onnx" set "NEEDS_SETUP=1
 if not exist "%APP_DIR%\models\PP-OCRv6_medium_det_infer.onnx" set "NEEDS_SETUP=1"
 if not exist "%APP_DIR%\tools\lunahook\LunaHook64.dll" set "NEEDS_SETUP=1"
 if not exist "%APP_DIR%\tools\magpie\Magpie.exe" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\ScaleForce.hlsl" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\CuNNy\CuNNy-8x16C-NVL.hlsl" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\CuNNy\CuNNy-4x8C-NVL-DN.hlsl" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\CuNNy\CuNNy-8x8C-NVL-DN.hlsl" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\CuNNy2\CuNNy-8x32-NVL.hlsl" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\FSRCNNX\FSRCNNX_LineArt.hlsl" set "NEEDS_SETUP=1"
 
 :: Check for .NET 10 Windows Desktop Runtime (portable or system-wide)
 set "HAS_DOTNET10=0"
@@ -174,7 +180,7 @@ if not exist "%PY_DIR%\.deps_done" (
     )
 
     echo [3d/5] Verifying installed Python modules and DirectML provider...
-    "%PY%" -c "import onnxruntime as ort; provs = ort.get_available_providers(); print('  -> ONNX Providers:', provs); assert 'DmlExecutionProvider' in provs, f'DmlExecutionProvider missing: {provs}'; import PySide6, win32gui, rapidocr_onnxruntime, cv2, llama_cpp; print('  -> Core modules verified OK')"
+    "%PY%" -c "import onnxruntime as ort; provs = ort.get_available_providers(); print('  -> ONNX Providers:', provs); assert 'DmlExecutionProvider' in provs, f'DmlExecutionProvider missing: {provs}'; import PySide6, win32gui, rapidocr_onnxruntime, cv2, llama_cpp, dxcam; print('  -> Core modules verified OK')"
     if %ERRORLEVEL% NEQ 0 (
         echo [ERROR] Python dependency or DirectML verification failed!
         pause
@@ -235,10 +241,16 @@ if not exist "%APP_DIR%\models\PP-OCRv6_small_det_infer.onnx" set "NEED_BOOTSTRA
 if not exist "%APP_DIR%\models\PP-OCRv6_medium_det_infer.onnx" set "NEED_BOOTSTRAP=1"
 if not exist "%APP_DIR%\tools\lunahook\LunaHook64.dll" set "NEED_BOOTSTRAP=1"
 if not exist "%APP_DIR%\tools\magpie\Magpie.exe" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\ScaleForce.hlsl" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\CuNNy\CuNNy-8x16C-NVL.hlsl" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\CuNNy\CuNNy-4x8C-NVL-DN.hlsl" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\CuNNy\CuNNy-8x8C-NVL-DN.hlsl" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\CuNNy2\CuNNy-8x32-NVL.hlsl" set "NEED_BOOTSTRAP=1"
+if not exist "%APP_DIR%\tools\magpie\effects\FSRCNNX\FSRCNNX_LineArt.hlsl" set "NEED_BOOTSTRAP=1"
 
 if "%NEED_BOOTSTRAP%"=="1" (
     if exist "%APP_DIR%\.setup_done" del /f /q "%APP_DIR%\.setup_done" >nul 2>&1
-    echo [5/5] Verifying / downloading AI models, LunaHook, and Magpie...
+    echo [5/5] Verifying / downloading AI models, LunaHook, and Magpie shaders...
     "%PY%" "%APP_DIR%\core\bootstrap.py"
     if %ERRORLEVEL% NEQ 0 (
         echo.

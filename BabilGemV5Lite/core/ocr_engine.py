@@ -117,7 +117,13 @@ import textwrap
 import re
 import difflib
 from PIL import Image, ImageDraw, ImageFont, ImageChops
-from core.capture import capture_screen
+from core.capture import (
+    capture_screen,
+    get_last_capture_backend,
+    is_foreground_fullscreen,
+    mark_foreground_needs_dxgi,
+    _is_frame_blank,
+)
 from rapidocr_onnxruntime import RapidOCR
 
 def get_font_name_for_lang(lang_code, is_bold=True):
@@ -2913,6 +2919,19 @@ def translate_now():
             if res and res[0]:
                 img_h = img.shape[0]
                 res[0] = apply_smart_bg_filter(res[0])
+
+            # Retry once with DXGI when MSS captures stale desktop behind a fullscreen game.
+            if not (res and res[0]) and get_last_capture_backend() == "mss" and is_foreground_fullscreen():
+                img_dxgi = capture_screen(region=ocr_region, prefer_dxgi=True, hide_overlays=False)
+                if img_dxgi is not None:
+                    res_dxgi = perform_ocr(img_dxgi)
+                    if res_dxgi and res_dxgi[0]:
+                        res_dxgi[0] = apply_smart_bg_filter(res_dxgi[0])
+                    if res_dxgi and res_dxgi[0]:
+                        img = img_dxgi
+                        res = res_dxgi
+                        mark_foreground_needs_dxgi()
+                        log_sys("[INFO] [Capture] Fullscreen capture switched to DXGI for active game.")
                 
             if res and res[0]:
                 raw_ocr_text = " ".join([box[1][0] for group in group_text_lines(res[0]) for box in group])
@@ -2948,7 +2967,10 @@ def translate_now():
                 elapsed = time.time() - _translate_start_time
                 log_sys(f"[Process] Translation complete ({elapsed:.2f}s).")
             else:
-                log_sys("[WARN] [Manual] No text found to process.")
+                backend = get_last_capture_backend()
+                ih, iw = img.shape[:2] if img is not None else (0, 0)
+                is_blank = _is_frame_blank(img)
+                log_sys(f"[WARN] [Manual] No text found to process. (backend={backend}, size={iw}x{ih}, blank={is_blank})")
                 state.tsuki_n = ""
                 state.tsuki_tr = ""
                 _process_words_for_learning("", force=True)

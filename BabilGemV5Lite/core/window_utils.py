@@ -1,5 +1,6 @@
 import ctypes
 import ctypes.wintypes
+import threading
 import psutil
 
 def get_window_process_name(hwnd):
@@ -35,10 +36,10 @@ def is_vn_active(region):
     if fg_process == current_process or fg_process == "python.exe":
         return True
         
-    # Find the process located exactly at the center of the selected OCR region
-    x, y, w, h = region
-    center_x = x + w // 2
-    center_y = y + h // 2
+    # Find the process located exactly at the center of the selected OCR region (x1, y1, x2, y2).
+    x1, y1, x2, y2 = region
+    center_x = (int(x1) + int(x2)) // 2
+    center_y = (int(y1) + int(y2)) // 2
     
     class POINT(ctypes.Structure):
         _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
@@ -312,4 +313,208 @@ def apply_daemon_mode_to_chrome(chrome_pid=None, daemon_mode=True):
         else:
             restore_window_to_taskbar(hwnd)
     return len(hwnds)
+
+
+# ================= BORDERLESS FULLSCREEN ENGINE =================
+GWL_STYLE = -16
+WS_CAPTION = 0x00C00000
+WS_THICKFRAME = 0x00040000
+WS_MINIMIZEBOX = 0x00020000
+WS_MAXIMIZEBOX = 0x00010000
+WS_SYSMENU = 0x00080000
+WS_BORDER = 0x00800000
+WS_DLGFRAME = 0x00400000
+WS_MAXIMIZE = 0x01000000
+
+_BORDERLESS_STRIP_STYLE = (
+    WS_CAPTION
+    | WS_THICKFRAME
+    | WS_MINIMIZEBOX
+    | WS_MAXIMIZEBOX
+    | WS_SYSMENU
+    | WS_BORDER
+    | WS_DLGFRAME
+)
+_BORDERLESS_STRIP_EXSTYLE = 0x00000001 | 0x00000100 | 0x00000200 | 0x00020000
+
+HWND_NOTOPMOST = ctypes.wintypes.HWND(-2)
+SW_MAXIMIZE = 3
+SW_RESTORE = 9
+MONITOR_DEFAULTTONEAREST = 2
+_BORDERLESS_SHELL_CLASSES = frozenset({"Progman", "WorkerW", "Shell_TrayWnd"})
+
+
+class _RECT(ctypes.Structure):
+    _fields_ = [
+        ("left", ctypes.c_long),
+        ("top", ctypes.c_long),
+        ("right", ctypes.c_long),
+        ("bottom", ctypes.c_long),
+    ]
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.wintypes.DWORD),
+        ("rcMonitor", _RECT),
+        ("rcWork", _RECT),
+        ("dwFlags", ctypes.wintypes.DWORD),
+    ]
+
+
+_borderless_lock = threading.Lock()
+_borderless_saved_state = {}
+
+
+def is_window_borderless(hwnd):
+    """Returns True if the given HWND currently has saved borderless state."""
+    if not hwnd:
+        return False
+    with _borderless_lock:
+        return int(hwnd) in _borderless_saved_state
+
+
+def _get_window_title_text(hwnd):
+    try:
+        length = user32.GetWindowTextLengthW(int(hwnd))
+        if length <= 0:
+            return ""
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(int(hwnd), buf, length + 1)
+        return buf.value.strip()
+    except Exception:
+        return ""
+
+
+def _is_valid_borderless_target(hwnd):
+    """Returns True if hwnd is a visible non-Babil, non-shell top-level window."""
+    if not hwnd:
+        return False
+    h = int(hwnd)
+    if not user32.IsWindow(h) or not user32.IsWindowVisible(h) or user32.IsIconic(h):
+        return False
+    from core.capture import _is_babil_hwnd
+    if _is_babil_hwnd(h):
+        return False
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(h, buf, 256)
+    return buf.value not in _BORDERLESS_SHELL_CLASSES
+
+
+def _get_monitor_rect_for_window(hwnd):
+    """Returns monitor (x, y, width, height) for the display containing hwnd."""
+    try:
+        hmon = user32.MonitorFromWindow(int(hwnd), MONITOR_DEFAULTTONEAREST)
+        if hmon:
+            mi = _MONITORINFO()
+            mi.cbSize = ctypes.sizeof(_MONITORINFO)
+            if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                mon = mi.rcMonitor
+                mw = int(mon.right - mon.left)
+                mh = int(mon.bottom - mon.top)
+                if mw > 0 and mh > 0:
+                    return (int(mon.left), int(mon.top), mw, mh)
+    except Exception:
+        pass
+    return (0, 0, int(user32.GetSystemMetrics(0) or 1920), int(user32.GetSystemMetrics(1) or 1080))
+
+
+def toggle_borderless_fullscreen(hwnd=None, fallback_hwnd=None):
+    """
+    Toggles borderless fullscreen mode on the target window without changing game files.
+    Returns a tuple (status, title) where status is one of:
+    'enabled', 'disabled', 'need_windowed', or 'no_window'.
+    """
+    from core.capture import is_d3d_exclusive_fullscreen
+
+    with _borderless_lock:
+        for dead_h in [h for h in list(_borderless_saved_state.keys()) if not user32.IsWindow(h)]:
+            _borderless_saved_state.pop(dead_h, None)
+
+        target_hwnd = 0
+        if hwnd and _is_valid_borderless_target(hwnd):
+            target_hwnd = int(hwnd)
+        else:
+            fg = int(user32.GetForegroundWindow() or 0)
+            if _is_valid_borderless_target(fg):
+                target_hwnd = fg
+            elif fallback_hwnd and _is_valid_borderless_target(fallback_hwnd):
+                target_hwnd = int(fallback_hwnd)
+
+        if not target_hwnd:
+            return ("no_window", "")
+
+        title = _get_window_title_text(target_hwnd)
+
+        if target_hwnd in _borderless_saved_state:
+            saved = _borderless_saved_state.pop(target_hwnd)
+            _set_long_ptr(target_hwnd, GWL_STYLE, saved["style"])
+            _set_long_ptr(target_hwnd, GWL_EXSTYLE, saved["exstyle"])
+            ox, oy, ow, oh = saved["rect"]
+            user32.SetWindowPos(
+                target_hwnd,
+                HWND_NOTOPMOST,
+                ox,
+                oy,
+                ow,
+                oh,
+                SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOZORDER,
+            )
+            if saved.get("maximized"):
+                user32.ShowWindow(target_hwnd, SW_MAXIMIZE)
+            return ("disabled", title)
+
+        fg_now = int(user32.GetForegroundWindow() or 0)
+        if target_hwnd == fg_now and is_d3d_exclusive_fullscreen():
+            return ("need_windowed", title)
+
+        was_maximized = bool(user32.IsZoomed(target_hwnd))
+        if was_maximized:
+            user32.ShowWindow(target_hwnd, SW_RESTORE)
+
+        orig_style = _get_long_ptr(target_hwnd, GWL_STYLE) & ~WS_MAXIMIZE
+        orig_exstyle = _get_long_ptr(target_hwnd, GWL_EXSTYLE)
+
+        r = _RECT()
+        if user32.GetWindowRect(target_hwnd, ctypes.byref(r)):
+            orig_rect = (
+                int(r.left),
+                int(r.top),
+                max(100, int(r.right - r.left)),
+                max(100, int(r.bottom - r.top)),
+            )
+        else:
+            orig_rect = (0, 0, 1280, 720)
+
+        mon_x, mon_y, mon_w, mon_h = _get_monitor_rect_for_window(target_hwnd)
+
+        _borderless_saved_state[target_hwnd] = {
+            "style": orig_style,
+            "exstyle": orig_exstyle,
+            "rect": orig_rect,
+            "maximized": was_maximized,
+        }
+
+        new_style = (orig_style & ~_BORDERLESS_STRIP_STYLE) & ~WS_MAXIMIZE
+        new_exstyle = orig_exstyle & ~_BORDERLESS_STRIP_EXSTYLE
+        _set_long_ptr(target_hwnd, GWL_STYLE, new_style)
+        _set_long_ptr(target_hwnd, GWL_EXSTYLE, new_exstyle)
+
+        # Keep game HWND_NOTOPMOST so Babil topmost overlays remain visible above it.
+        user32.SetWindowPos(
+            target_hwnd,
+            HWND_NOTOPMOST,
+            mon_x,
+            mon_y,
+            mon_w,
+            mon_h,
+            SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+        )
+        if int(user32.GetForegroundWindow() or 0) != target_hwnd:
+            try:
+                user32.SetForegroundWindow(target_hwnd)
+            except Exception:
+                pass
+
+        return ("enabled", title)
 

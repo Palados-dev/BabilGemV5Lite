@@ -152,9 +152,17 @@ def save_config():
         "anime4k_screenshot_upscale": getattr(state, "anime4k_screenshot_upscale", True),
         "anime4k_prefer_gpu": getattr(state, "anime4k_prefer_gpu", True),
         "anime4k_target_title": getattr(state, "anime4k_target_title", ""),
-        "anime4k_model": getattr(state, "anime4k_model", "anime4k-l"),
+        "anime4k_model": getattr(state, "anime4k_model", "cunny2-4x24"),
         "anime4k_fill_screen": getattr(state, "anime4k_fill_screen", True),
         "anime4k_fps_limit": getattr(state, "anime4k_fps_limit", 0),
+        "upscale_profile": getattr(state, "upscale_profile", "good"),
+        "upscale_engine_mode": getattr(state, "upscale_engine_mode", "auto"),
+        "upscale_cunny_denoise": bool(getattr(state, "upscale_cunny_denoise", False)),
+        "upscale_anime4k_480p": bool(getattr(state, "upscale_anime4k_480p", False)),
+        "upscale_scaleforce_2x": bool(getattr(state, "upscale_scaleforce_2x", False)),
+        "upscale_resampler": getattr(state, "upscale_resampler", "lanczos"),
+        "upscale_cas_enabled": bool(getattr(state, "upscale_cas_enabled", False)),
+        "upscale_cas_sharpness": float(getattr(state, "upscale_cas_sharpness", 0.35)),
         "lunahook_mode": getattr(state, "lunahook_mode", False),
         "textractor_mode": getattr(state, "textractor_mode", False),
         "lunahook_saved_hooks": getattr(state, "lunahook_saved_hooks", getattr(state, "textractor_saved_hooks", {})),
@@ -342,7 +350,7 @@ def load_config():
                 state.anime4k_screenshot_upscale = data.get("anime4k_screenshot_upscale", True)
                 state.anime4k_prefer_gpu = data.get("anime4k_prefer_gpu", True)
                 state.anime4k_target_title = data.get("anime4k_target_title", "")
-                saved_model = data.get("anime4k_model", "anime4k-l")
+                saved_model = data.get("anime4k_model", "cunny2-4x24")
                 if saved_model in ("acnet-gan", "acnet-hdn0"):
                     saved_model = "anime4k-l"
                 elif saved_model == "acnet-hdn1":
@@ -354,6 +362,20 @@ def load_config():
                 state.anime4k_model = saved_model
                 state.anime4k_fill_screen = data.get("anime4k_fill_screen", True)
                 state.anime4k_fps_limit = data.get("anime4k_fps_limit", 0)
+                raw_profile = str(data.get("upscale_profile", "good") or "good").strip().lower()
+                state.upscale_profile = raw_profile if raw_profile in ("best", "good", "medium", "low", "manual") else "good"
+                raw_eng = str(data.get("upscale_engine_mode", "auto") or "auto").strip().lower()
+                state.upscale_engine_mode = raw_eng if raw_eng in ("auto", "cunny2", "cunny", "anime4k", "fsrcnnx", "scaleforce") else "auto"
+                state.upscale_cunny_denoise = bool(data.get("upscale_cunny_denoise", False))
+                state.upscale_anime4k_480p = bool(data.get("upscale_anime4k_480p", False))
+                state.upscale_scaleforce_2x = bool(data.get("upscale_scaleforce_2x", False))
+                raw_resampler = str(data.get("upscale_resampler", "lanczos") or "lanczos").strip().lower()
+                state.upscale_resampler = raw_resampler if raw_resampler in ("bicubic", "lanczos", "jinc", "bilinear") else "lanczos"
+                state.upscale_cas_enabled = bool(data.get("upscale_cas_enabled", False))
+                try:
+                    state.upscale_cas_sharpness = max(0.0, min(1.0, float(data.get("upscale_cas_sharpness", 0.35))))
+                except Exception:
+                    state.upscale_cas_sharpness = 0.35
                 state.anime4k_theater_active = False
 
                 # Ensure modes are off by default on startup

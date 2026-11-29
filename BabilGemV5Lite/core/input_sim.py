@@ -213,10 +213,11 @@ def mouse_listener():
             simulating = getattr(state, "_is_simulating", False)
             # 1. Hotkeys and custom mouse bindings
             try:
+                selecting_region = getattr(state, "_region_selecting", False)
                 for vk, cb in list(state.current_mouse_binds.items()):
                     is_pressed = (user32.GetAsyncKeyState(vk) & 0x8000) != 0
                     was_pressed = state_dict.get(vk, False)
-                    if is_pressed and not was_pressed and not simulating:
+                    if is_pressed and not was_pressed and not simulating and not selecting_region:
                         # Dispatch binding asynchronously so heavy callbacks never stall polling.
                         threading.Thread(target=cb, daemon=True).start()
                     state_dict[vk] = is_pressed
@@ -534,39 +535,7 @@ def typing_tracker_loop():
             if not (getattr(state, "word_learning_enabled", False) or getattr(state, "in_game_word_translate", False)):
                 return True
 
-            is_blocked_key = (len(char) == 1 and char.isalpha()) or char_lower in _EXTRA_BLOCK_KEYS
-
-            # 1. Trigger program hotkeys manually for all keys
-            hotkeys = getattr(state, "_program_hotkeys", {})
-            func = None
-            
-            # Check exact key first
-            func = hotkeys.get(char_lower)
-            if not func and norm_char in hotkeys:
-                func = hotkeys.get(norm_char)
-            
-            # If not found, check scan code for explicit sc: configs
-            if not func:
-                func = hotkeys.get(e.scan_code)
-            
-            # If not found, check for modifier combinations manually using _held_keys
-            if not func:
-                for hk, f in hotkeys.items():
-                    if isinstance(hk, str) and "+" in hk and hk.endswith(char_lower):
-                        modifiers = hk.split('+')[:-1]
-                        all_pressed = True
-                        for mod in modifiers:
-                            if mod.strip().lower() not in _held_keys:
-                                all_pressed = False
-                                break
-                        if all_pressed:
-                            func = f
-                            break
-                
-            if func:
-                threading.Thread(target=func, daemon=True).start()
-
-            # Check if key is excluded from keyboard blocking (pass-through keys)
+            # Resolve exclusion and blocking status before hotkey dispatch to avoid double firing.
             excluded_raw = getattr(state, "target_word_excluded_keys", ["w", "a", "s", "d"])
             raw_sig = tuple(excluded_raw) if isinstance(excluded_raw, (list, set)) else excluded_raw
             if raw_sig != cached_excluded_raw:
@@ -578,11 +547,30 @@ def typing_tracker_loop():
                     cached_excluded_set = set()
                 cached_excluded_raw = raw_sig
             excluded_set = cached_excluded_set
-                
+
             is_excluded = (char_lower in excluded_set or norm_char in excluded_set or char in excluded_set)
+            is_blocked_key = (len(char) == 1 and char.isalpha()) or char_lower in _EXTRA_BLOCK_KEYS
+            block_it = bool(is_blocked_key and getattr(state, "target_word_block_keyboard", True) and not is_excluded)
+
+            # Dispatch manually only when KEY_DOWN will be suppressed from keyboard.add_hotkey.
+            if block_it:
+                hotkeys = getattr(state, "_program_hotkeys", {})
+                func = hotkeys.get(char_lower)
+                if not func and norm_char in hotkeys:
+                    func = hotkeys.get(norm_char)
+                if not func:
+                    func = hotkeys.get(e.scan_code)
+                if not func:
+                    for hk, f in hotkeys.items():
+                        if isinstance(hk, str) and "+" in hk and hk.endswith(char_lower):
+                            modifiers = hk.split('+')[:-1]
+                            if all(mod.strip().lower() in _held_keys for mod in modifiers):
+                                func = f
+                                break
+                if func:
+                    threading.Thread(target=func, daemon=True).start()
 
             if is_blocked_key:
-                block_it = getattr(state, "target_word_block_keyboard", True) and not is_excluded
                 if block_it:
                     # Track that we blocked this key
                     _blocked_keys_down.add(char_lower)

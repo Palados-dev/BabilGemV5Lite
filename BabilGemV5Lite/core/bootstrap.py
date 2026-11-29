@@ -47,6 +47,8 @@ REQUIRED_MODELS = [
 ]
 
 MAGPIE_RELEASE_URL = "https://github.com/Blinue/Magpie/releases/download/v0.13.0/Magpie-v0.13.0-x64.zip"
+MAGPIE_V12_CUNNY_BASE_URL = "https://raw.githubusercontent.com/Blinue/Magpie/v0.12.1/src/Effects/CuNNy"
+MAGPIE_V13_EFFECTS_BASE_URL = "https://raw.githubusercontent.com/Blinue/Magpie/v0.13.0/src/Effects"
 
 
 def ensure_directories():
@@ -158,13 +160,70 @@ def check_and_download_lunahook():
         return False
 
 
+def ensure_magpie_extra_shaders():
+    """Ensures ScaleForce, CuNNy v1, CuNNy2, and FSRCNNX HLSL shaders exist in tools/magpie/effects."""
+    effects_dir = os.path.join(TOOLS_DIR, "magpie", "effects")
+    os.makedirs(effects_dir, exist_ok=True)
+    ok_all = True
+
+    # 1. Ensure ScaleForce.hlsl is written on disk.
+    sf_path = os.path.join(effects_dir, "ScaleForce.hlsl")
+    if not os.path.exists(sf_path):
+        try:
+            from core.anime4k_service import SCALEFORCE_HLSL, ensure_scaleforce_shader
+            ensure_scaleforce_shader()
+            if not os.path.exists(sf_path):
+                with open(sf_path, "w", encoding="utf-8") as f:
+                    f.write(SCALEFORCE_HLSL)
+        except Exception as e:
+            print(f"[ERROR] Failed provisioning ScaleForce.hlsl: {e}")
+            ok_all = False
+
+    # 2. Fetch CuNNy v1 shaders from Magpie v0.12.1 if missing from Magpie v0.13.0 zip.
+    try:
+        from core.anime4k_service import REQUIRED_CUNNY_V1_SHADERS
+    except Exception:
+        REQUIRED_CUNNY_V1_SHADERS = (
+            "CuNNy-4x8C-NVL.hlsl",
+            "CuNNy-4x16C-NVL.hlsl",
+            "CuNNy-8x8C-NVL.hlsl",
+            "CuNNy-8x16C-NVL.hlsl",
+            "CuNNy-16x16C-NVL.hlsl",
+            "CuNNy-4x8C-NVL-DN.hlsl",
+            "CuNNy-4x16C-NVL-DN.hlsl",
+            "CuNNy-8x8C-NVL-DN.hlsl",
+            "CuNNy-8x16C-NVL-DN.hlsl",
+            "CuNNy-16x16C-NVL-DN.hlsl",
+        )
+
+    cunny_dir = os.path.join(effects_dir, "CuNNy")
+    os.makedirs(cunny_dir, exist_ok=True)
+    for shader_name in REQUIRED_CUNNY_V1_SHADERS:
+        dest = os.path.join(cunny_dir, shader_name)
+        if not os.path.exists(dest):
+            url = f"{MAGPIE_V12_CUNNY_BASE_URL}/{shader_name}"
+            if not download_file_with_progress(url, dest, f"CuNNy/{shader_name}"):
+                ok_all = False
+
+    # 3. Verify critical Magpie v0.13.0 bundled shaders (repair partial/older installs).
+    for rel_path in ("CuNNy2/CuNNy-8x32-NVL.hlsl", "FSRCNNX/FSRCNNX_LineArt.hlsl"):
+        dest = os.path.join(effects_dir, *rel_path.split("/"))
+        if not os.path.exists(dest):
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            url = f"{MAGPIE_V13_EFFECTS_BASE_URL}/{rel_path}"
+            if not download_file_with_progress(url, dest, rel_path):
+                ok_all = False
+
+    return ok_all and os.path.exists(sf_path)
+
+
 def check_and_download_magpie():
-    """Verifies Magpie Anime4K scaler; downloads official release if missing."""
+    """Verifies Magpie upscaler and extra shaders; downloads official release if missing."""
     magpie_dir = os.path.join(TOOLS_DIR, "magpie")
     magpie_exe = os.path.join(magpie_dir, "Magpie.exe")
     if os.path.exists(magpie_exe):
         print("[BOOTSTRAP] Magpie verified in tools/magpie/")
-        return True
+        return ensure_magpie_extra_shaders()
 
     print("[BOOTSTRAP] Magpie not found. Downloading official Magpie v0.13.0 release...")
     os.makedirs(magpie_dir, exist_ok=True)
@@ -179,7 +238,7 @@ def check_and_download_magpie():
                 os.remove(temp_zip)
             if os.path.exists(magpie_exe):
                 print("[BOOTSTRAP] Magpie verified successfully.")
-                return True
+                return ensure_magpie_extra_shaders()
             print(f"[ERROR] Magpie.exe missing after extraction at {magpie_exe}")
             return False
         except Exception as e:

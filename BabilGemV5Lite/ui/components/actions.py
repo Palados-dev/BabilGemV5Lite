@@ -368,6 +368,45 @@ def toggle_auto_mode():
     log_sys(f"[INFO] [Config] Auto translation: {status}")
 
 
+_borderless_trigger_lock = threading.Lock()
+_last_borderless_trigger = 0.0
+
+
+def trigger_borderless_fullscreen(preferred_hwnd=None, from_ui_button=False):
+    """Toggles Win32 borderless fullscreen mode for the active or selected game window."""
+    global _last_borderless_trigger
+    with _borderless_trigger_lock:
+        now_m = time.monotonic()
+        if (now_m - _last_borderless_trigger) < 0.4:
+            return
+        _last_borderless_trigger = now_m
+
+    from core.window_utils import toggle_borderless_fullscreen
+
+    fallback_hwnd = preferred_hwnd if preferred_hwnd else getattr(state, "anime4k_target_hwnd", None)
+    if from_ui_button:
+        status, title = toggle_borderless_fullscreen(hwnd=fallback_hwnd, fallback_hwnd=None)
+    else:
+        status, title = toggle_borderless_fullscreen(hwnd=None, fallback_hwnd=fallback_hwnd)
+
+    label = title or "Window"
+    if status == "enabled":
+        log_sys(f"[INFO] [Borderless] Enabled for '{label}'.")
+        msg = tr("msg_borderless_on")
+    elif status == "disabled":
+        log_sys(f"[INFO] [Borderless] Restored original frame for '{label}'.")
+        msg = tr("msg_borderless_off")
+    elif status == "need_windowed":
+        log_sys(f"[WARN] [Borderless] '{label}' is in Exclusive Fullscreen; press Alt+Enter first.")
+        msg = tr("msg_borderless_need_windowed")
+    else:
+        log_sys("[WARN] [Borderless] No valid target window found.")
+        msg = tr("msg_borderless_no_window")
+
+    if getattr(state, "overlay_instance", None):
+        state.ui_queue.put(lambda m=msg: state.overlay_instance.show_message(m))
+
+
 def apply_configured_keybindings(app_ref):
     """
     Registers all global, profile, and simulation hotkeys without requiring
@@ -453,7 +492,17 @@ def apply_configured_keybindings(app_ref):
     try:
         hk = state.global_binds.get("set_region")
         if hk:
-            add_safe_hotkey(hk, lambda: not_locked() and not state.region_lock and run_in_thread(state.ui_queue.put, set_and_save_region))
+            _last_region_hk = [0.0]
+
+            def _trigger_set_region():
+                if not_locked() and not state.region_lock and not getattr(state, "_region_selecting", False):
+                    now_m = time.monotonic()
+                    if (now_m - _last_region_hk[0]) < 0.45:
+                        return
+                    _last_region_hk[0] = now_m
+                    state.ui_queue.put(set_and_save_region)
+
+            add_safe_hotkey(hk, lambda: run_in_thread(_trigger_set_region))
 
         hk = state.global_binds.get("toggle_region_lock")
         if hk:
@@ -522,6 +571,10 @@ def apply_configured_keybindings(app_ref):
         hk = state.global_binds.get("toggle_anime4k_theater")
         if hk and app_ref:
             add_safe_hotkey(hk, lambda: run_in_thread(app_ref.launch_anime4k_scale))
+
+        hk = state.global_binds.get("toggle_borderless_fullscreen")
+        if hk:
+            add_safe_hotkey(hk, lambda: not_locked() and run_in_thread(trigger_borderless_fullscreen, None, False))
 
         hk = state.global_binds.get("lunahook_dual_translate")
         if hk:

@@ -160,6 +160,8 @@ class KeybindsPage(BasePage):
             self.bind_btns[f"global_{action}"].setText("...")
         if action == "lunahook_dual_translate" and hasattr(self, "lunahook_dual_shortcut_btn"):
             self.lunahook_dual_shortcut_btn.setText(tr("lunahook_dual_shortcut_listening"))
+        if action == "toggle_borderless_fullscreen" and hasattr(self, "borderless_shortcut_btn"):
+            self.borderless_shortcut_btn.setText(tr("borderless_shortcut_listening"))
         def cb(k):
             state.global_binds[action] = k
             config.save_config()
@@ -171,6 +173,8 @@ class KeybindsPage(BasePage):
             self.apply_keybindings()
             if hasattr(self, "refresh_lunahook_shortcut_btn"):
                 self.refresh_lunahook_shortcut_btn()
+            if hasattr(self, "refresh_anime4k_hotkey_labels"):
+                self.refresh_anime4k_hotkey_labels()
         self.listen_hook(cb)
 
     def start_listen_profile(self, action):
@@ -210,6 +214,8 @@ class KeybindsPage(BasePage):
         config.save_config()
         self.populate_keybinds()
         self.apply_keybindings()
+        if hasattr(self, "refresh_anime4k_hotkey_labels"):
+            self.refresh_anime4k_hotkey_labels()
 
     def clear_profile_bind(self, action):
         state.profiles[state.current_profile_id]["binds"][action] = ""

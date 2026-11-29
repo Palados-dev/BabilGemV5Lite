@@ -8,7 +8,8 @@
         "toggle_auto_hide": "",
         "live_sub": "9",
         "take_screenshot": "scroll lock",
-        "toggle_anime4k_theater": "f12"
+        "toggle_anime4k_theater": "f12",
+        "toggle_borderless_fullscreen": "f10"
     },
     "profiles": {
         "1": {
@@ -157,9 +158,17 @@
     "anime4k_screenshot_upscale": true,
     "anime4k_prefer_gpu": true,
     "anime4k_target_title": "",
-    "anime4k_model": "anime4k-ul",
+    "anime4k_model": "cunny2-4x24",
     "anime4k_fill_screen": true,
     "anime4k_fps_limit": 60,
+    "upscale_profile": "good",
+    "upscale_engine_mode": "auto",
+    "upscale_cunny_denoise": false,
+    "upscale_anime4k_480p": false,
+    "upscale_scaleforce_2x": false,
+    "upscale_resampler": "lanczos",
+    "upscale_cas_enabled": false,
+    "upscale_cas_sharpness": 0.35,
     "box_overlay_enabled": true,
     "box_overlay_mode": "bar_bottom",
     "box_overlay_geom": [560, 760, 800, 160],
