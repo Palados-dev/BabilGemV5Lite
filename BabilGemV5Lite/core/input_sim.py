@@ -257,7 +257,17 @@ def mouse_listener():
                 
         time.sleep(0.02)
 
-def _do_word_translate(word):
+_word_translate_cache = {}
+_word_translate_cache_lock = threading.Lock()
+_WORD_CACHE_MAX = 512
+_word_translate_seq = 0
+_word_seq_lock = threading.Lock()
+_tail_absorb_remaining = ""
+_tail_absorb_until = 0.0
+_last_ocr_wake_time = 0.0
+
+
+def _do_word_translate(word, req_seq=None):
     from core.translation import google_js_translate, translate_lunahook_step, translate_fast_api
     try:
         word_map = getattr(state, "word_map", {})
@@ -267,7 +277,7 @@ def _do_word_translate(word):
         ls = LunaHookService.get_instance()
         attached_pid = getattr(ls, "attached_pid", None)
         ls_attached = bool(attached_pid is not None and int(attached_pid) > 0)
-        luna_active = getattr(state, "lunahook_mode", False) or getattr(state, "textractor_mode", False) or ls_attached
+        luna_active = getattr(state, "lunahook_connected", False) or getattr(state, "textractor_connected", False) or ls_attached
         dual_active = getattr(state, "lunahook_dual_translate_enabled", False)
 
         # 1. Determine active engine, language pair, and pipeline stage based on current user mode
@@ -296,59 +306,80 @@ def _do_word_translate(word):
             if s_tgt == "en":
                 s_tgt = "tr"
 
-        # 2. Check if user's selected active engine is explicitly a local offline LLM
         active_str = str(active_eng).strip().lower()
         is_local_engine = (
             active_str.startswith("local_") or
             active_str == "local_llm" or
             active_str.endswith(".gguf")
         )
+        cache_key = (query_word.strip().lower(), str(s_src).lower(), str(s_tgt).lower(), active_str)
 
-        translated = None
-        if is_local_engine:
-            # Active translation engine is a local offline model.
-            try:
-                translated = translate_lunahook_step(query_word, engine=active_eng, src_lang=s_src, target_lang=s_tgt, stage=stage_idx)
-            except Exception as ex:
-                log_sys(f"[WARN] [LunaHook TargetWord] Local Stage {stage_idx} translation error for '{query_word}': {ex}")
-                translated = None
-        elif active_eng == "google_api":
-            # Fast online API for Google Quick
-            try:
-                translated = translate_fast_api(query_word, src_lang=s_src, target_lang=s_tgt)
-            except Exception as ex:
-                log_sys(f"[DEBUG] [TargetWord] Fast API translation failed: {ex}")
-                translated = None
+        with _word_translate_cache_lock:
+            translated = _word_translate_cache.get(cache_key)
 
-            if not translated or translated.startswith("[System]") or translated.startswith("[Sistem]") or translated.strip().lower() == query_word.strip().lower():
+        delay = getattr(state, "word_overlay_delay", 1.8)
+        overlay = getattr(state, "overlay_instance", None)
+
+        if not translated:
+            if overlay is not None:
+                stale = False
+                if req_seq is not None:
+                    with _word_seq_lock:
+                        stale = (req_seq != _word_translate_seq)
+                if not stale:
+                    state.ui_queue.put(lambda q=query_word, d=delay: overlay.show_message(f"[{q}] -> ...", d))
+
+            if is_local_engine:
                 try:
-                    translated = translate_lunahook_step(query_word, engine="google_api", src_lang=s_src, target_lang=s_tgt, stage=stage_idx)
+                    translated = translate_lunahook_step(query_word, engine=active_eng, src_lang=s_src, target_lang=s_tgt, stage=stage_idx)
                 except Exception as ex:
-                    log_sys(f"[WARN] [LunaHook TargetWord] Stage {stage_idx} translation error for '{query_word}': {ex}")
+                    log_sys(f"[WARN] [LunaHook TargetWord] Local Stage {stage_idx} translation error for '{query_word}': {ex}")
                     translated = None
-        else:
-            # Route to configured online translation engine.
-            try:
-                translated = translate_lunahook_step(query_word, engine=active_eng, src_lang=s_src, target_lang=s_tgt, stage=stage_idx)
-            except Exception as ex:
-                log_sys(f"[WARN] [LunaHook TargetWord] Engine '{active_eng}' translation error for '{query_word}': {ex}")
-                translated = None
-
-            if not translated or translated.startswith("[System]") or translated.startswith("[Sistem]") or translated.strip().lower() == query_word.strip().lower():
+            elif active_str == "google_api":
                 try:
                     translated = translate_fast_api(query_word, src_lang=s_src, target_lang=s_tgt)
-                except Exception:
-                    translated = google_js_translate(query_word)
+                except Exception as ex:
+                    log_sys(f"[DEBUG] [TargetWord] Fast API translation failed: {ex}")
+                    translated = None
+
+                if not translated or translated.startswith("[System]") or translated.startswith("[Sistem]") or translated.strip().lower() == query_word.strip().lower():
+                    try:
+                        translated = translate_lunahook_step(query_word, engine="google_api", src_lang=s_src, target_lang=s_tgt, stage=stage_idx)
+                    except Exception as ex:
+                        log_sys(f"[WARN] [LunaHook TargetWord] Stage {stage_idx} translation error for '{query_word}': {ex}")
+                        translated = None
+            else:
+                # Route to the user's currently active engine (Chrome JS, Web RPC, Translators, etc.).
+                try:
+                    translated = translate_lunahook_step(query_word, engine=active_eng, src_lang=s_src, target_lang=s_tgt, stage=stage_idx)
+                except Exception as ex:
+                    log_sys(f"[WARN] [LunaHook TargetWord] Engine '{active_eng}' translation error for '{query_word}': {ex}")
+                    translated = None
+
+                if not translated or translated.startswith("[System]") or translated.startswith("[Sistem]") or translated.strip().lower() == query_word.strip().lower():
+                    try:
+                        translated = translate_fast_api(query_word, src_lang=s_src, target_lang=s_tgt)
+                    except Exception:
+                        translated = google_js_translate(query_word)
+
+            if translated and not translated.startswith("[System]") and not translated.startswith("[Sistem]"):
+                with _word_translate_cache_lock:
+                    if len(_word_translate_cache) >= _WORD_CACHE_MAX:
+                        _word_translate_cache.pop(next(iter(_word_translate_cache)))
+                    _word_translate_cache[cache_key] = translated
 
         if translated and not translated.startswith("[System]") and not translated.startswith("[Sistem]"):
+            if req_seq is not None:
+                with _word_seq_lock:
+                    if req_seq != _word_translate_seq:
+                        return
             try:
                 from ui.logger import log_trans
                 log_trans(f"[Target Word] [{query_word}] -> {translated}")
             except Exception:
                 pass
-            if getattr(state, "overlay_instance", None):
-                delay = getattr(state, "word_overlay_delay", 1.8)
-                state.ui_queue.put(lambda: state.overlay_instance.show_message(f"[{query_word}] -> {translated}", delay))
+            if overlay is not None:
+                state.ui_queue.put(lambda q=query_word, t=translated, d=delay: overlay.show_message(f"[{q}] -> {t}", d))
     except Exception as e:
         log_sys(f"[ERROR] [WordTranslate] Target word not found/translated: {e}")
 
@@ -356,16 +387,31 @@ _pending_word = None
 _pending_timer = None
 _pending_lock = threading.Lock()
 
-def _trigger_target_word(word):
-    global _pending_word, _pending_timer
+def _trigger_target_word(word, matched_prefix=""):
+    global _pending_word, _pending_timer, _word_translate_seq, _tail_absorb_remaining, _tail_absorb_until
     with _pending_lock:
         if _pending_timer is not None:
             _pending_timer.cancel()
             _pending_timer = None
         _pending_word = None
         state.typing_buffer = ""
+    with _word_seq_lock:
+        _word_translate_seq += 1
+        seq = _word_translate_seq
+    if matched_prefix:
+        norm_w = "".join(c for c in _normalize_tr_chars(word) if c.isalpha())
+        norm_p = _normalize_tr_chars(matched_prefix)
+        if norm_w.startswith(norm_p) and len(norm_w) > len(norm_p):
+            _tail_absorb_remaining = norm_w[len(norm_p):]
+            _tail_absorb_until = time.time() + 0.35
+        else:
+            _tail_absorb_remaining = ""
+            _tail_absorb_until = 0.0
+    else:
+        _tail_absorb_remaining = ""
+        _tail_absorb_until = 0.0
     if getattr(state, "in_game_word_translate", False) or getattr(state, "word_learning_enabled", False):
-        threading.Thread(target=_do_word_translate, args=(word,), daemon=True).start()
+        threading.Thread(target=_do_word_translate, args=(word, seq), daemon=True).start()
 
 def _cancel_pending_target_word():
     global _pending_word, _pending_timer
@@ -421,10 +467,13 @@ def _key_dist(c1, c2):
     return math.hypot(p1[0] - p2[0], p1[1] - p2[1])
 
 def _prefix_fuzzy_score(typed, target_prefix):
-    if len(typed) != len(target_prefix) or len(typed) < 2:
+    """Scores keyboard-proximity substitutions or single adjacent transpositions for 3+ char prefixes."""
+    if len(typed) != len(target_prefix) or len(typed) < 3:
         return 999.0
-    if len(typed) == 2 and typed[0] == target_prefix[1] and typed[1] == target_prefix[0]:
-        return 1.1
+    for i in range(len(typed) - 1):
+        if typed[i] != target_prefix[i] and typed[i] == target_prefix[i + 1] and typed[i + 1] == target_prefix[i]:
+            if typed[:i] == target_prefix[:i] and typed[i + 2:] == target_prefix[i + 2:]:
+                return 1.1
     total_dist = 0.0
     mismatches = 0
     for c1, c2 in zip(typed, target_prefix):
@@ -439,10 +488,11 @@ def _prefix_fuzzy_score(typed, target_prefix):
         return 999.0
     return total_dist
 
-def _find_best_word_match(buf, word_pool):
+def _find_best_word_match(buf, word_pool, word_map=None):
     """
     Evaluates buf against word_pool by testing suffixes from longest down to 1 character.
-    Normalizes Turkish keyboard inputs and target words to ensure seamless matching.
+    Deduplicates candidates by canonical word_map target so inflection/accent variants
+    do not falsely block unique prefix triggers.
     Returns: (status, target_word, prefix, matches)
       - status: 'unique', 'pending_exact', 'ambiguous', or 'none'
     """
@@ -452,6 +502,11 @@ def _find_best_word_match(buf, word_pool):
     norm_buf = _normalize_tr_chars(buf)
     norm_pool = [(_normalize_tr_chars(w), w) for w in word_pool]
 
+    def _canon_key(orig):
+        if isinstance(word_map, dict) and orig in word_map:
+            return _normalize_tr_chars(str(word_map[orig]))
+        return _normalize_tr_chars(orig)
+
     # Exact suffix prefix matching down to 1 character
     for k in range(len(norm_buf), 0, -1):
         prefix = norm_buf[-k:]
@@ -459,7 +514,8 @@ def _find_best_word_match(buf, word_pool):
         if not matches:
             continue
 
-        if len(matches) == 1:
+        unique_canons = {_canon_key(orig) for orig in matches}
+        if len(unique_canons) == 1:
             return ('unique', matches[0], prefix, matches)
 
         exact_matches = [orig for norm, orig in norm_pool if norm == prefix]
@@ -468,9 +524,9 @@ def _find_best_word_match(buf, word_pool):
         else:
             return ('ambiguous', matches[0], prefix, matches)
 
-    # Keyboard proximity / typo fallback for buffers with 2 or more characters
-    if len(norm_buf) >= 2:
-        for k in range(len(norm_buf), 1, -1):
+    # Keyboard proximity / typo fallback for buffers with 3 or more characters
+    if len(norm_buf) >= 3:
+        for k in range(len(norm_buf), 2, -1):
             prefix = norm_buf[-k:]
             candidates = []
             for norm, orig in norm_pool:
@@ -483,12 +539,128 @@ def _find_best_word_match(buf, word_pool):
                 candidates.sort(key=lambda x: x[0])
                 best_score = candidates[0][0]
                 best = [w for s, w in candidates if s <= best_score + 0.1]
-                if len(best) == 1:
+                best_canons = {_canon_key(w) for w in best}
+                if len(best_canons) == 1:
                     return ('unique', best[0], prefix, best)
                 else:
                     return ('ambiguous', best[0], prefix, best)
 
     return ('none', None, '', [])
+
+def _normalize_hotkey_token(token: str) -> str:
+    """Normalizes key and modifier names into canonical hotkey tokens."""
+    t = str(token).strip().lower()
+    if not t:
+        return ""
+    if "ctrl" in t:
+        return "ctrl"
+    if "shift" in t:
+        return "shift"
+    if "alt" in t:
+        return "alt"
+    if t in ("windows", "left windows", "right windows", "win", "left win", "right win"):
+        return "windows"
+    if t == "plus":
+        return "+"
+    return t
+
+
+def _parse_combo_hotkey(hk: str):
+    """Parses a '+'-separated combo hotkey into (modifiers, trigger) or None."""
+    if not isinstance(hk, str):
+        return None
+    raw = hk.strip().lower()
+    if not raw or "+" not in raw or raw in ("+", "plus"):
+        return None
+
+    if raw.endswith("++"):
+        mod_parts = raw[:-2].split("+")
+        trigger_raw = "+"
+    else:
+        parts = raw.split("+")
+        mod_parts = parts[:-1]
+        trigger_raw = parts[-1]
+
+    mods = [_normalize_hotkey_token(m) for m in mod_parts if m.strip()]
+    trigger_norm = _normalize_hotkey_token(trigger_raw)
+    if not mods or not trigger_norm:
+        return None
+    return (mods, trigger_norm)
+
+
+# Scan codes shared on Windows between numpad digits/operators and navigation/punctuation keys.
+_AMBIGUOUS_SCANCODES = {53, 71, 72, 73, 75, 77, 79, 80, 81, 82, 83}
+_KEY_NAME_ALIASES = {
+    "del": "delete",
+    "ins": "insert",
+    "pgup": "page up",
+    "pgdn": "page down",
+    **{f"num {d}": str(d) for d in range(10)},
+}
+
+
+def _canonical_trigger_name(name: str) -> str:
+    """Normalizes a key name and resolves common aliases into canonical trigger form."""
+    tok = _normalize_hotkey_token(name)
+    return _KEY_NAME_ALIASES.get(tok, tok)
+
+
+def _event_matches_hotkey_trigger(event, hk_trigger_norm: str) -> bool:
+    """Disambiguates keys sharing Windows scan codes by comparing canonical event names."""
+    if getattr(event, "scan_code", None) not in _AMBIGUOUS_SCANCODES:
+        return True
+    ev_name = _canonical_trigger_name(getattr(event, "name", "") or "")
+    if not ev_name:
+        return True
+    return ev_name == _canonical_trigger_name(hk_trigger_norm)
+
+
+def _resolve_manual_hotkey_dispatch(
+    hotkeys, char_lower, norm_char, scan_code, held_keys, blocked_keys_down, block_it
+):
+    """Resolves whether a program hotkey must be dispatched manually due to hook suppression.
+
+    Returns (func, is_combo_match).
+    """
+    if not hotkeys:
+        return (None, False)
+
+    held_norm = {_normalize_hotkey_token(k) for k in held_keys}
+    blocked_norm = {_normalize_hotkey_token(k) for k in blocked_keys_down}
+    trigger_norm = _normalize_hotkey_token(char_lower)
+
+    # Check multi-key combos first so e.g. ctrl+v takes precedence over single-key v.
+    best_mods = None
+    best_func = None
+    for hk, f in hotkeys.items():
+        parsed = _parse_combo_hotkey(hk)
+        if not parsed:
+            continue
+        mods, hk_trigger = parsed
+        if hk_trigger in (trigger_norm, char_lower, norm_char) and all(m in held_norm for m in mods):
+            if best_mods is None or len(mods) > len(best_mods):
+                best_mods = mods
+                best_func = f
+
+    if best_func is not None:
+        # Dispatch manually only if at least one key in the combo was suppressed from keyboard.add_hotkey.
+        combo_suppressed = bool(block_it or any(m in blocked_norm for m in best_mods))
+        return (best_func if combo_suppressed else None, True)
+
+    if not block_it:
+        return (None, False)
+
+    func = hotkeys.get(char_lower)
+    if not func and norm_char in hotkeys:
+        func = hotkeys.get(norm_char)
+    if not func and trigger_norm in hotkeys:
+        func = hotkeys.get(trigger_norm)
+    if not func and trigger_norm == "+":
+        func = hotkeys.get("plus")
+    if not func:
+        func = hotkeys.get(scan_code)
+    return (func, False)
+
 
 # Keys to block from OS/game (besides alphabet)
 _EXTRA_BLOCK_KEYS = {"left", "right", "up", "down", "ctrl", "left ctrl", "right ctrl"}
@@ -500,7 +672,7 @@ def typing_tracker_loop():
     cached_excluded_set = set()
 
     def on_key(e):
-        global _blocked_keys_down, _held_keys
+        global _blocked_keys_down, _held_keys, _tail_absorb_remaining, _tail_absorb_until, _last_ocr_wake_time
         nonlocal cached_excluded_raw, cached_excluded_set
         try:
             if getattr(state, "_is_simulating", False) or getattr(state, "is_assigning_hotkey", False):
@@ -552,23 +724,17 @@ def typing_tracker_loop():
             is_blocked_key = (len(char) == 1 and char.isalpha()) or char_lower in _EXTRA_BLOCK_KEYS
             block_it = bool(is_blocked_key and getattr(state, "target_word_block_keyboard", True) and not is_excluded)
 
-            # Dispatch manually only when KEY_DOWN will be suppressed from keyboard.add_hotkey.
-            if block_it:
-                hotkeys = getattr(state, "_program_hotkeys", {})
-                func = hotkeys.get(char_lower)
-                if not func and norm_char in hotkeys:
-                    func = hotkeys.get(norm_char)
-                if not func:
-                    func = hotkeys.get(e.scan_code)
-                if not func:
-                    for hk, f in hotkeys.items():
-                        if isinstance(hk, str) and "+" in hk and hk.endswith(char_lower):
-                            modifiers = hk.split('+')[:-1]
-                            if all(mod.strip().lower() in _held_keys for mod in modifiers):
-                                func = f
-                                break
-                if func:
-                    threading.Thread(target=func, daemon=True).start()
+            func, is_combo_match = _resolve_manual_hotkey_dispatch(
+                getattr(state, "_program_hotkeys", {}),
+                char_lower,
+                norm_char,
+                e.scan_code,
+                _held_keys,
+                _blocked_keys_down,
+                block_it,
+            )
+            if func:
+                threading.Thread(target=func, daemon=True).start()
 
             if is_blocked_key:
                 if block_it:
@@ -576,61 +742,82 @@ def typing_tracker_loop():
                     _blocked_keys_down.add(char_lower)
                 
                 # 2. Process typing buffer if it's an alphabet key (even if key is excluded from blocking)
-                if len(char) == 1 and char.isalpha():
-                    # Cancel any existing pending debounce timer on new input
+                if len(char) == 1 and char.isalpha() and not is_combo_match:
                     _cancel_pending_target_word()
-                    
-                    norm_c = _normalize_tr_chars(char_lower)
-                    state.typing_buffer += (norm_c if norm_c else char_lower)
-                    state.last_typing_time = time.time()
-                    
-                    # Prevent unbounded buffer growth (keep recent typing history)
-                    if len(state.typing_buffer) > 20:
-                        state.typing_buffer = state.typing_buffer[-20:]
-                    
-                    buf = state.typing_buffer
-                    word_pool = getattr(state, "word_pool", [])
-                    
-                    status, target_word, prefix, matches = _find_best_word_match(buf, word_pool)
-                    if status == 'unique':
-                        if len(prefix) >= 2:
-                            _trigger_target_word(target_word)
-                        else:
-                            # Require multi-character prefix before triggering target word lookup.
+                    norm_c = _normalize_tr_chars(char_lower) or char_lower
+                    now_ts = time.time()
+
+                    # Absorb immediate follow-through letters of an already-triggered word.
+                    if _tail_absorb_remaining and now_ts <= _tail_absorb_until and norm_c == _tail_absorb_remaining[0]:
+                        _tail_absorb_remaining = _tail_absorb_remaining[1:]
+                        _tail_absorb_until = now_ts + 0.25 if _tail_absorb_remaining else 0.0
+                    else:
+                        _tail_absorb_remaining = ""
+                        _tail_absorb_until = 0.0
+
+                        state.typing_buffer += norm_c
+                        state.last_typing_time = now_ts
+                        if len(state.typing_buffer) > 20:
+                            state.typing_buffer = state.typing_buffer[-20:]
+
+                        buf = state.typing_buffer
+                        word_pool = getattr(state, "word_pool", [])
+                        word_map = getattr(state, "word_map", None)
+
+                        status, target_word, prefix, matches = _find_best_word_match(buf, word_pool, word_map)
+                        if status == 'unique':
+                            if len(prefix) >= 2:
+                                _trigger_target_word(target_word, matched_prefix=prefix)
+                        elif status == 'pending_exact':
+                            _schedule_pending_target_word(target_word)
+                        elif status == 'ambiguous':
                             pass
-                    elif status == 'pending_exact':
-                        _schedule_pending_target_word(target_word)
-                    elif status == 'ambiguous':
-                        # Defer trigger when multiple candidates match buffer.
-                        pass
-                    elif status == 'none':
-                        pass  # Retain buffer when no matches are found.
+                        elif status == 'none':
+                            pass
+
+                        if (not word_pool or status == 'none') and not (
+                            getattr(state, "lunahook_connected", False) or getattr(state, "textractor_connected", False)
+                        ):
+                            if now_ts - _last_ocr_wake_time >= 0.6:
+                                _last_ocr_wake_time = now_ts
+                                try:
+                                    from core.ocr_engine import wake_background_ocr
+                                    wake_background_ocr(delay=0.0)
+                                except Exception:
+                                    pass
                 
                 if block_it:
                     return False  # Block KEY_DOWN from OS/game
                 else:
                     return True  # Pass KEY_DOWN to OS/game
 
-            if char_lower == "backspace" and state.typing_buffer:
-                _cancel_pending_target_word()
-                state.typing_buffer = state.typing_buffer[:-1]
-                state.last_typing_time = time.time()
-                buf = state.typing_buffer
-                word_pool = getattr(state, "word_pool", [])
-                status, target_word, prefix, matches = _find_best_word_match(buf, word_pool)
-                if status == 'unique':
-                    if len(prefix) >= 2:
-                        _trigger_target_word(target_word)
-                elif status == 'pending_exact':
-                    _schedule_pending_target_word(target_word)
-                elif status == 'ambiguous':
-                    pass
+            if char_lower == "backspace":
+                _tail_absorb_remaining = ""
+                _tail_absorb_until = 0.0
+                if state.typing_buffer:
+                    _cancel_pending_target_word()
+                    state.typing_buffer = state.typing_buffer[:-1]
+                    state.last_typing_time = time.time()
+                    buf = state.typing_buffer
+                    word_pool = getattr(state, "word_pool", [])
+                    word_map = getattr(state, "word_map", None)
+                    status, target_word, prefix, matches = _find_best_word_match(buf, word_pool, word_map)
+                    if status == 'unique':
+                        if len(prefix) >= 2:
+                            _trigger_target_word(target_word, matched_prefix=prefix)
+                    elif status == 'pending_exact':
+                        _schedule_pending_target_word(target_word)
+                    elif status == 'ambiguous':
+                        pass
             elif char_lower in ["space", "enter"]:
+                _tail_absorb_remaining = ""
+                _tail_absorb_until = 0.0
                 with _pending_lock:
                     confirmed_word = _pending_word
                 if not confirmed_word and state.typing_buffer:
                     word_pool = getattr(state, "word_pool", [])
-                    _, cand_word, _, _ = _find_best_word_match(state.typing_buffer, word_pool)
+                    word_map = getattr(state, "word_map", None)
+                    _, cand_word, _, _ = _find_best_word_match(state.typing_buffer, word_pool, word_map)
                     confirmed_word = cand_word
                 if confirmed_word:
                     _trigger_target_word(confirmed_word)
@@ -638,6 +825,8 @@ def typing_tracker_loop():
                     _cancel_pending_target_word()
                     state.typing_buffer = ""
             elif char_lower in ["tab", "escape"]:
+                _tail_absorb_remaining = ""
+                _tail_absorb_until = 0.0
                 _cancel_pending_target_word()
                 state.typing_buffer = ""
             

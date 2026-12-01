@@ -456,6 +456,24 @@ def apply_configured_keybindings(app_ref):
                 log_sys(f"[Keyboard Error] Error running hotkey: {ex}")
         return wrapped
 
+    def _register_disambiguated_hotkey(hk, callback):
+        keyboard._listener.start_if_necessary()
+        steps = keyboard.parse_hotkey_combinations(hk)
+        if len(steps) == 1:
+            parsed = input_sim._parse_combo_hotkey(hk)
+            hk_trigger_norm = parsed[1] if parsed else input_sim._normalize_hotkey_token(hk)
+
+            def handler(e):
+                if e.event_type == keyboard.KEY_UP and e.scan_code in keyboard._logically_pressed_keys:
+                    return True
+                if e.event_type == keyboard.KEY_DOWN and input_sim._event_matches_hotkey_trigger(e, hk_trigger_norm):
+                    return callback()
+                return False
+
+            keyboard._add_hotkey_step(handler, steps[0], False)
+            return
+        keyboard.add_hotkey(hk, callback, suppress=False, trigger_on_release=False)
+
     def add_safe_hotkey(hk_str, func):
         if not hk_str:
             return
@@ -481,7 +499,7 @@ def apply_configured_keybindings(app_ref):
             return
 
         try:
-            keyboard.add_hotkey(hk, wrapped_func, suppress=False, trigger_on_release=False)
+            _register_disambiguated_hotkey(hk, wrapped_func)
             state._program_hotkeys[hk] = wrapped_func
             if hk in ("alt", "ctrl", "shift"):
                 state._program_hotkeys[f"left {hk}"] = wrapped_func
@@ -597,14 +615,26 @@ def apply_configured_keybindings(app_ref):
 
         def _do_hide_and_purge():
             import core.ocr_engine as ocr_eng
+            keep_wl = (
+                getattr(state, "word_learning_enabled", False)
+                or getattr(state, "in_game_word_translate", False)
+            ) and not (
+                getattr(state, "lunahook_connected", False)
+                or getattr(state, "textractor_connected", False)
+            )
             # Preserve New Text baseline across hide clicks (e.g. mouse_left advancing VN dialogue)
-            ocr_eng.reset_ocr_translation_caches(preserve_tsuki=bool(getattr(state, "live_sub_tsuki_mode", False)))
+            ocr_eng.reset_ocr_translation_caches(
+                preserve_tsuki=bool(getattr(state, "live_sub_tsuki_mode", False)),
+                preserve_word_pool=keep_wl,
+            )
             if state.out_instance:
                 state.ui_queue.put(lambda: state.out_instance.hide_overlay())
             if getattr(state, "live_inpaint_instance", None):
                 state.ui_queue.put(lambda: state.live_inpaint_instance.hide_overlay())
             if getattr(state, "luna_out_instance", None):
                 state.ui_queue.put(lambda: state.luna_out_instance.hide_overlay())
+            if keep_wl:
+                ocr_eng.wake_background_ocr(delay=0.25)
 
         hk = p_binds.get("hide")
         if hk:

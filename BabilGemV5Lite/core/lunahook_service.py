@@ -266,6 +266,13 @@ def list_game_processes():
         "searchindexer.exe", "sihost.exe", "spoolsv.exe"
     }
 
+    # Universal Windows system/store prefixes (resolved via env vars to avoid hardcoded drive/user paths)
+    system_root = os.path.normcase(os.path.abspath(os.environ.get("SystemRoot") or r"C:\Windows"))
+    if not system_root.endswith(os.sep):
+        system_root += os.sep
+    program_files = os.path.normcase(os.path.abspath(os.environ.get("ProgramFiles") or r"C:\Program Files"))
+    ms_windows_apps_prefix = os.path.join(program_files, "windowsapps", "microsoft.")
+
     for proc in psutil.process_iter(['pid', 'name', 'exe']):
         try:
             pid = proc.info['pid']
@@ -275,8 +282,13 @@ def list_game_processes():
             if not pname or pname.lower() in ignore_names:
                 continue
 
-            title = hwnds_by_pid.get(pid, "")
             exe = proc.info.get('exe') or ""
+            if exe:
+                norm_exe = os.path.normcase(os.path.abspath(exe))
+                if norm_exe.startswith(system_root) or norm_exe.startswith(ms_windows_apps_prefix):
+                    continue
+
+            title = hwnds_by_pid.get(pid, "")
             arch = get_process_architecture(pid, exe_path=exe)
 
             results.append({

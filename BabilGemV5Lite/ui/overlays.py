@@ -1,5 +1,5 @@
 from PySide6.QtWidgets import (
-    QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QGraphicsDropShadowEffect
+    QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame
 )
 from PySide6.QtCore import Qt, QTimer, QPoint, QPointF, QRect, QRectF, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import (
@@ -120,6 +120,13 @@ class NotificationCard(QFrame):
             else:
                 self.indicator_color = QColor(accent_hex)
             self.main_label.setStyleSheet(f"color: {text_hex}; background: transparent; border: none;")
+        self.tag_label.adjustSize()
+        self.main_label.adjustSize()
+        self.content_layout.invalidate()
+        self.layout.invalidate()
+        self.content_layout.activate()
+        self.layout.activate()
+        self.updateGeometry()
         self.adjustSize()
         self.update()
 
@@ -165,14 +172,10 @@ class OverlayNotification(QWidget):
         self.layout.setContentsMargins(14, 14, 14, 14)
         
         self.card = NotificationCard(self)
-        
-        self.shadow = QGraphicsDropShadowEffect(self.card)
-        self.shadow.setBlurRadius(24)
-        self.shadow.setColor(QColor(0, 0, 0, 160))
-        self.shadow.setOffset(0, 5)
-        self.card.setGraphicsEffect(self.shadow)
-        
         self.layout.addWidget(self.card)
+
+        self._is_fading_out = False
+        self._shadow_alpha = 165
         
         self.hide_timer = QTimer(self)
         self.hide_timer.setSingleShot(True)
@@ -193,6 +196,25 @@ class OverlayNotification(QWidget):
         self.anim_fade_out.finished.connect(self._on_fade_out_finished)
         
         self.apply_theme()
+
+    def paintEvent(self, event):
+        # Paint soft drop shadow directly to avoid QGraphicsDropShadowEffect pixmap caching.
+        card_rect = QRectF(self.card.geometry())
+        if card_rect.isEmpty():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        steps = 6
+        base_alpha = self._shadow_alpha * 0.22
+        for i in range(steps, 0, -1):
+            spread = i * 1.4
+            alpha = int(base_alpha * (1.0 - (i - 1) / steps) * 0.55)
+            if alpha <= 0:
+                continue
+            shadow_rect = card_rect.adjusted(-spread, -spread + 3.0, spread, spread + 4.0)
+            painter.setBrush(QColor(0, 0, 0, alpha))
+            painter.drawRoundedRect(shadow_rect, 13.0 + spread * 0.4, 13.0 + spread * 0.4)
         
     def apply_theme(self, C=None):
         if not C:
@@ -204,41 +226,66 @@ class OverlayNotification(QWidget):
         branch = getattr(state, "theme_branch", "dark")
         is_light = (branch == "light")
         self.card.set_theme_colors(C, is_light=is_light)
-        
-        if is_light:
-            self.shadow.setColor(QColor(0, 0, 0, 90))
-            self.shadow.setBlurRadius(18)
-        else:
-            self.shadow.setColor(QColor(0, 0, 0, 165))
-            self.shadow.setBlurRadius(24)
+        self._shadow_alpha = 90 if is_light else 165
+        self.update()
             
     def show_message(self, message, duration_s=None):
         if duration_s is None:
             duration_s = float(getattr(state, "notification_overlay_delay", 1.5))
-        if self.anim_fade_out.state() == QPropertyAnimation.State.Running:
-            self.anim_fade_out.stop()
-            
+
+        self.hide_timer.stop()
+        self.anim_fade_in.stop()
+        self.anim_fade_out.stop()
+        self._is_fading_out = False
+
+        was_visible = self.isVisible()
         self.card.set_message(message)
-        self.adjustSize()
+        self.layout.invalidate()
+        self.layout.activate()
+        self.updateGeometry()
+        self.resize(self.sizeHint())
         self.move(45, 45)
-        
-        self.setWindowOpacity(0.0)
-        self.show()
+
+        if not was_visible:
+            self.setWindowOpacity(0.0)
+            self.show()
+            try:
+                hwnd = int(self.winId())
+                ctypes.windll.user32.ShowWindow(hwnd, 8)
+                ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)
+                self.raise_()
+            except Exception:
+                hwnd = None
+            self.anim_fade_in.setStartValue(0.0)
+            self.anim_fade_in.setEndValue(1.0)
+            self.anim_fade_in.start()
+        else:
+            curr_opacity = self.windowOpacity()
+            if curr_opacity < 0.99:
+                self.anim_fade_in.setStartValue(curr_opacity)
+                self.anim_fade_in.setEndValue(1.0)
+                self.anim_fade_in.start()
+            else:
+                self.setWindowOpacity(1.0)
+            try:
+                hwnd = int(self.winId())
+                ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)
+                self.raise_()
+            except Exception:
+                hwnd = None
+
+        self.card.repaint()
+        self.repaint()
         try:
-            ctypes.windll.user32.ShowWindow(int(self.winId()), 8)
-            ctypes.windll.user32.SetWindowDisplayAffinity(int(self.winId()), 0x11)
-            self.raise_()
+            if hwnd:
+                ctypes.windll.user32.UpdateWindow(hwnd)
         except Exception:
             pass
-            
-        self.anim_fade_in.stop()
-        self.anim_fade_in.setStartValue(self.windowOpacity())
-        self.anim_fade_in.setEndValue(1.0)
-        self.anim_fade_in.start()
-        
-        self.hide_timer.start(int(duration_s * 1000))
+
+        self.hide_timer.start(max(100, int(float(duration_s) * 1000)))
         
     def hide_overlay(self):
+        self._is_fading_out = True
         self.anim_fade_in.stop()
         self.anim_fade_out.stop()
         self.anim_fade_out.setStartValue(self.windowOpacity())
@@ -246,6 +293,9 @@ class OverlayNotification(QWidget):
         self.anim_fade_out.start()
         
     def _on_fade_out_finished(self):
+        if not self._is_fading_out:
+            return
+        self._is_fading_out = False
         super().hide()
         import state
         state.box_refresh_active = False

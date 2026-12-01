@@ -749,63 +749,88 @@ def _process_words_for_learning(text, force=False):
     if not force and not (getattr(state, "word_learning_enabled", False) or getattr(state, "in_game_word_translate", False)):
         return
 
-    # Skip buffer reset and re-processing if text is unchanged from current active vocabulary
+    # Skip re-processing when text is completely unchanged.
     if text and text == getattr(state, "last_learned_text", None):
         return
 
-    # Reset keystroke buffer and cancel pending debounce timer on each new translation cycle
-    try:
-        from core.input_sim import _cancel_pending_target_word
-        _cancel_pending_target_word()
-    except Exception:
-        pass
-    state.typing_buffer = ""
-    state.last_learned_text = text or ""
-
-    if not text:
-        state.word_pool = []
-        state.word_map = {}
-        return
-    import unicodedata
-    raw_tokens = re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?", text, re.UNICODE)
-    word_pool = []
+    new_unique = []
     new_map = {}
-    
-    for tok in raw_tokens:
-        if len(tok) < 2:
-            continue
-        variants = [tok]
-        if "'" in tok:
-            variants.append(tok.replace("'", ""))
-            base = tok.split("'")[0]
-            if len(base) >= 2:
-                variants.append(base)
+    if text:
+        import unicodedata
+        raw_tokens = re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?", text, re.UNICODE)
+        word_pool = []
+        for tok in raw_tokens:
+            if len(tok) < 2:
+                continue
+            variants = [tok]
+            if "'" in tok:
+                variants.append(tok.replace("'", ""))
+                base = tok.split("'")[0]
+                if len(base) >= 2:
+                    variants.append(base)
 
-        for v in variants:
-            w_lower = v.lower()
-            if w_lower.isascii() and w_lower.isalpha():
-                if w_lower not in new_map:
-                    new_map[w_lower] = tok
-                    word_pool.append(w_lower)
-            else:
-                norm = unicodedata.normalize('NFKD', w_lower)
-                norm_clean = "".join(c for c in norm if not unicodedata.combining(c) and c.isalpha())
-                if norm_clean and len(norm_clean) >= 2 and norm_clean.isascii():
-                    if norm_clean not in new_map:
-                        new_map[norm_clean] = tok
-                        word_pool.append(norm_clean)
-                if w_lower not in new_map and len(w_lower) >= 2:
-                    new_map[w_lower] = tok
-                    word_pool.append(w_lower)
-                
-    if word_pool:
-        new_unique = list(dict.fromkeys(word_pool))
-        # Keep only the words from the latest active translation, resetting stale vocabulary
-        state.word_pool = new_unique
+            for v in variants:
+                w_lower = v.lower()
+                if w_lower.isascii() and w_lower.isalpha():
+                    if w_lower not in new_map:
+                        new_map[w_lower] = tok
+                        word_pool.append(w_lower)
+                else:
+                    norm = unicodedata.normalize('NFKD', w_lower)
+                    norm_clean = "".join(c for c in norm if not unicodedata.combining(c) and c.isalpha())
+                    if norm_clean and len(norm_clean) >= 2 and norm_clean.isascii():
+                        if norm_clean not in new_map:
+                            new_map[norm_clean] = tok
+                            word_pool.append(norm_clean)
+                    if w_lower not in new_map and len(w_lower) >= 2:
+                        new_map[w_lower] = tok
+                        word_pool.append(w_lower)
+
+        if word_pool:
+            new_unique = list(dict.fromkeys(word_pool))
+        else:
+            new_map = {}
+
+    # Preserve typing buffer when OCR punctuation/cursor flicker yields the same word set.
+    if text and set(new_unique) == set(getattr(state, "word_pool", [])):
+        state.last_learned_text = text
         state.word_map = new_map
+        return
+
+    state.last_learned_text = text or ""
+    state.word_pool = new_unique
+    state.word_map = new_map
+
+    active_buf = getattr(state, "typing_buffer", "")
+    is_actively_typing = bool(active_buf) and (time.time() - getattr(state, "last_typing_time", 0.0)) < 1.2
+    if new_unique and is_actively_typing:
+        try:
+            from core.input_sim import (
+                _find_best_word_match,
+                _trigger_target_word,
+                _schedule_pending_target_word,
+                _cancel_pending_target_word,
+            )
+            status, target_word, prefix, _ = _find_best_word_match(active_buf, new_unique, new_map)
+            if status == 'unique':
+                if len(prefix) >= 2:
+                    _trigger_target_word(target_word, matched_prefix=prefix)
+            elif status == 'pending_exact':
+                _schedule_pending_target_word(target_word)
+            elif status == 'ambiguous':
+                pass
+            else:
+                _cancel_pending_target_word()
+                state.typing_buffer = ""
+        except Exception:
+            pass
     else:
-        state.word_pool = []
-        state.word_map = {}
+        try:
+            from core.input_sim import _cancel_pending_target_word
+            _cancel_pending_target_word()
+        except Exception:
+            pass
+        state.typing_buffer = ""
 
 _ocr_instance = None
 _current_rapidocr_lang = None
@@ -1192,6 +1217,389 @@ def draw_box_translate_frame(draw, img_w, img_h, border_color, box_style="Bracke
         draw.line([(img_w - 1, img_h - 1), (img_w - 1 - c_len, img_h - 1)], fill=rgb_color, width=c_w)
         draw.line([(img_w - 1, img_h - 1), (img_w - 1, img_h - 1 - c_len)], fill=rgb_color, width=c_w)
 
+def _build_inpaint_qfont(font_family, f_size, is_bold):
+    """Creates a configured QFont with pixel sizing and antialiasing."""
+    from PySide6.QtGui import QFont
+    font = QFont("Segoe UI" if font_family == "Default" else font_family)
+    font.setPixelSize(max(8, int(f_size)))
+    if is_bold:
+        font.setBold(True)
+    font.setStyleStrategy(QFont.PreferAntialias)
+    return font
+
+
+def _wrap_words_to_width(words, fm, max_width):
+    """Wraps a list of words into lines constrained by QFontMetrics pixel width."""
+    wrapped_lines = []
+    current_line = []
+    for word in words:
+        test_line = " ".join(current_line + [word]) if current_line else word
+        if fm.horizontalAdvance(test_line) <= max_width:
+            current_line.append(word)
+        else:
+            if current_line:
+                wrapped_lines.append(" ".join(current_line))
+                current_line = [word]
+            else:
+                wrapped_lines.append(word)
+    if current_line:
+        wrapped_lines.append(" ".join(current_line))
+    return wrapped_lines
+
+
+def _spans_overlap(a1, a2, b1, b2):
+    """Returns True when two open intervals (a1, a2) and (b1, b2) intersect."""
+    return a1 < b2 and b1 < a2
+
+
+def _measure_wrapped_height(line_count, fm, line_spacing=4):
+    """Returns total vertical pixel height for line_count stacked lines."""
+    if line_count <= 0:
+        return 0
+    return (line_count - 1) * (fm.height() + line_spacing) + fm.height()
+
+
+def _layout_fluid_split_blocks(
+    items,
+    img_w,
+    img_h,
+    margin_x,
+    margin_y,
+    font_family,
+    is_bold,
+    is_auto_font,
+    user_font_size,
+    paint_device=None,
+    line_spacing=4,
+):
+    """
+    Groups OCR line slots into paragraphs and reflows translated words across slots
+    using QFontMetrics so lines never collide or overflow the region.
+    """
+    from PySide6.QtGui import QFontMetrics
+
+    if not items:
+        return []
+
+    sorted_items = sorted(items, key=lambda it: (it["min_y"], it["min_x"]))
+    paragraphs = [[sorted_items[0]]]
+    for slot in sorted_items[1:]:
+        prev = paragraphs[-1][-1]
+        v_gap = slot["min_y"] - prev["max_y"]
+        max_para_gap = max(12, int(max(prev["median_h"], slot["median_h"]) * 0.75))
+        horiz_related = (
+            _spans_overlap(prev["min_x"], prev["max_x"], slot["min_x"], slot["max_x"])
+            or abs(slot["min_x"] - prev["min_x"]) <= max(80, int(img_w * 0.25))
+        )
+        if v_gap <= max_para_gap and horiz_related:
+            paragraphs[-1].append(slot)
+        else:
+            paragraphs.append([slot])
+
+    active_paragraphs = []
+    all_heights = []
+    for slots in paragraphs:
+        if not any(s["tr_text"] for s in slots):
+            continue
+        active_paragraphs.append(slots)
+        for s in slots:
+            all_heights.extend(s["heights"])
+
+    if not active_paragraphs:
+        return []
+
+    if not is_auto_font and user_font_size >= 8:
+        init_f_size = int(user_font_size)
+    else:
+        med_h = float(np.median(all_heights)) if all_heights else 20.0
+        init_f_size = max(12, min(45, int(med_h * 0.85)))
+
+    preserve_threshold = max(12, int(init_f_size * 0.75))
+    fallback_entries = []
+    min_slot_gap = 2
+
+    for f_size in range(init_f_size, 7, -1):
+        font = _build_inpaint_qfont(font_family, f_size, is_bold)
+        fm = QFontMetrics(font, paint_device) if paint_device is not None else QFontMetrics(font)
+
+        placed_para_rects = []
+        candidate_entries = []
+        fits_w = True
+        fits_h = True
+        displaced_next_para = False
+
+        for p_idx, slots in enumerate(active_paragraphs):
+            carry_over = []
+            raw_lines = []
+            max_line_x_limit = max(margin_x, img_w - margin_x - 20)
+            max_avail = max(20, img_w - 2 * margin_x)
+
+            for s_idx, slot in enumerate(slots):
+                slot_words = carry_over + (slot["tr_text"].split() if slot["tr_text"] else [])
+                carry_over = []
+                if not slot_words:
+                    continue
+
+                slot_x = max(margin_x, min(slot["min_x"], max_line_x_limit))
+                avail_w = max(20, img_w - slot_x - margin_x)
+
+                if s_idx < len(slots) - 1:
+                    full_slot_text = " ".join(slot_words)
+                    full_w = fm.horizontalAdvance(full_slot_text)
+                    if full_w <= avail_w:
+                        raw_lines.append((slot_x, slot["min_y"], full_slot_text))
+                    elif full_w <= max_avail and slot_x > margin_x:
+                        slot_x = max(margin_x, img_w - margin_x - full_w)
+                        raw_lines.append((slot_x, slot["min_y"], full_slot_text))
+                    else:
+                        # Cascade only horizontal overflow words downward to the next line slot.
+                        taken = []
+                        while slot_words:
+                            cand = " ".join(taken + [slot_words[0]]) if taken else slot_words[0]
+                            if fm.horizontalAdvance(cand) <= avail_w:
+                                taken.append(slot_words.pop(0))
+                            else:
+                                break
+                        if not taken:
+                            word0 = slot_words.pop(0)
+                            w0_w = fm.horizontalAdvance(word0)
+                            if w0_w > avail_w and slot_x > margin_x:
+                                slot_x = max(margin_x, img_w - margin_x - w0_w)
+                            taken.append(word0)
+                        raw_lines.append((slot_x, slot["min_y"], " ".join(taken)))
+                        carry_over = slot_words
+                else:
+                    rem_text = " ".join(slot_words)
+                    rem_w = fm.horizontalAdvance(rem_text)
+                    if rem_w > avail_w and rem_w <= max_avail:
+                        slot_x = max(margin_x, img_w - margin_x - rem_w)
+                        avail_w = max(20, img_w - slot_x - margin_x)
+                    tail_lines = _wrap_words_to_width(slot_words, fm, avail_w)
+                    max_tail_w = max((fm.horizontalAdvance(l) for l in tail_lines), default=0)
+                    if max_tail_w > avail_w and slot_x > margin_x:
+                        slot_x = max(margin_x, img_w - margin_x - max_tail_w)
+                        avail_w = max(20, img_w - slot_x - margin_x)
+                        tail_lines = _wrap_words_to_width(slot_words, fm, avail_w)
+                    for t_idx, t_line in enumerate(tail_lines):
+                        orig_y = slot["min_y"] if t_idx == 0 else None
+                        raw_lines.append((slot_x, orig_y, t_line))
+
+            if not raw_lines:
+                continue
+
+            line_widths = [fm.horizontalAdvance(t) for _, _, t in raw_lines]
+            para_lx = min(lx for lx, _, _ in raw_lines)
+            para_rx = max(lx + lw for (lx, _, _), lw in zip(raw_lines, line_widths))
+
+            min_para_y = margin_y
+            for plx, pty, prx, pby in placed_para_rects:
+                if _spans_overlap(para_lx, para_rx, plx, prx):
+                    min_para_y = max(min_para_y, pby + line_spacing)
+
+            para_orig_y = max(margin_y, slots[0]["min_y"])
+            first_y = max(para_orig_y, min_para_y)
+            if p_idx > 0 and first_y > para_orig_y:
+                displaced_next_para = True
+
+            rendered_lines = []
+            curr_top_y = first_y
+            for l_idx, (lx, orig_y, l_text) in enumerate(raw_lines):
+                if l_idx > 0:
+                    prev_bottom = curr_top_y + fm.height()
+                    if orig_y is not None:
+                        target_y = max(margin_y, orig_y, prev_bottom + min_slot_gap)
+                    else:
+                        target_y = prev_bottom + line_spacing
+                    curr_top_y = target_y
+
+                lw = line_widths[l_idx]
+                if lx < margin_x or (lx + lw) > (img_w - margin_x):
+                    fits_w = False
+                if (curr_top_y + fm.height()) > (img_h - margin_y):
+                    fits_h = False
+                rendered_lines.append((lx, curr_top_y, l_text))
+
+            para_ty = rendered_lines[0][1]
+            para_by = rendered_lines[-1][1] + fm.height()
+            placed_para_rects.append((para_lx, para_ty, para_rx, para_by))
+
+            slot_min_x = min(s["min_x"] for s in slots)
+            slot_min_y = min(s["min_y"] for s in slots)
+            slot_max_x = max(s["max_x"] for s in slots)
+            slot_max_y = max(s["max_y"] for s in slots)
+            env = (
+                max(0, min(slot_min_x, para_lx)),
+                max(0, min(slot_min_y, para_ty)),
+                min(img_w, max(slot_max_x, para_rx)),
+                min(img_h, max(slot_max_y, para_by)),
+            )
+            candidate_entries.append((f_size, rendered_lines, env))
+
+        fallback_entries = candidate_entries
+        if fits_w and fits_h and (not displaced_next_para or f_size <= preserve_threshold):
+            return candidate_entries
+
+    return fallback_entries
+
+
+def _layout_in_place_blocks(
+    items,
+    img_w,
+    img_h,
+    margin_x,
+    margin_y,
+    font_family,
+    is_bold,
+    is_auto_font,
+    user_font_size,
+    is_dialogue_mode,
+    paint_device=None,
+    line_spacing=4,
+):
+    """
+    Places translated blocks near their original OCR slots while enforcing horizontal
+    neighbor bounds, zero vertical overlap, and strict region containment.
+    """
+    from PySide6.QtGui import QFontMetrics
+
+    active_items = [it for it in items if it.get("tr_text")]
+    if not active_items:
+        return []
+
+    sorted_items = sorted(active_items, key=lambda it: (it["min_y"], it["min_x"]))
+    row_bounds = []
+    for idx, it in enumerate(sorted_items):
+        it_cx = (it["min_x"] + it["max_x"]) * 0.5
+        left_bound = margin_x
+        right_bound = img_w - margin_x
+        for o_idx, other in enumerate(sorted_items):
+            if o_idx == idx:
+                continue
+            if not _spans_overlap(it["min_y"], it["max_y"], other["min_y"], other["max_y"]):
+                continue
+            other_cx = (other["min_x"] + other["max_x"]) * 0.5
+            if other["max_x"] <= it["min_x"] + 6 or other_cx < it_cx:
+                if other["max_x"] <= it["min_x"] + 8:
+                    left_bound = max(left_bound, other["max_x"] + 6)
+            if other["min_x"] >= it["max_x"] - 6 or other_cx > it_cx:
+                if other["min_x"] >= it["max_x"] - 8:
+                    right_bound = min(right_bound, other["min_x"] - 6)
+        if right_bound - left_bound < 20:
+            left_bound = margin_x
+            right_bound = img_w - margin_x
+        row_bounds.append((left_bound, right_bound))
+
+    max_init_f = max(it["init_f_size"] for it in sorted_items)
+    fallback_entries = []
+    min_gap = 2
+
+    for global_cap in range(max_init_f, 7, -1):
+        placed_rects = []
+        pass_entries = []
+        pass_all_fit = True
+
+        for i, item in enumerate(sorted_items):
+            row_left_bound, row_right_bound = row_bounds[i]
+            anchor_x = item["first_line_x"] if is_dialogue_mode else item["min_x"]
+            anchor_y = item["first_line_y"] if is_dialogue_mode else item["min_y"]
+            raw_x = max(row_left_bound, min(anchor_x, max(row_left_bound, row_right_bound - 20)))
+            raw_y = max(margin_y, anchor_y)
+            start_f = min(item["init_f_size"], global_cap)
+            words = item["tr_text"].split()
+
+            chosen = None
+            for f_size in range(start_f, 7, -1):
+                font = _build_inpaint_qfont(font_family, f_size, is_bold)
+                fm = QFontMetrics(font, paint_device) if paint_device is not None else QFontMetrics(font)
+                full_w = fm.horizontalAdvance(item["tr_text"])
+                avail_r = max(20, row_right_bound - raw_x)
+
+                if is_dialogue_mode:
+                    text_start_x = raw_x
+                    box_width = avail_r
+                else:
+                    if full_w <= avail_r:
+                        text_start_x = raw_x
+                        box_width = avail_r
+                    else:
+                        shift_left = min(full_w - avail_r, max(0, raw_x - row_left_bound))
+                        text_start_x = raw_x - shift_left
+                        box_width = max(20, row_right_bound - text_start_x)
+
+                wrapped_lines = _wrap_words_to_width(words, fm, box_width)
+                max_line_w = max((fm.horizontalAdvance(l) for l in wrapped_lines), default=0)
+                total_text_h = _measure_wrapped_height(len(wrapped_lines), fm, line_spacing)
+                block_lx = text_start_x
+                block_rx = text_start_x + max_line_w
+
+                min_allowed_y = margin_y
+                for plx, pty, prx, pby in placed_rects:
+                    if _spans_overlap(block_lx, block_rx, plx, prx):
+                        min_allowed_y = max(min_allowed_y, pby + min_gap)
+
+                next_min_y = None
+                span_rx = max(block_rx, item["max_x"])
+                for j in range(i + 1, len(sorted_items)):
+                    nxt = sorted_items[j]
+                    if nxt["min_y"] > item["min_y"] and _spans_overlap(block_lx, span_rx, nxt["min_x"], nxt["max_x"]):
+                        if next_min_y is None or nxt["min_y"] < next_min_y:
+                            next_min_y = nxt["min_y"]
+
+                has_next = next_min_y is not None
+                slot_bottom = (next_min_y - min_gap) if has_next else (img_h - margin_y)
+
+                if is_dialogue_mode and not is_auto_font:
+                    max_start_y = max(min_allowed_y, img_h - total_text_h - margin_y)
+                    start_y = max(min_allowed_y, min(raw_y, max_start_y))
+                else:
+                    start_y = max(min_allowed_y, raw_y)
+
+                fits_w = (block_lx >= row_left_bound) and (block_rx <= row_right_bound)
+                fits_region_h = (start_y + total_text_h) <= (img_h - margin_y)
+
+                if not is_dialogue_mode:
+                    fits_slot_h = (not has_next) or ((start_y + total_text_h) <= slot_bottom)
+                    allow_push = f_size <= max(10, int(item["init_f_size"] * 0.65))
+                    accepted = fits_w and fits_region_h and (fits_slot_h or allow_push)
+                else:
+                    accepted = fits_w and fits_region_h
+
+                chosen = (f_size, fm, wrapped_lines, block_lx, start_y, block_rx, total_text_h, fits_w and fits_region_h)
+                if accepted:
+                    break
+
+            f_size, fm, wrapped_lines, block_lx, start_y, block_rx, total_text_h, block_fits = chosen
+            if not block_fits:
+                pass_all_fit = False
+
+            block_by = start_y + total_text_h
+            for plx, pty, prx, pby in placed_rects:
+                if _spans_overlap(block_lx, block_rx, plx, prx) and _spans_overlap(start_y, block_by, pty, pby):
+                    pass_all_fit = False
+                    break
+
+            placed_rects.append((block_lx, start_y, block_rx, block_by))
+            rendered_lines = []
+            curr_top_y = start_y
+            for l_text in wrapped_lines:
+                rendered_lines.append((block_lx, curr_top_y, l_text))
+                curr_top_y += fm.height() + line_spacing
+
+            env = (
+                max(0, min(item["min_x"], block_lx)),
+                max(0, min(item["min_y"], start_y)),
+                min(img_w, max(item["max_x"], block_rx)),
+                min(img_h, max(item["max_y"], block_by)),
+            )
+            pass_entries.append((f_size, rendered_lines, env))
+
+        fallback_entries = pass_entries
+        if pass_all_fit:
+            return pass_entries
+
+    return fallback_entries
+
+
 def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_blocks, text_groups):
     import state
     from PySide6.QtGui import QImage, QPainter, QFont, QColor, QPen, QBrush, QPainterPath
@@ -1307,12 +1715,21 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
                 curr_y += fm.height() + 4
     else:
         rendered_envelopes = []
-        is_dialogue_mode = (getattr(state, "placement_mode", "Dialogue Box") == "Dialogue Box")
+        placement_mode = getattr(state, "placement_mode", "Dialogue Box")
+        is_fluid_split = (placement_mode == "Accurate Flow")
+        is_dialogue_mode = (placement_mode == "Dialogue Box")
+        is_auto_font = getattr(state, "inpaint_font_size_auto", True)
+        user_font_size = int(getattr(state, "inpaint_font_size", 22) or 22)
+        is_bold = bool(getattr(state, "text_font_bold", False))
+        stroke_pad = int(outline_width) + 1 if outline_enabled else 0
+        margin_x = max(4, stroke_pad + 2)
+        margin_y = max(4, stroke_pad + 2)
+
+        items = []
         for i, group in enumerate(text_groups):
-            if i >= len(translated_blocks): break
-            tr_text = translated_blocks[i].strip()
-            if not tr_text: continue
-            
+            if not group:
+                continue
+            tr_text = str(translated_blocks[i]).strip() if i < len(translated_blocks) else ""
             all_points = []
             heights = []
             for box in group:
@@ -1321,118 +1738,77 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
             all_points = np.vstack(all_points)
             min_x, max_x = int(np.min(all_points[:, 0])), int(np.max(all_points[:, 0]))
             min_y, max_y = int(np.min(all_points[:, 1])), int(np.max(all_points[:, 1]))
-            
-            # Align with first sentence / line coordinates
             first_box = group[0]
             first_line_x = int(min(first_box[0][0][0], first_box[0][3][0]))
             first_line_y = int(min(first_box[0][0][1], first_box[0][1][1]))
+            median_h = float(np.median(heights)) if heights else 20.0
+            init_f_size = (
+                max(8, user_font_size)
+                if (not is_auto_font and user_font_size >= 8)
+                else max(12, min(45, int(median_h * 0.85)))
+            )
+            items.append({
+                "tr_text": tr_text,
+                "min_x": min_x,
+                "max_x": max_x,
+                "min_y": min_y,
+                "max_y": max_y,
+                "first_line_x": first_line_x,
+                "first_line_y": first_line_y,
+                "heights": heights,
+                "median_h": median_h,
+                "init_f_size": init_f_size,
+            })
 
-            is_auto_font = getattr(state, "inpaint_font_size_auto", True)
-            user_font_size = int(getattr(state, "inpaint_font_size", 22) or 22)
-            if not is_auto_font and user_font_size >= 8:
-                f_size = user_font_size
-            else:
-                f_size = max(12, min(45, int(np.median(heights) * 0.85)))
+        if is_fluid_split:
+            layout_entries = _layout_fluid_split_blocks(
+                items,
+                img_w,
+                img_h,
+                margin_x,
+                margin_y,
+                font_family,
+                is_bold,
+                is_auto_font,
+                user_font_size,
+                paint_device=qimg,
+            )
+        else:
+            layout_entries = _layout_in_place_blocks(
+                items,
+                img_w,
+                img_h,
+                margin_x,
+                margin_y,
+                font_family,
+                is_bold,
+                is_auto_font,
+                user_font_size,
+                is_dialogue_mode=is_dialogue_mode,
+                paint_device=qimg,
+            )
 
-            margin_x = 4
-            margin_y = 4
-            wrapped_lines = []
-            text_start_x = margin_x
-            start_y = margin_y
-            total_text_h = 0
-
-            while f_size >= 8:
-                if font_family == "Default":
-                    font = QFont("Segoe UI")
-                else:
-                    font = QFont(font_family)
-                font.setPixelSize(f_size)
-                if getattr(state, "text_font_bold", False):
-                    font.setBold(True)
-                font.setStyleStrategy(QFont.PreferAntialias)
-                p.setFont(font)
-                fm = p.fontMetrics()
-
-                if is_dialogue_mode:
-                    text_start_x = max(margin_x, min(first_line_x, max(margin_x, img_w - 24)))
-                    available_right = max(20, img_w - text_start_x - margin_x)
-                    box_width = available_right
-                else:
-                    ocr_box_width = max_x - min_x
-                    full_text_width = fm.horizontalAdvance(tr_text)
-                    original_line_count = max(len(group), 1)
-                    ideal_width = int(full_text_width / original_line_count)
-                    text_start_x = max(margin_x, min(min_x, max(margin_x, img_w - 24)))
-                    available_right = max(20, img_w - text_start_x - margin_x)
-
-                    box_width = max(ocr_box_width, min(ideal_width, available_right))
-                    if box_width < ideal_width:
-                        shift_left = min(ideal_width - box_width, max(0, text_start_x - margin_x))
-                        if shift_left > 0:
-                            text_start_x -= shift_left
-                            box_width = min(ideal_width, img_w - text_start_x - margin_x)
-                    box_width = max(20, min(box_width, img_w - text_start_x - margin_x))
-
-                words = tr_text.split()
-                wrapped_lines = []
-                current_line = []
-                for word in words:
-                    test_line = ' '.join(current_line + [word]) if current_line else word
-                    if fm.horizontalAdvance(test_line) <= box_width:
-                        current_line.append(word)
-                    else:
-                        if current_line:
-                            wrapped_lines.append(' '.join(current_line))
-                            current_line = [word]
-                        else:
-                            wrapped_lines.append(word)
-                if current_line:
-                    wrapped_lines.append(' '.join(current_line))
-
-                max_rendered_w = max((fm.horizontalAdvance(l) for l in wrapped_lines), default=0)
-                total_text_h = len(wrapped_lines) * (fm.height() + 4)
-
-                raw_start_y = first_line_y if is_dialogue_mode else min_y
-                if is_auto_font:
-                    start_y = max(margin_y, min(raw_start_y, max(margin_y, img_h - margin_y - fm.height())))
-                    fits_box_h = True if is_dialogue_mode else (total_text_h <= (max_y - min_y + 15))
-                    fits_region_h = (start_y + total_text_h + fm.descent()) <= (img_h - margin_y)
-                else:
-                    # Keep manual font size inside the region by shifting start_y upward if needed before shrinking.
-                    max_start_y = max(margin_y, img_h - total_text_h - fm.descent() - margin_y)
-                    start_y = max(margin_y, min(raw_start_y, max_start_y))
-                    fits_box_h = True
-                    fits_region_h = (start_y + total_text_h + fm.descent()) <= (img_h - margin_y)
-
-                fits_region_w = (text_start_x + max_rendered_w) <= (img_w - margin_x)
-                if (not fits_box_h or not fits_region_h or not fits_region_w) and f_size > 8:
-                    f_size -= 1
-                else:
-                    break
-
-            curr_y = start_y + fm.ascent()
-            max_line_w = 0
-            p.save()
-            p.setClipRect(0, 0, img_w, img_h)
-            for line in wrapped_lines:
-                line_x = text_start_x
-                line_w = fm.horizontalAdvance(line)
-                if line_w > max_line_w:
-                    max_line_w = line_w
+        p.save()
+        p.setClipRect(0, 0, img_w, img_h)
+        for f_size, rendered_lines, env in layout_entries:
+            font = _build_inpaint_qfont(font_family, f_size, is_bold)
+            p.setFont(font)
+            fm = p.fontMetrics()
+            for line_x, line_top_y, line_text in rendered_lines:
+                baseline_y = line_top_y + fm.ascent()
                 path = QPainterPath()
-                path.addText(line_x, curr_y, font, line)
+                path.addText(line_x, baseline_y, font, line_text)
                 if outline_enabled:
                     p.strokePath(path, pen)
                 p.fillPath(path, brush)
-                
-                curr_y += fm.height() + 4
-            p.restore()
 
-            env_lx = max(0, min(min_x, text_start_x))
-            env_ty = max(0, min(min_y, start_y))
-            env_rx = min(img_w, max(max_x, text_start_x + max_line_w))
-            env_by = min(img_h, max(max_y, start_y + total_text_h + fm.descent()))
-            rendered_envelopes.append((env_lx, env_ty, env_rx, env_by))
+            rendered_envelopes.append((
+                max(0, int(env[0])),
+                max(0, int(env[1])),
+                min(img_w, int(env[2])),
+                min(img_h, int(env[3])),
+            ))
+        p.restore()
 
         state.last_rendered_envelopes = rendered_envelopes
 
@@ -2613,6 +2989,35 @@ def trigger_live_sub_redraw():
             state.ui_queue.put(lambda: _route_show_placeholder())
 
 
+_bg_worker_wake_event = threading.Event()
+_bg_wake_timer = None
+_bg_wake_lock = threading.Lock()
+
+
+def wake_background_ocr(delay=0.0):
+    """Wakes the background OCR worker immediately or after a short settle delay."""
+    global _bg_wake_timer
+    with _bg_wake_lock:
+        if _bg_wake_timer is not None:
+            _bg_wake_timer.cancel()
+            _bg_wake_timer = None
+        if delay <= 0:
+            _bg_worker_wake_event.set()
+        else:
+            t = threading.Timer(delay, _bg_worker_wake_event.set)
+            t.daemon = True
+            _bg_wake_timer = t
+            t.start()
+
+
+def _bg_worker_sleep(seconds):
+    """Sleeps up to seconds while allowing early wakeup for fresh OCR word scans."""
+    if seconds <= 0:
+        return
+    _bg_worker_wake_event.wait(timeout=seconds)
+    _bg_worker_wake_event.clear()
+
+
 def background_worker_loop():
     while True:
         if state.input_locked:
@@ -2645,7 +3050,10 @@ def background_worker_loop():
             time.sleep(1.0)
             continue
             
-        word_learning_ocr = getattr(state, "word_learning_enabled", False) and not is_luna_connected
+        word_learning_ocr = (
+            getattr(state, "word_learning_enabled", False)
+            or getattr(state, "in_game_word_translate", False)
+        ) and not is_luna_connected
         if ocr_region and (state.auto_mode or getattr(state, "live_subtitle_mode", False) or getattr(state, "live_inpaint_mode", False) or word_learning_ocr):
             try:
                 img = capture_screen(region=ocr_region, force_mss=False, hide_overlays=False)
@@ -2661,6 +3069,19 @@ def background_worker_loop():
                 if res and res[0]:
                     img_h = img.shape[0]
                     res[0] = apply_smart_bg_filter(res[0])
+
+                # Retry once with DXGI when MSS captures stale desktop behind a fullscreen game.
+                if not (res and res[0]) and get_last_capture_backend() == "mss" and is_foreground_fullscreen():
+                    img_dxgi = capture_screen(region=ocr_region, prefer_dxgi=True, hide_overlays=False)
+                    if img_dxgi is not None:
+                        res_dxgi = perform_ocr(img_dxgi)
+                        if res_dxgi and res_dxgi[0]:
+                            res_dxgi[0] = apply_smart_bg_filter(res_dxgi[0])
+                        if res_dxgi and res_dxgi[0]:
+                            img = img_dxgi
+                            res = res_dxgi
+                            mark_foreground_needs_dxgi()
+                            log_sys("[INFO] [Capture] Fullscreen capture switched to DXGI for active game.")
 
                 raw_boxes = res[0] if res and res[0] else []
                 current_text = ""
@@ -2845,9 +3266,25 @@ def background_worker_loop():
                                 state.last_translated_text = current_text
                                 threading.Thread(
                                     target=_do_bg_translation,
-                                    args=(img.copy(), res),
+                                    args=(img.copy(), res, current_text),
                                     daemon=True
                                 ).start()
+                elif word_learning_ocr:
+                    if current_text:
+                        src_lang = getattr(state, "source_lang", "en")
+                        is_cjk_src = src_lang in ("ja", "zh", "ko", "japanese", "chinese", "korean")
+                        has_latin = any(c.isascii() and c.isalpha() for c in current_text)
+                        # Keep Stage 1 translated vocabulary when screen still shows the same CJK text after manual translate.
+                        same_as_last_manual = (
+                            is_cjk_src
+                            and not has_latin
+                            and bool(getattr(state, "word_pool", None))
+                            and current_text == getattr(state, "last_translated_text", "")
+                        )
+                        if not same_as_last_manual:
+                            _process_words_for_learning(current_text, force=True)
+                    else:
+                        _process_words_for_learning("", force=True)
             except Exception as e: 
                 log_sys(f"[ERROR] Background worker error: {e}")
                 
@@ -2857,11 +3294,11 @@ def background_worker_loop():
             sleep_time = state.bg_ocr_interval
         elif getattr(state, "cv2_cache_enabled", False):
             sleep_time = getattr(state, "cv2_cache_interval", 1.0)
-        elif getattr(state, "word_learning_enabled", False):
+        elif getattr(state, "word_learning_enabled", False) or getattr(state, "in_game_word_translate", False):
             sleep_time = getattr(state, "word_learning_interval", 5.0)
         else:
             sleep_time = 1.0
-        time.sleep(sleep_time)
+        _bg_worker_sleep(sleep_time)
 
 # --- Translate Now: fully thread-safe with deadlock protection ---
 _translate_lock = threading.Lock()
@@ -2985,7 +3422,7 @@ def translate_now():
     
     threading.Thread(target=_do_translate, daemon=True).start()
 
-def reset_ocr_translation_caches(preserve_tsuki=False):
+def reset_ocr_translation_caches(preserve_tsuki=False, preserve_word_pool=False):
     """Resets OCR, stability, and background caches; clears New Text state unless preserved."""
     with getattr(state, "bg_clean_lock", __import__("contextlib").nullcontext()):
         state.acc_clean_bg = None
@@ -3008,4 +3445,5 @@ def reset_ocr_translation_caches(preserve_tsuki=False):
         clear_live_inpaint_cache()
     except Exception:
         pass
-    _process_words_for_learning("", force=True)
+    if not preserve_word_pool:
+        _process_words_for_learning("", force=True)

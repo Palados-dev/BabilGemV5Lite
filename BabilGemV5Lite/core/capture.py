@@ -725,9 +725,12 @@ def capture_screen(region=None, force_mss=False, hide_overlays=False, restore_ov
                     "[INFO] [Capture] MSS returned blank frame; escalating to DXGI/DirectWindow capture.",
                 )
 
-            # DXGI path: ensure overlapping overlays are hidden so DXGI never captures Babil text.
+            # DXGI path: skip hiding overlays already protected by WDA_EXCLUDEFROMCAPTURE (0x11) to avoid flicker.
             if not hide_overlays:
-                overlap_hwnds = [h for h in _get_overlapping_overlay_hwnds(region) if h not in hidden_hwnds]
+                overlap_hwnds = [
+                    h for h in _get_overlapping_overlay_hwnds(region)
+                    if h not in hidden_hwnds and not _is_hwnd_wda_excluded(h)
+                ]
                 if overlap_hwnds:
                     hidden_hwnds.extend(_hide_hwnds(overlap_hwnds, user32, delay_s=0.035))
             elif hidden_hwnds:
