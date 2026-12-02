@@ -122,8 +122,9 @@ class MangaAotONNX:
                 work_w = max(1, int(round(origin_w * scale)))
                 work_h = max(1, int(round(origin_h * scale)))
                 work_img = cv2.resize(img_rgb, (work_w, work_h), interpolation=cv2.INTER_AREA)
-                work_mask = cv2.resize(mask_bin, (work_w, work_h), interpolation=cv2.INTER_NEAREST)
-                _, work_mask = cv2.threshold(work_mask, 127, 255, cv2.THRESH_BINARY)
+                # Preserve thin 1-2px stroke masks during downscaling via area averaging + low threshold
+                work_mask_soft = cv2.resize(mask_bin, (work_w, work_h), interpolation=cv2.INTER_AREA)
+                _, work_mask = cv2.threshold(work_mask_soft, 10, 255, cv2.THRESH_BINARY)
             else:
                 work_h, work_w = origin_h, origin_w
                 work_img = img_rgb

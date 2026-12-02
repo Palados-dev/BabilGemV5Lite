@@ -83,9 +83,9 @@ def save_screenshot_image(img, path, fmt_key, quality=95, effort_or_speed=None):
                 if img.mode == "P":
                     img = img.convert("RGBA")
                 rgb_img.paste(img, mask=img.split()[3] if len(img.split()) > 3 else None)
-                rgb_img.save(path, format="JPEG", quality=int(quality))
+                rgb_img.save(path, format="JPEG", quality=int(quality), subsampling=0)
             else:
-                img.save(path, format="JPEG", quality=int(quality))
+                img.save(path, format="JPEG", quality=int(quality), subsampling=0)
             return True
         else:
             img.save(path)

@@ -388,8 +388,9 @@ def _inpaint_lama_tiles(frame, full_mask):
         if not merged:
             merged_rects.append(rect)
 
-    # Precompute a single tight 3x3 feather mask globally to preserve sharp surroundings
-    blurred_alpha = cv2.GaussianBlur(full_mask, (3, 3), 0).astype(np.float32) / 255.0
+    # Precompute an outward-only 3x3 feather mask globally to keep masked interiors 100% replaced
+    from core.text_mask import compute_outward_feather_alpha
+    blurred_alpha = compute_outward_feather_alpha(full_mask)
     remaining_mask = full_mask.copy()
     onnx_lock = getattr(state, "onnx_lock", __import__("contextlib").nullcontext())
 
@@ -462,7 +463,7 @@ def perform_inpaint(frame, current_mask):
                 contours, _ = cv2.findContours(group_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
                 # Collect padded bounding boxes and coalesce overlapping or adjacent ones
-                padding = 10
+                padding = 16
                 img_h, img_w = frame.shape[:2]
                 raw_rects = []
                 for cnt in contours:
@@ -518,13 +519,15 @@ def perform_inpaint(frame, current_mask):
                                 elif frame.shape[2] == 4 and inpainted_crop.shape[2] == 3:
                                     inpainted_crop = cv2.cvtColor(inpainted_crop, cv2.COLOR_BGR2BGRA)
 
-                            # Seamless 2D edge alpha ramp
-                            ramp_y = np.minimum(np.arange(h_crop), np.arange(h_crop)[::-1]).clip(0, 10) / 10.0
-                            ramp_x = np.minimum(np.arange(w_crop), np.arange(w_crop)[::-1]).clip(0, 10) / 10.0
-                            edge_alpha = np.outer(ramp_y, ramp_x)
-                            
-                            # Smooth the mask to blend AI output seamlessly with sharp original pixels
-                            smooth_mask = cv2.GaussianBlur(crop_mask, (3, 3), 0).astype(np.float32) / 255.0
+                            # Ramp only interior crop edges; keep frame-touching borders at 1.0 to prevent original text bleed
+                            ramp_top = np.arange(h_crop, dtype=np.float32).clip(0, 10) / 10.0 if y1 > 0 else np.ones(h_crop, dtype=np.float32)
+                            ramp_bot = np.arange(h_crop, dtype=np.float32)[::-1].clip(0, 10) / 10.0 if y2 < img_h else np.ones(h_crop, dtype=np.float32)
+                            ramp_left = np.arange(w_crop, dtype=np.float32).clip(0, 10) / 10.0 if x1 > 0 else np.ones(w_crop, dtype=np.float32)
+                            ramp_right = np.arange(w_crop, dtype=np.float32)[::-1].clip(0, 10) / 10.0 if x2 < img_w else np.ones(w_crop, dtype=np.float32)
+                            edge_alpha = np.outer(np.minimum(ramp_top, ramp_bot), np.minimum(ramp_left, ramp_right))
+
+                            from core.text_mask import compute_outward_feather_alpha
+                            smooth_mask = compute_outward_feather_alpha(crop_mask)
                             
                             if len(crop_img.shape) == 3:
                                 edge_alpha = np.expand_dims(edge_alpha, axis=-1)
@@ -563,8 +566,8 @@ def perform_inpaint(frame, current_mask):
         group_mask = cv2.dilate(dilated_full_mask, kernel_group, iterations=1)
         contours, _ = cv2.findContours(group_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         
-        # padding=8 ensures clean background sampling around glyph borders
-        padding = 8
+        # padding=12 ensures clean background sampling around glyph borders
+        padding = 12
         for cnt in contours:
             x, y, w, h = cv2.boundingRect(cnt)
             x1 = max(0, x - padding)
@@ -579,170 +582,18 @@ def perform_inpaint(frame, current_mask):
                 if cv2.countNonZero(crop_mask) == 0:
                     continue
                     
-                cleaned[y1:y2, x1:x2] = cv2.inpaint(crop_img, crop_mask, 3, cv2.INPAINT_TELEA)
+                cleaned[y1:y2, x1:x2] = cv2.inpaint(crop_img, crop_mask, 4, cv2.INPAINT_TELEA)
                 
         return cleaned
     except Exception as e:
         log_sys(f"[ERROR] [CV2 Inpaint] Cropped inpaint failed: {e}")
-        return cv2.inpaint(frame, dilated_full_mask, 3, cv2.INPAINT_TELEA)
+        return cv2.inpaint(frame, dilated_full_mask, 4, cv2.INPAINT_TELEA)
 
 
 def create_text_mask(img, text_groups, is_only_dots=False):
-    img_h, img_w = img.shape[:2]
-    if img is None or img.size == 0 or not text_groups:
-        return np.zeros((img_h, img_w), np.uint8)
-
-    is_color = (len(img.shape) == 3 and img.shape[2] == 3)
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if is_color else (img if len(img.shape) == 2 else img)
-
-    # Pre-blur to filter high-frequency monitor scanlines and pixel-grid noise
-    blurred = cv2.GaussianBlur(img, (3, 3), 0) if is_color else cv2.GaussianBlur(gray, (3, 3), 0)
-
-    kernel_rect = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-
-    if is_color:
-        grad_0 = cv2.morphologyEx(blurred[:, :, 0], cv2.MORPH_GRADIENT, kernel_rect)
-        grad_1 = cv2.morphologyEx(blurred[:, :, 1], cv2.MORPH_GRADIENT, kernel_rect)
-        grad_2 = cv2.morphologyEx(blurred[:, :, 2], cv2.MORPH_GRADIENT, kernel_rect)
-        grad = np.maximum(np.maximum(grad_0, grad_1), grad_2)
-    else:
-        grad = cv2.morphologyEx(blurred, cv2.MORPH_GRADIENT, kernel_rect)
-
-    final_mask = np.zeros((img_h, img_w), np.uint8)
-
-    for group in text_groups:
-        if not group:
-            continue
-
-        row_boxes = []
-        for box in group:
-            if not box or len(box) == 0:
-                continue
-            pts = np.array(box[0], np.int32)
-            bx, by, bw, bh = cv2.boundingRect(pts)
-            if bw < 4 or bh < 4:
-                continue
-
-            bx1 = max(0, bx)
-            by1 = max(0, by)
-            bx2 = min(img_w, bx + bw)
-            by2 = min(img_h, by + bh)
-
-            b_roi_grad = grad[by1:by2, bx1:bx2]
-            b_roi_gray = gray[by1:by2, bx1:bx2]
-            if b_roi_grad.size == 0 or b_roi_gray.size == 0:
-                continue
-
-            # Estimate background luminance from the box perimeter pixels
-            bg_perim = np.concatenate([
-                b_roi_gray[0, :], b_roi_gray[-1, :],
-                b_roi_gray[:, 0], b_roi_gray[:, -1]
-            ])
-            bg_est = np.median(bg_perim)
-
-            # 1. Gradient thresholding for stroke boundaries
-            otsu, _ = cv2.threshold(b_roi_grad, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-            thresh_val = max(20, min(50, int(otsu * 0.65)))
-            b_thresh = (b_roi_grad >= thresh_val).astype(np.uint8) * 255
-
-            # 2. Luminance deviation to capture solid white interiors and dark stroke outlines
-            diff_mask = ((b_roi_gray > bg_est + 25) | (b_roi_gray < bg_est - 30)).astype(np.uint8) * 255
-            b_combined = cv2.bitwise_or(b_thresh, diff_mask)
-
-            # 3. Fill inner holes of glyph loops to prevent unmasked white centers from bleeding into Telea inpaint
-            cnts, hier = cv2.findContours(b_combined, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
-            filled = b_combined.copy()
-            if hier is not None and len(cnts) > 0:
-                line_ref = max(bh, 10)
-                for idx, c in enumerate(cnts):
-                    if hier[0][idx][3] != -1: # Inner hole
-                        cw, ch = cv2.boundingRect(c)[2:4]
-                        if cw <= line_ref * 0.5 and ch <= line_ref * 0.5:
-                            cv2.drawContours(filled, [c], -1, 255, -1)
-
-            # 4. Close and dilate with (3, 3) rectangle to cover all antialiased diagonal stroke edges
-            b_closed = cv2.morphologyEx(filled, cv2.MORPH_CLOSE, kernel_rect)
-            b_dilated = cv2.dilate(b_closed, kernel_rect, iterations=1)
-
-            # Mask strictly within polygon of the text box
-            box_poly_mask = np.zeros((by2 - by1, bx2 - bx1), np.uint8)
-            poly_rel = pts - np.array([bx1, by1])
-            cv2.fillPoly(box_poly_mask, [poly_rel], 255)
-            box_poly_mask = cv2.dilate(box_poly_mask, kernel_rect, iterations=1)
-
-            b_masked = cv2.bitwise_and(b_dilated, box_poly_mask)
-            final_mask[by1:by2, bx1:bx2] = cv2.bitwise_or(final_mask[by1:by2, bx1:bx2], b_masked)
-            row_boxes.append((pts, bx, by, bw, bh))
-
-        if not row_boxes:
-            continue
-
-        all_pts = np.concatenate([item[0] for item in row_boxes], axis=0)
-        rx, ry, rw, rh = cv2.boundingRect(all_pts)
-        line_h = max(10, rh)
-
-        # Trailing glyph / punctuation scan immediately adjacent to text
-        # Only scan if line has multi-character span (rw >= line_h * 1.5)
-        if rw >= int(line_h * 1.5):
-            curr_x = rx + rw
-            max_scan_x = min(img_w, curr_x + int(line_h * 1.2))
-            step = max(3, int(line_h * 0.12))
-            max_gap = max(12, int(line_h * 0.35))
-            gap = 0
-            ext_x2 = curr_x
-
-            for sx in range(curr_x, max_scan_x, step):
-                strip = grad[max(0, ry - 2):min(img_h, ry + rh + 2), sx:min(img_w, sx + step)]
-                has_glyph = strip.size > 0 and strip.max() >= 30 and (strip > 24).sum() >= 3
-                if has_glyph:
-                    s_ys = np.where(strip > 24)[0]
-                    if s_ys.size > 0 and (s_ys.max() - s_ys.min()) <= int(line_h * 0.9):
-                        ext_x2 = min(img_w, sx + step + 2)
-                        gap = 0
-                    else:
-                        gap += step
-                else:
-                    gap += step
-                    if gap >= max_gap:
-                        break
-
-            if ext_x2 > curr_x:
-                ext_roi_grad = grad[max(0, ry - 2):min(img_h, ry + rh + 2), curr_x:ext_x2]
-                ext_roi_gray = gray[max(0, ry - 2):min(img_h, ry + rh + 2), curr_x:ext_x2]
-                if ext_roi_grad.size > 0 and ext_roi_gray.size > 0:
-                    e_otsu, _ = cv2.threshold(ext_roi_grad, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-                    e_thresh_val = max(20, min(50, int(e_otsu * 0.65)))
-                    e_thresh = (ext_roi_grad >= e_thresh_val).astype(np.uint8) * 255
-                    e_bg = np.median(ext_roi_gray)
-                    e_diff = ((ext_roi_gray > e_bg + 25) | (ext_roi_gray < e_bg - 30)).astype(np.uint8) * 255
-                    e_comb = cv2.bitwise_or(e_thresh, e_diff)
-                    e_dilated = cv2.dilate(e_comb, kernel_rect, iterations=1)
-                    final_mask[max(0, ry - 2):min(img_h, ry + rh + 2), curr_x:ext_x2] = cv2.bitwise_or(
-                        final_mask[max(0, ry - 2):min(img_h, ry + rh + 2), curr_x:ext_x2], e_dilated
-                    )
-
-        # Bridge inter-box gaps within row when dialogue is pure dots
-        if is_only_dots and len(group) > 1:
-            boxes_sorted = sorted(group, key=lambda b: min(pt[0] for pt in b[0]))
-            for i in range(len(boxes_sorted) - 1):
-                b1 = boxes_sorted[i]
-                b2 = boxes_sorted[i + 1]
-                b1_right = int(max(pt[0] for pt in b1[0]))
-                b2_left = int(min(pt[0] for pt in b2[0]))
-                if b2_left > b1_right and (b2_left - b1_right) <= line_h * 3.5:
-                    bridge_grad = grad[max(0, ry - 2):min(img_h, ry + rh + 2), b1_right:b2_left]
-                    bridge_gray = gray[max(0, ry - 2):min(img_h, ry + rh + 2), b1_right:b2_left]
-                    if bridge_grad.size > 0 and bridge_gray.size > 0:
-                        br_thresh = (bridge_grad >= 20).astype(np.uint8) * 255
-                        br_bg = np.median(bridge_gray)
-                        br_diff = ((bridge_gray > br_bg + 20) | (bridge_gray < br_bg - 25)).astype(np.uint8) * 255
-                        br_comb = cv2.bitwise_or(br_thresh, br_diff)
-                        br_dil = cv2.dilate(br_comb, kernel_rect, iterations=1)
-                        final_mask[max(0, ry - 2):min(img_h, ry + rh + 2), b1_right:b2_left] = cv2.bitwise_or(
-                            final_mask[max(0, ry - 2):min(img_h, ry + rh + 2), b1_right:b2_left], br_dil
-                        )
-
-    return final_mask
+    """Delegates text stroke and halo mask generation to core.text_mask.build_text_mask."""
+    from core.text_mask import build_text_mask
+    return build_text_mask(img, text_groups, is_only_dots=is_only_dots)
 
 
 def _process_words_for_learning(text, force=False):
@@ -1259,6 +1110,53 @@ def _measure_wrapped_height(line_count, fm, line_spacing=4):
     return (line_count - 1) * (fm.height() + line_spacing) + fm.height()
 
 
+def _resolve_vertical_pack(blocks, img_h, margin_y, min_gap=2):
+    """
+    Packs vertically ordered blocks without overlap while pulling overflowing
+    bottom blocks upward into available space when needed.
+    Returns (ys, all_fit).
+    """
+    n = len(blocks)
+    if n == 0:
+        return [], True
+
+    ys = []
+    for i, (lx, rx, orig_y, h) in enumerate(blocks):
+        y = max(margin_y, int(orig_y))
+        for j in range(i):
+            plx, prx, _, ph = blocks[j]
+            if _spans_overlap(lx, rx, plx, prx):
+                y = max(y, ys[j] + ph + min_gap)
+        ys.append(y)
+
+    if any(ys[i] + blocks[i][3] > (img_h - margin_y) for i in range(n)):
+        for i in range(n - 1, -1, -1):
+            lx, rx, _, h = blocks[i]
+            bottom_limit = img_h - margin_y
+            for k in range(i + 1, n):
+                klx, krx, _, _ = blocks[k]
+                if _spans_overlap(lx, rx, klx, krx):
+                    bottom_limit = min(bottom_limit, ys[k] - min_gap)
+            if ys[i] + h > bottom_limit:
+                ys[i] = bottom_limit - h
+
+    all_fit = True
+    for i in range(n):
+        lx, rx, _, h = blocks[i]
+        if ys[i] < margin_y or (ys[i] + h) > (img_h - margin_y):
+            all_fit = False
+            break
+        for j in range(i + 1, n):
+            jlx, jrx, _, _ = blocks[j]
+            if _spans_overlap(lx, rx, jlx, jrx) and (ys[i] + h + min_gap) > ys[j]:
+                all_fit = False
+                break
+        if not all_fit:
+            break
+
+    return ys, all_fit
+
+
 def _layout_fluid_split_blocks(
     items,
     img_w,
@@ -1322,13 +1220,10 @@ def _layout_fluid_split_blocks(
         font = _build_inpaint_qfont(font_family, f_size, is_bold)
         fm = QFontMetrics(font, paint_device) if paint_device is not None else QFontMetrics(font)
 
-        placed_para_rects = []
-        candidate_entries = []
+        para_data = []
         fits_w = True
-        fits_h = True
-        displaced_next_para = False
 
-        for p_idx, slots in enumerate(active_paragraphs):
+        for slots in active_paragraphs:
             carry_over = []
             raw_lines = []
             max_line_x_limit = max(margin_x, img_w - margin_x - 20)
@@ -1387,57 +1282,105 @@ def _layout_fluid_split_blocks(
             if not raw_lines:
                 continue
 
-            line_widths = [fm.horizontalAdvance(t) for _, _, t in raw_lines]
-            para_lx = min(lx for lx, _, _ in raw_lines)
-            para_rx = max(lx + lw for (lx, _, _), lw in zip(raw_lines, line_widths))
-
-            min_para_y = margin_y
-            for plx, pty, prx, pby in placed_para_rects:
-                if _spans_overlap(para_lx, para_rx, plx, prx):
-                    min_para_y = max(min_para_y, pby + line_spacing)
-
-            para_orig_y = max(margin_y, slots[0]["min_y"])
-            first_y = max(para_orig_y, min_para_y)
-            if p_idx > 0 and first_y > para_orig_y:
-                displaced_next_para = True
-
-            rendered_lines = []
-            curr_top_y = first_y
-            for l_idx, (lx, orig_y, l_text) in enumerate(raw_lines):
-                if l_idx > 0:
-                    prev_bottom = curr_top_y + fm.height()
-                    if orig_y is not None:
-                        target_y = max(margin_y, orig_y, prev_bottom + min_slot_gap)
-                    else:
-                        target_y = prev_bottom + line_spacing
-                    curr_top_y = target_y
-
-                lw = line_widths[l_idx]
+            adjusted_lines = []
+            line_widths = []
+            for lx, orig_y, l_text in raw_lines:
+                lw = fm.horizontalAdvance(l_text)
+                if (lx + lw) > (img_w - margin_x) and lx > margin_x:
+                    lx = max(margin_x, img_w - margin_x - lw)
                 if lx < margin_x or (lx + lw) > (img_w - margin_x):
                     fits_w = False
-                if (curr_top_y + fm.height()) > (img_h - margin_y):
-                    fits_h = False
-                rendered_lines.append((lx, curr_top_y, l_text))
+                adjusted_lines.append((lx, orig_y, l_text))
+                line_widths.append(lw)
 
+            para_lx = min(lx for lx, _, _ in adjusted_lines)
+            para_rx = max(lx + lw for (lx, _, _), lw in zip(adjusted_lines, line_widths))
+            para_orig_y = max(margin_y, slots[0]["min_y"])
+            first_orig_y = max(
+                margin_y,
+                adjusted_lines[0][1] if adjusted_lines[0][1] is not None else slots[0]["min_y"],
+            )
+
+            rel_ys = [0]
+            for l_idx in range(1, len(adjusted_lines)):
+                _, orig_y, _ = adjusted_lines[l_idx]
+                prev_bottom_rel = rel_ys[-1] + fm.height()
+                if orig_y is not None:
+                    target_rel = max(0, orig_y - first_orig_y, prev_bottom_rel + min_slot_gap)
+                else:
+                    target_rel = prev_bottom_rel + line_spacing
+                rel_ys.append(target_rel)
+            pref_h = rel_ys[-1] + fm.height()
+
+            compact_rel_ys = [l_idx * (fm.height() + line_spacing) for l_idx in range(len(adjusted_lines))]
+            compact_h = compact_rel_ys[-1] + fm.height()
+
+            para_data.append({
+                "slots": slots,
+                "lines": adjusted_lines,
+                "para_lx": para_lx,
+                "para_rx": para_rx,
+                "para_orig_y": para_orig_y,
+                "rel_ys": rel_ys,
+                "pref_h": pref_h,
+                "compact_rel_ys": compact_rel_ys,
+                "compact_h": compact_h,
+            })
+
+        if not para_data:
+            return []
+
+        ys, fits_h = _resolve_vertical_pack(
+            [(p["para_lx"], p["para_rx"], p["para_orig_y"], p["pref_h"]) for p in para_data],
+            img_h,
+            margin_y,
+            min_gap=line_spacing,
+        )
+        rel_key = "rel_ys"
+        h_key = "pref_h"
+        if not fits_h:
+            ys_compact, fits_compact = _resolve_vertical_pack(
+                [(p["para_lx"], p["para_rx"], p["para_orig_y"], p["compact_h"]) for p in para_data],
+                img_h,
+                margin_y,
+                min_gap=2,
+            )
+            if fits_compact or sum(p["compact_h"] for p in para_data) < sum(p["pref_h"] for p in para_data):
+                ys, fits_h = ys_compact, fits_compact
+                rel_key = "compact_rel_ys"
+                h_key = "compact_h"
+
+        candidate_entries = []
+        displaced_next_para = False
+        for p_idx, p_info in enumerate(para_data):
+            first_y = ys[p_idx]
+            if p_idx > 0 and first_y > p_info["para_orig_y"]:
+                displaced_next_para = True
+
+            rendered_lines = [
+                (lx, first_y + rel_y, l_text)
+                for (lx, _, l_text), rel_y in zip(p_info["lines"], p_info[rel_key])
+            ]
             para_ty = rendered_lines[0][1]
-            para_by = rendered_lines[-1][1] + fm.height()
-            placed_para_rects.append((para_lx, para_ty, para_rx, para_by))
+            para_by = first_y + p_info[h_key]
 
+            slots = p_info["slots"]
             slot_min_x = min(s["min_x"] for s in slots)
             slot_min_y = min(s["min_y"] for s in slots)
             slot_max_x = max(s["max_x"] for s in slots)
             slot_max_y = max(s["max_y"] for s in slots)
             env = (
-                max(0, min(slot_min_x, para_lx)),
+                max(0, min(slot_min_x, p_info["para_lx"])),
                 max(0, min(slot_min_y, para_ty)),
-                min(img_w, max(slot_max_x, para_rx)),
+                min(img_w, max(slot_max_x, p_info["para_rx"])),
                 min(img_h, max(slot_max_y, para_by)),
             )
             candidate_entries.append((f_size, rendered_lines, env))
 
         fallback_entries = candidate_entries
-        if fits_w and fits_h and (not displaced_next_para or f_size <= preserve_threshold):
-            return candidate_entries
+        if fits_w and fits_h:
+            if not is_auto_font or not displaced_next_para or f_size <= preserve_threshold:
+                return candidate_entries
 
     return fallback_entries
 
@@ -1493,10 +1436,87 @@ def _layout_in_place_blocks(
     fallback_entries = []
     min_gap = 2
 
+    def _build_entries_from_layouts(item_layouts, ys):
+        entries = []
+        for idx, b in enumerate(item_layouts):
+            start_y = ys[idx]
+            fm = b["fm"]
+            rendered_lines = []
+            curr_top_y = start_y
+            for l_text in b["wrapped_lines"]:
+                rendered_lines.append((b["block_lx"], curr_top_y, l_text))
+                curr_top_y += fm.height() + line_spacing
+            it = b["item"]
+            block_by = start_y + b["total_text_h"]
+            env = (
+                max(0, min(it["min_x"], b["block_lx"])),
+                max(0, min(it["min_y"], start_y)),
+                min(img_w, max(it["max_x"], b["block_rx"])),
+                min(img_h, max(it["max_y"], block_by)),
+            )
+            entries.append((b["f_size"], rendered_lines, env))
+        return entries
+
     for global_cap in range(max_init_f, 7, -1):
+        if not is_auto_font:
+            item_layouts = []
+            all_fits_w = True
+            for i, item in enumerate(sorted_items):
+                row_left_bound, row_right_bound = row_bounds[i]
+                anchor_x = item["first_line_x"] if is_dialogue_mode else item["min_x"]
+                anchor_y = item["first_line_y"] if is_dialogue_mode else item["min_y"]
+                raw_x = max(row_left_bound, min(anchor_x, max(row_left_bound, row_right_bound - 20)))
+                raw_y = max(margin_y, anchor_y)
+                f_size = min(item["init_f_size"], global_cap)
+                words = item["tr_text"].split()
+
+                font = _build_inpaint_qfont(font_family, f_size, is_bold)
+                fm = QFontMetrics(font, paint_device) if paint_device is not None else QFontMetrics(font)
+                full_w = fm.horizontalAdvance(item["tr_text"])
+                avail_r = max(20, row_right_bound - raw_x)
+
+                if full_w <= avail_r:
+                    text_start_x = raw_x
+                    box_width = avail_r
+                else:
+                    shift_left = min(full_w - avail_r, max(0, raw_x - row_left_bound))
+                    text_start_x = raw_x - shift_left
+                    box_width = max(20, row_right_bound - text_start_x)
+
+                wrapped_lines = _wrap_words_to_width(words, fm, box_width)
+                max_line_w = max((fm.horizontalAdvance(l) for l in wrapped_lines), default=0)
+                total_text_h = _measure_wrapped_height(len(wrapped_lines), fm, line_spacing)
+                block_lx = text_start_x
+                block_rx = text_start_x + max_line_w
+                if block_lx < row_left_bound or block_rx > row_right_bound:
+                    all_fits_w = False
+
+                item_layouts.append({
+                    "item": item,
+                    "f_size": f_size,
+                    "fm": fm,
+                    "wrapped_lines": wrapped_lines,
+                    "block_lx": block_lx,
+                    "block_rx": block_rx,
+                    "raw_y": raw_y,
+                    "total_text_h": total_text_h,
+                })
+
+            ys, all_fits_h = _resolve_vertical_pack(
+                [(b["block_lx"], b["block_rx"], b["raw_y"], b["total_text_h"]) for b in item_layouts],
+                img_h,
+                margin_y,
+                min_gap=min_gap,
+            )
+            pass_entries = _build_entries_from_layouts(item_layouts, ys)
+            fallback_entries = pass_entries
+            if all_fits_w and all_fits_h:
+                return pass_entries
+            continue
+
         placed_rects = []
-        pass_entries = []
-        pass_all_fit = True
+        item_layouts = []
+        all_fits_w = True
 
         for i, item in enumerate(sorted_items):
             row_left_bound, row_right_bound = row_bounds[i]
@@ -1514,17 +1534,13 @@ def _layout_in_place_blocks(
                 full_w = fm.horizontalAdvance(item["tr_text"])
                 avail_r = max(20, row_right_bound - raw_x)
 
-                if is_dialogue_mode:
+                if full_w <= avail_r:
                     text_start_x = raw_x
                     box_width = avail_r
                 else:
-                    if full_w <= avail_r:
-                        text_start_x = raw_x
-                        box_width = avail_r
-                    else:
-                        shift_left = min(full_w - avail_r, max(0, raw_x - row_left_bound))
-                        text_start_x = raw_x - shift_left
-                        box_width = max(20, row_right_bound - text_start_x)
+                    shift_left = min(full_w - avail_r, max(0, raw_x - row_left_bound))
+                    text_start_x = raw_x - shift_left
+                    box_width = max(20, row_right_bound - text_start_x)
 
                 wrapped_lines = _wrap_words_to_width(words, fm, box_width)
                 max_line_w = max((fm.horizontalAdvance(l) for l in wrapped_lines), default=0)
@@ -1547,12 +1563,7 @@ def _layout_in_place_blocks(
 
                 has_next = next_min_y is not None
                 slot_bottom = (next_min_y - min_gap) if has_next else (img_h - margin_y)
-
-                if is_dialogue_mode and not is_auto_font:
-                    max_start_y = max(min_allowed_y, img_h - total_text_h - margin_y)
-                    start_y = max(min_allowed_y, min(raw_y, max_start_y))
-                else:
-                    start_y = max(min_allowed_y, raw_y)
+                start_y = max(min_allowed_y, raw_y)
 
                 fits_w = (block_lx >= row_left_bound) and (block_rx <= row_right_bound)
                 fits_region_h = (start_y + total_text_h) <= (img_h - margin_y)
@@ -1564,37 +1575,44 @@ def _layout_in_place_blocks(
                 else:
                     accepted = fits_w and fits_region_h
 
-                chosen = (f_size, fm, wrapped_lines, block_lx, start_y, block_rx, total_text_h, fits_w and fits_region_h)
+                chosen = (f_size, fm, wrapped_lines, block_lx, start_y, block_rx, total_text_h, fits_w)
                 if accepted:
                     break
 
-            f_size, fm, wrapped_lines, block_lx, start_y, block_rx, total_text_h, block_fits = chosen
-            if not block_fits:
-                pass_all_fit = False
+            f_size, fm, wrapped_lines, block_lx, start_y, block_rx, total_text_h, block_fits_w = chosen
+            if not block_fits_w:
+                all_fits_w = False
+            placed_rects.append((block_lx, start_y, block_rx, start_y + total_text_h))
+            item_layouts.append({
+                "item": item,
+                "f_size": f_size,
+                "fm": fm,
+                "wrapped_lines": wrapped_lines,
+                "block_lx": block_lx,
+                "block_rx": block_rx,
+                "raw_y": raw_y,
+                "start_y": start_y,
+                "total_text_h": total_text_h,
+            })
 
-            block_by = start_y + total_text_h
-            for plx, pty, prx, pby in placed_rects:
-                if _spans_overlap(block_lx, block_rx, plx, prx) and _spans_overlap(start_y, block_by, pty, pby):
-                    pass_all_fit = False
-                    break
-
-            placed_rects.append((block_lx, start_y, block_rx, block_by))
-            rendered_lines = []
-            curr_top_y = start_y
-            for l_text in wrapped_lines:
-                rendered_lines.append((block_lx, curr_top_y, l_text))
-                curr_top_y += fm.height() + line_spacing
-
-            env = (
-                max(0, min(item["min_x"], block_lx)),
-                max(0, min(item["min_y"], start_y)),
-                min(img_w, max(item["max_x"], block_rx)),
-                min(img_h, max(item["max_y"], block_by)),
+        ys = [b["start_y"] for b in item_layouts]
+        all_fits_h = all(
+            ys[idx] >= margin_y and (ys[idx] + item_layouts[idx]["total_text_h"]) <= (img_h - margin_y)
+            for idx in range(len(item_layouts))
+        )
+        if not all_fits_h:
+            ys_packed, fits_packed = _resolve_vertical_pack(
+                [(b["block_lx"], b["block_rx"], b["raw_y"], b["total_text_h"]) for b in item_layouts],
+                img_h,
+                margin_y,
+                min_gap=min_gap,
             )
-            pass_entries.append((f_size, rendered_lines, env))
+            if fits_packed:
+                ys, all_fits_h = ys_packed, True
 
+        pass_entries = _build_entries_from_layouts(item_layouts, ys)
         fallback_entries = pass_entries
-        if pass_all_fit:
+        if all_fits_w and all_fits_h:
             return pass_entries
 
     return fallback_entries
@@ -1721,9 +1739,9 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
         is_auto_font = getattr(state, "inpaint_font_size_auto", True)
         user_font_size = int(getattr(state, "inpaint_font_size", 22) or 22)
         is_bold = bool(getattr(state, "text_font_bold", False))
-        stroke_pad = int(outline_width) + 1 if outline_enabled else 0
-        margin_x = max(4, stroke_pad + 2)
-        margin_y = max(4, stroke_pad + 2)
+        stroke_pad = ((int(outline_width) + 1) // 2 + 1) if (outline_enabled and int(outline_width) > 0) else 0
+        margin_x = max(4, stroke_pad + 1)
+        margin_y = max(4, stroke_pad + 1)
 
         items = []
         for i, group in enumerate(text_groups):

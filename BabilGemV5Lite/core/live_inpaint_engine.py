@@ -33,72 +33,15 @@ def clear_live_inpaint_cache():
 
 def create_tight_text_mask(img, text_boxes, pad=5):
     """
-    Creates a multi-channel color-aware character stroke mask strictly bound within text polygons.
-    Captures colored texts (red, green, orange, cyan, etc.) and fills glyph bodies cleanly.
+    Delegates to core.text_mask.build_text_mask for seed-anchored geodesic text masking
+    while preserving the legacy text_boxes list interface.
     """
-    img_h, img_w = img.shape[:2]
-    mask = np.zeros((img_h, img_w), np.uint8)
-    
-    is_color = (len(img.shape) == 3 and img.shape[2] == 3)
-    if not is_color:
-        gray = img if len(img.shape) == 2 else cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
-        
-    kernel_poly = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
-    kernel_grad = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-    kernel_close = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
-    kernel_dilate = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-    
-    for box in text_boxes:
-        pts = np.array(box[0], np.int32)
-        poly_mask = np.zeros((img_h, img_w), np.uint8)
-        cv2.fillPoly(poly_mask, [pts], 255)
-        
-        poly_mask_dilated = cv2.dilate(poly_mask, kernel_poly, iterations=1)
-        
-        x, y, w, h = cv2.boundingRect(pts)
-        x1 = max(0, x - pad)
-        y1 = max(0, y - pad)
-        x2 = min(img_w, x + w + pad)
-        y2 = min(img_h, y + h + pad)
-        
-        roi_poly = poly_mask_dilated[y1:y2, x1:x2]
-        if roi_poly.size == 0:
-            continue
-            
-        if is_color:
-            roi = img[y1:y2, x1:x2]
-            # Multi-channel color gradient captures chromatic transitions regardless of text color
-            grad_0 = cv2.morphologyEx(roi[:, :, 0], cv2.MORPH_GRADIENT, kernel_grad)
-            grad_1 = cv2.morphologyEx(roi[:, :, 1], cv2.MORPH_GRADIENT, kernel_grad)
-            grad_2 = cv2.morphologyEx(roi[:, :, 2], cv2.MORPH_GRADIENT, kernel_grad)
-            grad = np.maximum(np.maximum(grad_0, grad_1), grad_2)
-        else:
-            roi_gray = gray[y1:y2, x1:x2]
-            grad = cv2.morphologyEx(roi_gray, cv2.MORPH_GRADIENT, kernel_grad)
-            
-        # Low threshold (15) reliably catches dark shadows, colored strokes and gray text
-        _, thresh = cv2.threshold(grad, 15, 255, cv2.THRESH_BINARY)
-        
-        # Fill interior voids within character masks.
-        padded = cv2.copyMakeBorder(thresh, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
-        pad_h, pad_w = padded.shape[:2]
-        flood_mask = np.zeros((pad_h + 2, pad_w + 2), np.uint8)
-        flood_filled = padded.copy()
-        cv2.floodFill(flood_filled, flood_mask, (0, 0), 255)
-        flood_inv = cv2.bitwise_not(flood_filled)
-        filled = cv2.bitwise_or(padded, flood_inv)[1:-1, 1:-1]
-        
-        # Close remaining small character gaps & stroke transitions
-        thresh_closed = cv2.morphologyEx(filled, cv2.MORPH_CLOSE, kernel_close)
-        thresh_dilated = cv2.dilate(thresh_closed, kernel_dilate, iterations=1)
-        
-        # Constrain mask strictly inside the text polygon boundary to protect background artwork
-        thresh_constrained = cv2.bitwise_and(thresh_dilated, roi_poly)
-        
-        mask[y1:y2, x1:x2] = cv2.bitwise_or(mask[y1:y2, x1:x2], thresh_constrained)
-        
-    kernel_final = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-    return cv2.dilate(mask, kernel_final, iterations=1)
+    from core.text_mask import build_text_mask
+    if not text_boxes:
+        if img is not None and hasattr(img, "shape") and len(img.shape) >= 2:
+            return np.zeros(img.shape[:2], dtype=np.uint8)
+        return np.zeros((0, 0), dtype=np.uint8)
+    return build_text_mask(img, [text_boxes])
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -323,7 +266,7 @@ def process_live_inpaint_frame(frame, ocr_data):
     crop_img = frame[c_y1:c_y2, c_x1:c_x2]
     crop_mask = mask[c_y1:c_y2, c_x1:c_x2]
     
-    cleaned_crop = cv2.inpaint(crop_img, crop_mask, 3, cv2.INPAINT_TELEA)
+    cleaned_crop = cv2.inpaint(crop_img, crop_mask, 4, cv2.INPAINT_TELEA)
     
     # 4. Seamless 2D Edge Alpha Ramp (Feathering 5px boundary)
     ramp_y = np.minimum(np.arange(crop_h), np.arange(crop_h)[::-1]).clip(0, 5) / 5.0
