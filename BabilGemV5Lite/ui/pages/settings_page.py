@@ -812,7 +812,7 @@ class SettingsPage(BasePage):
     def _get_format_safe_zone(self, fmt_key):
         fmt_key = str(fmt_key).lower()
         if "webp" in fmt_key:
-            return 0, 6, 4, 6
+            return 0, 6, 2, 4
         elif "avif" in fmt_key:
             return 0, 10, 6, 8
         elif "jxl" in fmt_key:
