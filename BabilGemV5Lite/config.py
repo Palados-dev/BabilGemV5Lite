@@ -77,7 +77,7 @@ def save_config():
         "live_inpaint_mode": state.live_inpaint_mode,
         "live_ocr_interval": getattr(state, "live_ocr_interval", 0.1),
         "word_learning_enabled": getattr(state, "word_learning_enabled", False),
-        "target_word_block_keyboard": getattr(state, "target_word_block_keyboard", True),
+        "target_word_block_keyboard": getattr(state, "target_word_block_keyboard", False),
         "target_word_excluded_keys": getattr(state, "target_word_excluded_keys", ["w", "a", "s", "d"]),
         "word_learning_interval": getattr(state, "word_learning_interval", 5.0),
         "in_game_word_translate": getattr(state, "in_game_word_translate", False),
@@ -281,7 +281,7 @@ def load_config():
                 state.live_inpaint_mode = data.get("live_inpaint_mode", False)
                 state.live_ocr_interval = data.get("live_ocr_interval", 0.1)
                 state.word_learning_enabled = data.get("word_learning_enabled", False)
-                state.target_word_block_keyboard = data.get("target_word_block_keyboard", True)
+                state.target_word_block_keyboard = data.get("target_word_block_keyboard", False)
                 raw_ex = data.get("target_word_excluded_keys", ["w", "a", "s", "d"])
                 if isinstance(raw_ex, str):
                     state.target_word_excluded_keys = [k.strip().lower() for k in raw_ex.split(",") if k.strip()]

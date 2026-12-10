@@ -207,7 +207,7 @@ class SettingsPage(BasePage):
         
         self.target_word_block_cb = QCheckBox(tr("cb_block_keyboard"))
         self.target_word_block_cb.setToolTip(tr("tt_block_keyboard"))
-        self.target_word_block_cb.setChecked(getattr(state, "target_word_block_keyboard", True))
+        self.target_word_block_cb.setChecked(getattr(state, "target_word_block_keyboard", False))
         self.target_word_block_cb.stateChanged.connect(self.on_target_word_block_cb)
         self.card_vocab.body_layout.addWidget(self.target_word_block_cb)
         

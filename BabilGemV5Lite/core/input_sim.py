@@ -722,7 +722,7 @@ def typing_tracker_loop():
 
             is_excluded = (char_lower in excluded_set or norm_char in excluded_set or char in excluded_set)
             is_blocked_key = (len(char) == 1 and char.isalpha()) or char_lower in _EXTRA_BLOCK_KEYS
-            block_it = bool(is_blocked_key and getattr(state, "target_word_block_keyboard", True) and not is_excluded)
+            block_it = bool(is_blocked_key and getattr(state, "target_word_block_keyboard", False) and not is_excluded)
 
             func, is_combo_match = _resolve_manual_hotkey_dispatch(
                 getattr(state, "_program_hotkeys", {}),

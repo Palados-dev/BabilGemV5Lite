@@ -1207,7 +1207,7 @@ class BabilApp(QMainWindow):
                 self.lunahook_delay_spin.blockSignals(False)
             if hasattr(self, 'target_word_block_cb'):
                 self.target_word_block_cb.blockSignals(True)
-                self.target_word_block_cb.setChecked(getattr(state, "target_word_block_keyboard", True))
+                self.target_word_block_cb.setChecked(getattr(state, "target_word_block_keyboard", False))
                 self.target_word_block_cb.blockSignals(False)
             if "settings" in self.pages and hasattr(self.pages["settings"], 'populate_excluded_keys_ui'):
                 self.pages["settings"].populate_excluded_keys_ui()

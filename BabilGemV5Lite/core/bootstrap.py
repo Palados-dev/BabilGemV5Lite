@@ -4,15 +4,21 @@ Verifies and downloads required AI models from Hugging Face and tools (LunaHook,
 while isolating caches strictly inside the project root for portable execution.
 """
 
+import hashlib
 import os
 import sys
 import shutil
+import time
 import urllib.request
 import zipfile
 
-if hasattr(sys.stdout, "reconfigure"):
+if sys.stdout is not None and hasattr(sys.stdout, "reconfigure"):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+if sys.stderr is not None and hasattr(sys.stderr, "reconfigure"):
+    try:
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
@@ -32,6 +38,13 @@ os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 # 2. Asset Manifests
 HF_MODELS_REPO = "Maverick21125/BabilGemV5Lite-Models"
 HF_BASE_URL = f"https://huggingface.co/{HF_MODELS_REPO}/resolve/main"
+AOT_PUBLIC_FALLBACK_URL = "https://huggingface.co/ogkalu/aot-inpainting/resolve/main/aot.onnx?download=true"
+AOT_EXPECTED_SHA256 = "ffd39ed8e2a275869d3b49180d030f0d8b8b9c2c20ed0e099ecd207201f0eada"
+
+MODEL_MIN_BYTES = {
+    "aot.onnx": 10 * 1024 * 1024,
+    "lama_dml_opt.onnx": 50 * 1024 * 1024,
+}
 
 REQUIRED_MODELS = [
     "aot.onnx",
@@ -63,55 +76,102 @@ def ensure_directories():
         os.makedirs(folder, exist_ok=True)
 
 
-def download_file_with_progress(url: str, dest_path: str, label: str):
+def _safe_stdout_write(text: str):
+    """Writes terminal progress safely even under headless pythonw.exe where stdout is None."""
+    if sys.stdout is None:
+        return
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+
+def _sha256_file(path: str) -> str:
+    """Computes SHA-256 hex digest of a file in chunks."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def download_file_with_progress(
+    url: str,
+    dest_path: str,
+    label: str,
+    log_cb=None,
+    min_bytes: int = 0,
+    retries: int = 2,
+):
     """
-    Downloads a remote file with progress reporting.
-    Saves to a temporary file first to prevent corruption.
+    Downloads a remote file with progress reporting and size validation.
+    Saves to a temporary file first and atomically replaces dest_path on success.
     """
     temp_path = dest_path + ".tmp"
     headers = {"User-Agent": "BabilGemV5Lite-Bootstrap/1.0"}
-    req = urllib.request.Request(url, headers=headers)
+    attempts = max(1, int(retries))
+    last_err = None
 
-    print(f"[BOOTSTRAP] Downloading {label}...")
-    try:
-        with urllib.request.urlopen(req, timeout=30) as response, open(temp_path, "wb") as out_file:
-            total_size = int(response.headers.get("content-length", 0))
-            downloaded = 0
-            block_size = 64 * 1024
+    for attempt in range(1, attempts + 1):
+        req = urllib.request.Request(url, headers=headers)
+        print(f"[BOOTSTRAP] Downloading {label}... (attempt {attempt}/{attempts})")
+        try:
+            with urllib.request.urlopen(req, timeout=30) as response, open(temp_path, "wb") as out_file:
+                total_size = int(response.headers.get("content-length", 0) or 0)
+                downloaded = 0
+                block_size = 64 * 1024
 
-            while True:
-                buffer = response.read(block_size)
-                if not buffer:
-                    break
-                downloaded += len(buffer)
-                out_file.write(buffer)
+                while True:
+                    buffer = response.read(block_size)
+                    if not buffer:
+                        break
+                    downloaded += len(buffer)
+                    out_file.write(buffer)
 
-                if total_size > 0:
-                    percent = int(downloaded * 100 / total_size)
-                    mb_cur = downloaded / (1024 * 1024)
-                    mb_tot = total_size / (1024 * 1024)
-                    sys.stdout.write(f"\r  -> [{percent:3d}%] {mb_cur:.1f} MB / {mb_tot:.1f} MB")
-                    sys.stdout.flush()
+                    if total_size > 0:
+                        percent = int(downloaded * 100 / total_size)
+                        mb_cur = downloaded / (1024 * 1024)
+                        mb_tot = total_size / (1024 * 1024)
+                        _safe_stdout_write(f"\r  -> [{percent:3d}%] {mb_cur:.1f} MB / {mb_tot:.1f} MB")
 
-        print("\n  -> Download complete. Finalizing...")
-        if os.path.exists(dest_path):
-            os.remove(dest_path)
-        os.rename(temp_path, dest_path)
-        return True
-    except Exception as e:
-        print(f"\n[ERROR] Failed downloading {label}: {e}")
-        if os.path.exists(temp_path):
-            try:
-                os.remove(temp_path)
-            except Exception:
-                pass
-        return False
+            if total_size > 0 and downloaded < total_size:
+                raise IOError(f"Incomplete download ({downloaded}/{total_size} bytes)")
+            if min_bytes > 0 and downloaded < min_bytes:
+                raise IOError(f"Downloaded file too small ({downloaded} < {min_bytes} bytes)")
+
+            _safe_stdout_write("\n")
+            print("  -> Download complete. Finalizing...")
+            os.replace(temp_path, dest_path)
+            return True
+        except Exception as e:
+            last_err = e
+            print(f"\n[ERROR] Failed downloading {label}: {e}")
+            if os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except Exception:
+                    pass
+            if attempt < attempts:
+                time.sleep(1.5)
+
+    if log_cb is not None and last_err is not None:
+        try:
+            log_cb(f"[ERROR] [Download] Failed downloading {label}: {last_err}")
+        except Exception:
+            pass
+    return False
 
 
 def check_and_download_models():
-    """Verifies all Hugging Face AI models and downloads missing ones."""
+    """Verifies all AI models and downloads missing ones with public fallback mirrors."""
     ensure_directories()
-    missing = [m for m in REQUIRED_MODELS if not os.path.exists(os.path.join(MODELS_DIR, m))]
+    missing = []
+    for m in REQUIRED_MODELS:
+        p = os.path.join(MODELS_DIR, m)
+        min_b = MODEL_MIN_BYTES.get(m, 1024)
+        if not os.path.exists(p) or os.path.getsize(p) < min_b:
+            missing.append(m)
 
     if not missing:
         print("[BOOTSTRAP] All AI models are verified and present in models/")
@@ -120,8 +180,39 @@ def check_and_download_models():
     print(f"[BOOTSTRAP] Found {len(missing)} missing models. Fetching from Hugging Face ({HF_MODELS_REPO})...")
     for model_name in missing:
         dest_path = os.path.join(MODELS_DIR, model_name)
+        min_b = MODEL_MIN_BYTES.get(model_name, 1024)
         url = f"{HF_BASE_URL}/{model_name}?download=true"
-        success = download_file_with_progress(url, dest_path, model_name)
+        success = download_file_with_progress(url, dest_path, model_name, min_bytes=min_b)
+
+        if not success and model_name == "aot.onnx":
+            print("[BOOTSTRAP] Primary download failed; trying public mirror (ogkalu/aot-inpainting)...")
+            if download_file_with_progress(
+                AOT_PUBLIC_FALLBACK_URL,
+                dest_path,
+                "ogkalu/aot-inpainting (aot.onnx)",
+                min_bytes=min_b,
+            ):
+                if _sha256_file(dest_path).lower() == AOT_EXPECTED_SHA256:
+                    success = True
+                else:
+                    print("[ERROR] SHA-256 mismatch for fallback aot.onnx!")
+                    try:
+                        os.remove(dest_path)
+                    except Exception:
+                        pass
+        elif not success and model_name == "lama_dml_opt.onnx":
+            print("[BOOTSTRAP] Primary download failed; trying public LaMa fallback chain...")
+            try:
+                from core.lama_utils import ensure_lama_model, ensure_static_opt_lama_model
+
+                lama_path = ensure_static_opt_lama_model(ensure_lama_model(models_dir=MODELS_DIR))
+                if lama_path and os.path.exists(lama_path) and os.path.getsize(lama_path) >= min_b:
+                    if os.path.abspath(lama_path) != os.path.abspath(dest_path):
+                        shutil.copy2(lama_path, dest_path)
+                    success = os.path.exists(dest_path) and os.path.getsize(dest_path) >= min_b
+            except Exception as e:
+                print(f"[ERROR] Public fallback for lama_dml_opt.onnx failed: {e}")
+
         if not success:
             print(f"[ERROR] Could not download critical model {model_name}!")
             return False
@@ -139,8 +230,7 @@ def check_and_download_lunahook():
     print("[BOOTSTRAP] LunaHook not found. Downloading binaries from LunaTranslator release...")
     try:
         def _progress(pct):
-            sys.stdout.write(f"\r  -> [LunaHook] Extracting binaries: {pct}%")
-            sys.stdout.flush()
+            _safe_stdout_write(f"\r  -> [LunaHook] Extracting binaries: {pct}%")
 
         res = download_and_extract_lunahook(progress_cb=_progress)
         print()

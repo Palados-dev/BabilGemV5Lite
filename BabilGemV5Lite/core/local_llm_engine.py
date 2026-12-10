@@ -24,6 +24,64 @@ LANG_MAP = {
     "pt": "Portuguese"
 }
 
+LANG_MAP_ZH = {
+    "tr": "土耳其语",
+    "en": "英语",
+    "ja": "日语",
+    "ko": "韩语",
+    "zh": "中文",
+    "zh-cn": "中文",
+    "zh-tw": "繁体中文",
+    "es": "西班牙语",
+    "fr": "法语",
+    "de": "德语",
+    "ru": "俄语",
+    "it": "意大利语",
+    "pt": "葡萄牙语",
+}
+
+
+def _has_numbered_bracket_tags(text: str) -> bool:
+    """Returns True only when text contains numbered bracket block tags like [1], [2]."""
+    return bool(re.search(r"(?:^|\n)\[\d+\]\s+\S", text or ""))
+
+
+def _build_hy_mt_user_prompt(
+    clean_src: str,
+    src_lang: str,
+    target_lang: str,
+    tl_full: str,
+    is_batch: bool = False,
+) -> str:
+    """Builds official Tencent Hy-MT3/Hy-MT2 translation prompt (Default vs Delimiters)."""
+    has_tags = is_batch or _has_numbered_bracket_tags(clean_src)
+    sl_norm = str(src_lang or "").strip().lower()
+    tl_norm = str(target_lang or "").strip().lower()
+    is_zh_pair = sl_norm.startswith("zh") or tl_norm.startswith("zh")
+
+    if is_zh_pair:
+        tl_zh = LANG_MAP_ZH.get(tl_norm, tl_full)
+        if has_tags:
+            return (
+                f"请将以下文本准确翻译为{tl_zh}。\n"
+                f"你必须在译文中保留等量的分隔符，绝对不可遗漏、转义或翻译该符号，并注意分隔符的位置。\n\n"
+                f"{clean_src}"
+            )
+        return f"将以下文本翻译为{tl_zh}，注意只需要输出翻译后的结果，不要额外解释：\n\n{clean_src}"
+
+    if has_tags:
+        return (
+            f"Please accurately translate the following text into {tl_full}.\n"
+            f"You must retain the exact same number of delimiters in the translation. "
+            f"Strictly do not omit, escape, or translate these symbols, and pay close attention to their placement.\n\n"
+            f"{clean_src}"
+        )
+    return (
+        f"Translate the following text into {tl_full}. "
+        f"Note that you should only output the translated result without any additional explanation:\n\n"
+        f"{clean_src}"
+    )
+
 _llama_cpp_module = None
 _llama_cpp_lock = threading.Lock()
 
@@ -383,6 +441,45 @@ class LocalLLMEngine:
 
         return text
 
+    def _run_hy_mt_inference(self, user_prompt: str, family: str, max_tokens: int = 512) -> str:
+        """Runs Hy-MT inference via embedded chat_template when present to avoid double BOS."""
+        if family == "hy_mt_7b":
+            stops = ["<|eos|>", "<|endoftext|>", "<|startoftext|>", "<|extra_0|>"]
+            raw_prompt = f"{user_prompt}<|extra_0|>"
+        else:
+            stops = [
+                "<｜hy_User｜>",
+                "<｜hy_EOT｜>",
+                "<｜hy_place▁holder▁no▁2｜>",
+                "<｜hy_end▁of▁sentence｜>",
+                "<|im_end|>",
+            ]
+            raw_prompt = f"<｜hy_User｜>{user_prompt}<｜hy_Assistant｜>"
+
+        has_chat_template = bool((getattr(self._model, "metadata", None) or {}).get("tokenizer.chat_template"))
+        if has_chat_template and hasattr(self._model, "create_chat_completion"):
+            chat_res = self._model.create_chat_completion(
+                messages=[{"role": "user", "content": user_prompt}],
+                max_tokens=max_tokens,
+                temperature=0.1,
+                top_p=0.6,
+                top_k=20,
+                repeat_penalty=1.05,
+                stop=stops,
+            )
+            return chat_res["choices"][0]["message"]["content"]
+
+        out = self._model(
+            raw_prompt,
+            max_tokens=max_tokens,
+            temperature=0.1,
+            top_p=0.6,
+            top_k=20,
+            repeat_penalty=1.05,
+            stop=stops,
+        )
+        return out["choices"][0]["text"]
+
     def translate(self, text: str, src_lang: str = "auto", target_lang: str = "tr", model_name: str = None) -> str:
         """
         Translates a single text string using the loaded local model (or auto-loads specified / active model).
@@ -403,8 +500,6 @@ class LocalLLMEngine:
             if target_model and self._current_model_name and self._current_model_name.lower() != target_model.lower():
                 self.load_model(target_model)
 
-# Always translate fresh on request (caching disabled)
-
             # Ensure model is loaded
             if self._model is None:
                 if not self.load_model(target_model):
@@ -413,44 +508,9 @@ class LocalLLMEngine:
         family = self.detect_model_family()
         with self._lock:
             try:
-                if family == "hy_mt_1_8b":
-                    # Prompt format for Hy-MT3 / Hy-MT2 1.8B
-                    prompt = (
-                        f"<｜hy_begin▁of▁sentence｜><｜hy_User｜>"
-                        f"Translate the following text into {tl_full}. "
-                        f"Keep all bracket tags like [1], [2] intact and in the same positions. "
-                        f"Output ONLY the direct translation:\n\n{clean_src}<｜hy_Assistant｜>"
-                    )
-                    out = self._model(
-                        prompt,
-                        max_tokens=512,
-                        temperature=0.1,
-                        top_p=0.6,
-                        top_k=20,
-                        repeat_penalty=1.05,
-                        stop=["<｜hy_User｜>", "<｜hy_EOT｜>", "<｜hy_place▁holder▁no▁2｜>", "<｜hy_end▁of▁sentence｜>", "<|im_end|>", "\n\n\n"]
-                    )
-                    res_raw = out["choices"][0]["text"]
-                    translated = self._clean_output(res_raw)
-
-                elif family == "hy_mt_7b":
-                    # Prompt format for Hy-MT3 / Hy-MT2 7B
-                    prompt = (
-                        f"<|startoftext|>"
-                        f"Translate the following text into {tl_full}. "
-                        f"Keep all bracket tags like [1], [2] intact and in the same positions. "
-                        f"Output ONLY the direct translation:\n\n{clean_src}<|extra_0|>"
-                    )
-                    out = self._model(
-                        prompt,
-                        max_tokens=512,
-                        temperature=0.1,
-                        top_p=0.6,
-                        top_k=20,
-                        repeat_penalty=1.05,
-                        stop=["<|eos|>", "<|endoftext|>", "<|startoftext|>", "<|extra_0|>", "\n\n\n"]
-                    )
-                    res_raw = out["choices"][0]["text"]
+                if family in ("hy_mt_1_8b", "hy_mt_7b"):
+                    user_prompt = _build_hy_mt_user_prompt(clean_src, sl, tl, tl_full, is_batch=False)
+                    res_raw = self._run_hy_mt_inference(user_prompt, family, max_tokens=512)
                     translated = self._clean_output(res_raw)
 
                 elif family == "plamo3":
@@ -477,10 +537,15 @@ class LocalLLMEngine:
 
                 elif family == "qwen":
                     # ChatML prompt with empty <think> block to disable Qwen3/3.5 reasoning
+                    tag_rule = (
+                        "Keep all numbers and bracket tags like [1], [2] intact and in their positions. "
+                        if _has_numbered_bracket_tags(clean_src)
+                        else ""
+                    )
                     prompt = (
                         f"<|im_start|>system\n"
                         f"You are a professional translator. Translate the text into {tl_full}. "
-                        f"Keep all numbers and bracket tags like [1], [2] intact and in their positions. "
+                        f"{tag_rule}"
                         f"Output ONLY the direct translation without notes or explanations.<|im_end|>\n"
                         f"<|im_start|>user\n{clean_src}<|im_end|>\n"
                         f"<|im_start|>assistant\n<think>\n\n</think>\n\n"
@@ -496,12 +561,17 @@ class LocalLLMEngine:
                     translated = self._clean_output(res_raw)
 
                 elif family == "gemma":
+                    tag_rule = (
+                        "Keep all numbers and bracket tags like [1], [2] intact and in their positions. "
+                        if _has_numbered_bracket_tags(clean_src)
+                        else ""
+                    )
                     messages = [
                         {
                             "role": "system",
                             "content": (
                                 f"You are a professional translator. Translate the text into {tl_full}. "
-                                f"Keep all numbers and bracket tags like [1], [2] intact and in their positions. "
+                                f"{tag_rule}"
                                 f"Output ONLY the direct translation without notes or explanations."
                             )
                         },
@@ -539,6 +609,7 @@ class LocalLLMEngine:
         if len(texts) == 1:
             return [self.translate(texts[0], src_lang, target_lang, model_name=model_name)]
 
+        sl = (src_lang or getattr(state, "source_lang", "auto")).lower()
         tl = (target_lang or getattr(state, "target_lang", "tr")).lower()
         tl_full = LANG_MAP.get(tl, tl.upper())
 
@@ -571,43 +642,11 @@ class LocalLLMEngine:
             # PLaMo 3 PFML3 translates a single input block per completion, so skip numbered-line batching
             if family != "plamo3":
                 try:
-                    if family == "hy_mt_1_8b":
-                        # Batch prompt format for Hy-MT3 / Hy-MT2 1.8B
-                        prompt = (
-                            f"<｜hy_begin▁of▁sentence｜><｜hy_User｜>"
-                            f"Translate each numbered line below into {tl_full}. "
-                            f"Preserve all [1], [2] numbering format exactly on each translated line. "
-                            f"Output ONLY the translated lines:\n\n{formatted_batch}<｜hy_Assistant｜>"
+                    if family in ("hy_mt_1_8b", "hy_mt_7b"):
+                        user_prompt = _build_hy_mt_user_prompt(formatted_batch, sl, tl, tl_full, is_batch=True)
+                        raw_res = self._clean_output(
+                            self._run_hy_mt_inference(user_prompt, family, max_tokens=1024)
                         )
-                        out = self._model(
-                            prompt,
-                            max_tokens=1024,
-                            temperature=0.1,
-                            top_p=0.6,
-                            top_k=20,
-                            repeat_penalty=1.05,
-                            stop=["<｜hy_User｜>", "<｜hy_EOT｜>", "<｜hy_place▁holder▁no▁2｜>", "<｜hy_end▁of▁sentence｜>", "<|im_end|>"]
-                        )
-                        raw_res = self._clean_output(out["choices"][0]["text"])
-
-                    elif family == "hy_mt_7b":
-                        # Batch prompt format for Hy-MT3 / Hy-MT2 7B
-                        prompt = (
-                            f"<|startoftext|>"
-                            f"Translate each numbered line below into {tl_full}. "
-                            f"Preserve all [1], [2] numbering format exactly on each translated line. "
-                            f"Output ONLY the translated lines:\n\n{formatted_batch}<|extra_0|>"
-                        )
-                        out = self._model(
-                            prompt,
-                            max_tokens=1024,
-                            temperature=0.1,
-                            top_p=0.6,
-                            top_k=20,
-                            repeat_penalty=1.05,
-                            stop=["<|eos|>", "<|endoftext|>", "<|startoftext|>", "<|extra_0|>"]
-                        )
-                        raw_res = self._clean_output(out["choices"][0]["text"])
                     elif family == "qwen":
                         # ChatML batch prompt with empty <think> block to disable Qwen3/3.5 reasoning
                         prompt = (

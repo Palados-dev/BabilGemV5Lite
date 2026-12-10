@@ -781,3 +781,109 @@ def build_text_mask(img, text_groups, is_only_dots=False):
             )
 
     return final_mask
+
+
+def inpaint_cv2_anti_poison(crop_img, crop_mask, radius=4, max_scrub_iters=5):
+    """
+    CV2-only anti-poisoning Telea inpainter.
+    Peels stray dark outline, drop-shadow, and bright halo pixels sitting along
+    the outer 1-5px mask rim via O(1) boxFilter background estimation and plugs
+    tiny enclosed pockets before cv2.INPAINT_TELEA, then applies an outward 3x3
+    feather blend to preserve crisp background pixels.
+    """
+    if crop_img is None or crop_mask is None or crop_img.size == 0 or crop_mask.size == 0:
+        return crop_img
+
+    orig_ndim = crop_img.ndim
+    orig_channels = 1 if orig_ndim == 2 else crop_img.shape[2]
+    alpha_channel = None
+    if orig_ndim == 2:
+        work_img = cv2.cvtColor(crop_img, cv2.COLOR_GRAY2BGR)
+    elif orig_channels == 1:
+        work_img = cv2.cvtColor(crop_img[:, :, 0], cv2.COLOR_GRAY2BGR)
+    elif orig_channels == 4:
+        alpha_channel = crop_img[:, :, 3]
+        work_img = crop_img[:, :, :3]
+    else:
+        work_img = crop_img
+
+    mask_2d = crop_mask[:, :, 0] if crop_mask.ndim == 3 else crop_mask
+    work_mask = np.where(mask_2d > 0, np.uint8(255), np.uint8(0))
+    if cv2.countNonZero(work_mask) == 0:
+        return crop_img
+
+    # Mean luminance is channel-order-invariant across RGB and BGR frames
+    gray = work_img.astype(np.float32).mean(axis=2)
+    k3_ell = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    k3_cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+    # Cap rim expansion within 5px of original mask to prevent textured background flooding
+    k_cap = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
+    max_zone = cv2.dilate(work_mask, k_cap, iterations=1)
+
+    for _ in range(max(0, int(max_scrub_iters))):
+        ring = cv2.bitwise_and(
+            cv2.subtract(cv2.dilate(work_mask, k3_ell, iterations=1), work_mask),
+            max_zone,
+        )
+        if cv2.countNonZero(ring) == 0:
+            break
+
+        valid_f = ((work_mask == 0) & (ring == 0)).astype(np.float32)
+        w_sum = cv2.boxFilter(valid_f, -1, (11, 11), normalize=True, borderType=cv2.BORDER_REPLICATE)
+        has_ref = w_sum > 0.08
+        ref_gray = (
+            cv2.boxFilter(gray * valid_f, -1, (11, 11), normalize=True, borderType=cv2.BORDER_REPLICATE)
+            / np.maximum(w_sum, 1e-5)
+        )
+
+        lum_diff = gray - ref_gray
+        dark_poison = (lum_diff <= -16.0) & (gray < 95.0)
+        deep_dark = (lum_diff <= -8.0) & (gray < 52.0)
+        weber_shadow = (ref_gray >= 25.0) & (gray < ref_gray * 0.72) & (lum_diff <= -12.0)
+        bright_poison = (lum_diff >= 24.0) & (gray > 205.0)
+
+        poison = (ring > 0) & has_ref & (dark_poison | deep_dark | weber_shadow | bright_poison)
+        if not np.any(poison):
+            break
+        work_mask[poison] = 255
+
+    # Final 1px 4-connected AA-fringe check catches soft outer transitions around dark outlines
+    ring_aa = cv2.bitwise_and(
+        cv2.subtract(cv2.dilate(work_mask, k3_cross, iterations=1), work_mask),
+        max_zone,
+    )
+    if cv2.countNonZero(ring_aa) > 0:
+        valid_f = ((work_mask == 0) & (ring_aa == 0)).astype(np.float32)
+        w_sum = cv2.boxFilter(valid_f, -1, (9, 9), normalize=True, borderType=cv2.BORDER_REPLICATE)
+        has_ref = w_sum > 0.08
+        ref_gray = (
+            cv2.boxFilter(gray * valid_f, -1, (9, 9), normalize=True, borderType=cv2.BORDER_REPLICATE)
+            / np.maximum(w_sum, 1e-5)
+        )
+        aa_fringe = (ring_aa > 0) & has_ref & ((gray - ref_gray) <= -10.0) & (gray < ref_gray * 0.85)
+        work_mask[aa_fringe] = 255
+
+    # Plug tiny enclosed pockets (<= 10x10) trapped inside the mask where outline specks can seed Telea
+    cnts, hier = cv2.findContours(work_mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    if hier is not None and len(cnts) > 0:
+        for idx, c in enumerate(cnts):
+            if hier[0][idx][3] != -1:
+                _, _, hw, hh = cv2.boundingRect(c)
+                if hw <= 10 and hh <= 10:
+                    cv2.drawContours(work_mask, [c], -1, 255, -1)
+
+    inpainted = cv2.inpaint(work_img, work_mask, max(1, int(radius)), cv2.INPAINT_TELEA)
+    alpha = compute_outward_feather_alpha(work_mask, kernel_size=3)[:, :, None]
+    blended = np.clip(
+        inpainted.astype(np.float32) * alpha + work_img.astype(np.float32) * (1.0 - alpha),
+        0,
+        255,
+    ).astype(np.uint8)
+
+    if orig_ndim == 2:
+        return cv2.cvtColor(blended, cv2.COLOR_BGR2GRAY)
+    if orig_channels == 1:
+        return cv2.cvtColor(blended, cv2.COLOR_BGR2GRAY)[:, :, None]
+    if alpha_channel is not None:
+        return np.dstack([blended, alpha_channel])
+    return blended

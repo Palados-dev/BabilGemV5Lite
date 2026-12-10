@@ -77,13 +77,15 @@ def save_screenshot_image(img, path, fmt_key, quality=95, effort_or_speed=None):
                 else:
                     img.save(alt_path, format="WEBP", quality=int(quality), method=fallback_method)
                 return True
-        elif fmt_key == "jpg":
+        elif fmt_key in ("jpg", "jpeg"):
             if img.mode in ("RGBA", "LA", "P"):
                 rgb_img = Image.new("RGB", img.size, (255, 255, 255))
                 if img.mode == "P":
                     img = img.convert("RGBA")
                 rgb_img.paste(img, mask=img.split()[3] if len(img.split()) > 3 else None)
                 rgb_img.save(path, format="JPEG", quality=int(quality), subsampling=0)
+            elif img.mode not in ("RGB", "L"):
+                img.convert("RGB").save(path, format="JPEG", quality=int(quality), subsampling=0)
             else:
                 img.save(path, format="JPEG", quality=int(quality), subsampling=0)
             return True

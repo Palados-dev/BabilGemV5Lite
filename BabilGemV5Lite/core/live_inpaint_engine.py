@@ -261,12 +261,13 @@ def process_live_inpaint_frame(frame, ocr_data):
     if crop_w < 10 or crop_h < 10:
         return None
         
-    # 3. Create tight mask & perform fast Telea Inpainting (~2ms)
+    # 3. Create tight mask & perform anti-poisoning Telea Inpainting
     mask = create_tight_text_mask(frame, flat_boxes, pad=5)
     crop_img = frame[c_y1:c_y2, c_x1:c_x2]
     crop_mask = mask[c_y1:c_y2, c_x1:c_x2]
-    
-    cleaned_crop = cv2.inpaint(crop_img, crop_mask, 4, cv2.INPAINT_TELEA)
+
+    from core.text_mask import inpaint_cv2_anti_poison
+    cleaned_crop = inpaint_cv2_anti_poison(crop_img, crop_mask, radius=4)
     
     # 4. Seamless 2D Edge Alpha Ramp (Feathering 5px boundary)
     ramp_y = np.minimum(np.arange(crop_h), np.arange(crop_h)[::-1]).clip(0, 5) / 5.0

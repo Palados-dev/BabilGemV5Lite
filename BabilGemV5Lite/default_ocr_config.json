@@ -71,7 +71,7 @@
     "live_inpaint_mode": false,
     "live_ocr_interval": 0.54,
     "word_learning_enabled": true,
-    "target_word_block_keyboard": true,
+    "target_word_block_keyboard": false,
     "target_word_excluded_keys": [],
     "word_learning_interval": 2.0,
     "in_game_word_translate": true,

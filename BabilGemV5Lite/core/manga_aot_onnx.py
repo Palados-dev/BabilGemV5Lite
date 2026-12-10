@@ -76,7 +76,8 @@ class MangaAotONNX:
             if len(mask_inp.shape) == 3:
                 mask_inp = cv2.cvtColor(mask_inp, cv2.COLOR_BGR2GRAY)
 
-            return cv2.inpaint(img_inp, mask_inp, 5, cv2.INPAINT_TELEA)
+            from core.text_mask import inpaint_cv2_anti_poison
+            return inpaint_cv2_anti_poison(img_inp, mask_inp, radius=5)
         except Exception:
             return image
 

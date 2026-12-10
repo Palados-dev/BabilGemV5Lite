@@ -51,6 +51,7 @@ BabilGemV5Lite is powered by several fantastic open-source projects, AI models, 
 * **[Manga Inpainting AOT](https://github.com/zyddnys/manga-image-translator)** by zyddnys (manga-image-translator)
   * *Role:* Fine-tuned deep learning inpainting model specialized in Japanese manga, comic art, and Visual Novel dialogue bubble removal and art texture restoration.
   * *Format:* DirectML-optimized ONNX model (`aot.onnx`), based on the manga-image-translator inpainting weights and downloaded automatically from Hugging Face.
+  * *License:* GPL-3.0 (weights) / Apache-2.0 (architecture) / MIT (ONNX export)
 * **[LaMa Inpainting (Carve/LaMa-ONNX)](https://huggingface.co/Carve/LaMa-ONNX)** by Carve (based on [advimman/lama](https://github.com/advimman/lama))
   * *Role:* High-resolution Large Mask Inpainting model for clean dialogue removal and complex background reconstruction.
   * *Format:* DirectML-optimized static ONNX model (`lama_dml_opt.onnx`), patched for DirectX 12 GPU execution and downloaded automatically from Hugging Face.
@@ -62,6 +63,7 @@ BabilGemV5Lite is powered by several fantastic open-source projects, AI models, 
 * **[Gemma 4 GGUF](https://huggingface.co/TheStageAI/gemma-4-E2B-it-GGUF)** ([E4B GGUF](https://huggingface.co/TheStageAI/gemma-4-E4B-it-GGUF)) by TheStageAI (based on Google Gemma)
   * *Role:* Lightweight quantized instruction and translation models (E2B and E4B) for local text generation and translation.
   * *Runtime:* Accelerated via `llama-cpp-python` with Vulkan GPU backend.
+  * *License:* Apache-2.0
 * **[PLaMo 3 Translate GGUF](https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF)** ([2B GGUF](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF)) by Preferred Networks (PFN)
   * *Role:* Lightweight JA↔EN focused and multilingual local translation models (0.8B and 2B) using the PFML3 prompt format.
   * *Runtime:* Accelerated via `llama-cpp-python` with Vulkan GPU backend.

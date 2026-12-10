@@ -5,6 +5,12 @@ import os
 import sys
 import ctypes
 
+# Guard None streams under pythonw.exe so print/stdout writes never raise AttributeError
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8", errors="replace")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8", errors="replace")
+
 # Hide console window on boot unless running in explicit debug mode
 if sys.platform == "win32" and os.environ.get("BABIL_DEBUG") != "1":
     kernel32 = ctypes.WinDLL('kernel32')

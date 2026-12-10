@@ -108,9 +108,13 @@ def resolve_lama_model_path():
     return writable_path
 
 
-def ensure_lama_model():
-    """Ensures models/lama_dml.onnx exists on disk, downloading and patching if necessary."""
-    target_path = resolve_lama_model_path()
+def ensure_lama_model(models_dir=None):
+    """Ensures models/lama_dml_opt.onnx exists on disk, downloading and patching if necessary."""
+    target_path = (
+        os.path.join(models_dir, LAMA_MODEL_FILENAME)
+        if models_dir
+        else resolve_lama_model_path()
+    )
     if os.path.exists(target_path) and os.path.getsize(target_path) > 50 * 1024 * 1024:
         return target_path
 
@@ -118,11 +122,19 @@ def ensure_lama_model():
     os.makedirs(models_dir, exist_ok=True)
     from core.bootstrap import HF_BASE_URL, download_file_with_progress
 
+    min_lama_bytes = 50 * 1024 * 1024
+
     # First try downloading the pre-patched model from the official release repo
     primary_url = f"{HF_BASE_URL}/{LAMA_MODEL_FILENAME}?download=true"
     log_sys(f"[INFO] [LaMa] Downloading {LAMA_MODEL_FILENAME} from official model repository...")
-    if download_file_with_progress(primary_url, target_path, LAMA_MODEL_FILENAME):
-        if os.path.exists(target_path) and os.path.getsize(target_path) > 50 * 1024 * 1024:
+    if download_file_with_progress(
+        primary_url,
+        target_path,
+        LAMA_MODEL_FILENAME,
+        log_cb=log_sys,
+        min_bytes=min_lama_bytes,
+    ):
+        if os.path.exists(target_path) and os.path.getsize(target_path) > min_lama_bytes:
             return target_path
 
     # Prefer patching official Carve/LaMa-ONNX when onnx is installed
@@ -133,24 +145,39 @@ def ensure_lama_model():
         has_onnx = False
 
     if has_onnx:
-        raw_fp32_path = os.path.join(models_dir, "lama_fp32.onnx")
-        if not os.path.exists(raw_fp32_path) or os.path.getsize(raw_fp32_path) < 50 * 1024 * 1024:
-            log_sys("[INFO] [LaMa] Downloading Carve/LaMa-ONNX (lama_fp32.onnx)...")
-            if not download_file_with_progress(LAMA_FP32_URL, raw_fp32_path, "Carve/LaMa-ONNX"):
-                raise RuntimeError("Failed to download lama_fp32.onnx from Hugging Face")
-
-        log_sys("[INFO] [LaMa] Patching rank-5 MatMul nodes for DirectML compatibility...")
-        rewritten = patch_lama_for_directml(raw_fp32_path, target_path)
-        log_sys(f"[INFO] [LaMa] DirectML patch applied ({rewritten} MatMul nodes rewritten).")
         try:
-            os.remove(raw_fp32_path)
-        except Exception:
-            pass
-        return target_path
+            raw_fp32_path = os.path.join(models_dir, "lama_fp32.onnx")
+            if not os.path.exists(raw_fp32_path) or os.path.getsize(raw_fp32_path) < min_lama_bytes:
+                log_sys("[INFO] [LaMa] Downloading Carve/LaMa-ONNX (lama_fp32.onnx)...")
+                if not download_file_with_progress(
+                    LAMA_FP32_URL,
+                    raw_fp32_path,
+                    "Carve/LaMa-ONNX",
+                    log_cb=log_sys,
+                    min_bytes=min_lama_bytes,
+                ):
+                    raise RuntimeError("Failed to download lama_fp32.onnx from Hugging Face")
 
-    # Fallback when onnx package is unavailable: fetch pre-patched model and verify SHA-256
+            log_sys("[INFO] [LaMa] Patching rank-5 MatMul nodes for DirectML compatibility...")
+            rewritten = patch_lama_for_directml(raw_fp32_path, target_path)
+            log_sys(f"[INFO] [LaMa] DirectML patch applied ({rewritten} MatMul nodes rewritten).")
+            try:
+                os.remove(raw_fp32_path)
+            except Exception:
+                pass
+            return target_path
+        except Exception as e:
+            log_sys(f"[WARN] [LaMa] Carve/LaMa-ONNX patch path failed ({e}); falling back to pre-patched release...")
+
+    # Fallback when Carve/LaMa-ONNX or onnx fails: fetch pre-patched model and verify SHA-256
     log_sys("[INFO] [LaMa] Downloading DirectML-patched lama_dml.onnx...")
-    if not download_file_with_progress(LAMA_DML_FALLBACK_URL, target_path, LAMA_MODEL_FILENAME):
+    if not download_file_with_progress(
+        LAMA_DML_FALLBACK_URL,
+        target_path,
+        LAMA_MODEL_FILENAME,
+        log_cb=log_sys,
+        min_bytes=min_lama_bytes,
+    ):
         raise RuntimeError("Failed to download pre-patched lama_dml.onnx")
     actual_sha = _sha256_file(target_path)
     if actual_sha.lower() != LAMA_DML_EXPECTED_SHA256:

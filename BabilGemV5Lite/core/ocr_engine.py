@@ -177,7 +177,8 @@ ort.InferenceSession.__init__ = _new_init
 
 import state
 from core.text_utils import group_text_lines, apply_smart_bg_filter
-from core.translation import google_js_translate, start_google, format_bracket_batch, parse_bracket_batch
+from core.translation import google_js_translate, start_google, format_bracket_batch, parse_bracket_batch, translate_batch
+from core.local_llm_engine import is_local_engine_code
 from ui.logger import log_sys, log_ocr, log_trans
 
 from core.window_utils import is_vn_active
@@ -185,6 +186,59 @@ from core.window_utils import is_vn_active
 def perform_ocr(img_np):
     with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
         return ocr.ocr(img_np, cls=False)
+
+_TRANSLATION_ERROR_PREFIXES = ("[Sistem]", "[System]", "[Local AI Error", "[Yerel AI Hatası")
+
+
+def _is_valid_translation_text(val):
+    """Returns True when val is non-empty and not an error banner."""
+    return bool(val) and not any(val.startswith(p) for p in _TRANSLATION_ERROR_PREFIXES)
+
+
+def _translate_text_groups(group_texts, nl_replacement=" "):
+    """Translates OCR text groups via single-query or local/remote batch pipeline."""
+    is_local = is_local_engine_code(getattr(state, "translation_engine", ""))
+
+    if len(group_texts) == 1:
+        full_query = group_texts[0].strip()
+        raw_out = google_js_translate(full_query)
+        translated_full = str(raw_out).replace("\\n", nl_replacement).strip() if raw_out else ""
+        if _is_valid_translation_text(translated_full):
+            state.live_translation_success = True
+            state.last_turkish_translation = translated_full
+            return [translated_full]
+        state.live_translation_success = False
+        state.last_turkish_translation = ""
+        return []
+
+    if is_local:
+        batch_res = translate_batch(group_texts) or []
+        blocks = [
+            str(tb).replace("\\n", nl_replacement).strip() if tb else ""
+            for tb in batch_res
+        ]
+        cleaned_blocks = [tb if _is_valid_translation_text(tb) else "" for tb in blocks]
+        valid_blocks = [tb for tb in cleaned_blocks if tb]
+        if valid_blocks:
+            state.live_translation_success = True
+            state.last_turkish_translation = " ".join(valid_blocks)
+            return cleaned_blocks
+        state.live_translation_success = False
+        state.last_turkish_translation = ""
+        return []
+
+    full_query = format_bracket_batch(group_texts)
+    raw_out = google_js_translate(full_query)
+    translated_full = str(raw_out).replace("\\n", "\n") if raw_out else ""
+    if _is_valid_translation_text(translated_full):
+        state.live_translation_success = True
+        blocks = parse_bracket_batch(translated_full, len(group_texts), group_texts)
+        state.last_turkish_translation = " ".join([tb.strip() for tb in blocks if tb.strip()])
+        return blocks
+    state.live_translation_success = False
+    state.last_turkish_translation = ""
+    return []
+
 
 def toggle_ocr_engine():
     import config
@@ -245,14 +299,17 @@ def _apply_lama_crop(cleaned, blurred_alpha, remaining_mask, tile, inpainted_cro
 
 
 def _pack_and_run_lama_wave(cleaned, blurred_alpha, remaining_mask, wave_tiles, onnx_lock):
-    """Packs independent native-resolution crops into 512x512 atlases to minimize DML calls."""
+    """Packs independent native-resolution crops into 512x512 atlases to minimize GPU calls."""
+    guard = 4
+    max_packable = 512 - 2 * guard
+    context_pad = 32
     prepared = []
     for tx1, ty1, tx2, ty2 in wave_tiles:
         if cv2.countNonZero(remaining_mask[ty1:ty2, tx1:tx2]) == 0:
             continue
         tw, th = tx2 - tx1, ty2 - ty1
-        pad_x = min(40, (512 - tw) // 2)
-        pad_y = min(40, (512 - th) // 2)
+        pad_x = min(context_pad, max(0, (max_packable - tw) // 2))
+        pad_y = min(context_pad, max(0, (max_packable - th) // 2))
         cx1 = max(0, tx1 - pad_x)
         cy1 = max(0, ty1 - pad_y)
         cx2 = min(cleaned.shape[1], tx2 + pad_x)
@@ -269,10 +326,10 @@ def _pack_and_run_lama_wave(cleaned, blurred_alpha, remaining_mask, wave_tiles, 
     if not prepared:
         return
 
-    # Run crops too large for a guarded atlas slot (>496px) directly
+    # Run crops too large for a guarded 512x512 atlas slot (>504px) directly
     packable = []
     for item in prepared:
-        if item["cw"] > 496 or item["ch"] > 496:
+        if item["cw"] > max_packable or item["ch"] > max_packable:
             with onnx_lock:
                 out = state.lama_inpaint(item["img"], item["mask"])
             _apply_lama_crop(cleaned, blurred_alpha, remaining_mask, item, out)
@@ -345,6 +402,44 @@ def _pack_and_run_lama_wave(cleaned, blurred_alpha, remaining_mask, wave_tiles, 
             _apply_lama_crop(cleaned, blurred_alpha, remaining_mask, item, crop_out)
 
 
+def _merge_lama_paragraph_rects(raw_rects):
+    """Iteratively merges nearby line/word boxes into coherent paragraph blocks for LaMa tiling."""
+    merged_rects = [list(r) for r in raw_rects]
+    changed = True
+    while changed:
+        changed = False
+        next_rects = []
+        for rect in merged_rects:
+            rx1, ry1, rx2, ry2 = rect
+            rw, rh = rx2 - rx1, ry2 - ry1
+            merged = False
+            for idx, m in enumerate(next_rects):
+                mx1, my1, mx2, my2 = m
+                mw, mh = mx2 - mx1, my2 - my1
+                gap_x = max(0, max(rx1 - mx2, mx1 - rx2))
+                gap_y = max(0, max(ry1 - my2, my1 - ry2))
+                if gap_x <= 28 and gap_y <= 28:
+                    overlap_x = max(0, min(mx2, rx2) - max(mx1, rx1))
+                    overlap_y = max(0, min(my2, ry2) - max(my1, ry1))
+                    area_sum = (mw * mh) + (rw * rh)
+                    ux1, uy1 = min(mx1, rx1), min(my1, ry1)
+                    ux2, uy2 = max(mx2, rx2), max(my2, ry2)
+                    area_union = (ux2 - ux1) * (uy2 - uy1)
+                    if (
+                        overlap_x >= min(mw, rw) * 0.25
+                        or overlap_y >= min(mh, rh) * 0.25
+                        or area_union <= max(area_sum * 1.8, 65536)
+                    ):
+                        next_rects[idx] = [ux1, uy1, ux2, uy2]
+                        merged = True
+                        changed = True
+                        break
+            if not merged:
+                next_rects.append([rx1, ry1, rx2, ry2])
+        merged_rects = next_rects
+    return merged_rects
+
+
 def _inpaint_lama_tiles(frame, full_mask):
     """
     Runs LaMa on 1:1 native-resolution context tiles (<= 512x512 each) packed into
@@ -368,25 +463,7 @@ def _inpaint_lama_tiles(frame, full_mask):
         if (x2 - x1) >= 5 and (y2 - y1) >= 5:
             raw_rects.append([x1, y1, x2, y2])
 
-    # Keep merged groups <= 432px so each rect fits 512x512 natively with >=40px context
-    max_merged_span = 432
-    merged_rects = []
-    for rect in raw_rects:
-        rx1, ry1, rx2, ry2 = rect
-        merged = False
-        for idx, m in enumerate(merged_rects):
-            mx1, my1, mx2, my2 = m
-            gap_x = max(0, max(rx1 - mx2, mx1 - rx2))
-            gap_y = max(0, max(ry1 - my2, my1 - ry2))
-            if gap_x <= 24 and gap_y <= 12:
-                ux1, uy1 = min(mx1, rx1), min(my1, ry1)
-                ux2, uy2 = max(mx2, rx2), max(my2, ry2)
-                if (ux2 - ux1) <= max_merged_span and (uy2 - uy1) <= max_merged_span:
-                    merged_rects[idx] = [ux1, uy1, ux2, uy2]
-                    merged = True
-                    break
-        if not merged:
-            merged_rects.append(rect)
+    merged_rects = _merge_lama_paragraph_rects(raw_rects)
 
     # Precompute an outward-only 3x3 feather mask globally to keep masked interiors 100% replaced
     from core.text_mask import compute_outward_feather_alpha
@@ -394,36 +471,55 @@ def _inpaint_lama_tiles(frame, full_mask):
     remaining_mask = full_mask.copy()
     onnx_lock = getattr(state, "onnx_lock", __import__("contextlib").nullcontext())
 
-    # Organize sub-tiles into non-overlapping waves so multi-tile seams inherit clean context
-    tile_queues = []
+    # Split large paragraphs into balanced tiles and schedule 4-color checkerboard waves
+    # so non-adjacent tiles pack into shared atlases while seams inherit cleaned context
+    single_axis_limit = 480
+    split_tile_span = 440
+    rect_wave_queues = []
     for x1, y1, x2, y2 in merged_rects:
         box_w, box_h = x2 - x1, y2 - y1
         if box_w < 5 or box_h < 5:
             continue
-        if box_w <= 440 and box_h <= 440:
-            tile_queues.append([(x1, y1, x2, y2)])
+        if box_w <= single_axis_limit:
+            xs = [(x1, x2)]
         else:
-            tile_queues.append([
-                (tx1, ty1, min(x2, tx1 + 432), min(y2, ty1 + 432))
-                for ty1 in range(y1, y2, 432)
-                for tx1 in range(x1, x2, 432)
-            ])
+            nx = (box_w + split_tile_span - 1) // split_tile_span
+            xs = [(x1 + (i * box_w) // nx, x1 + ((i + 1) * box_w) // nx) for i in range(nx)]
 
-    pending = [q for q in tile_queues if q]
+        if box_h <= single_axis_limit:
+            ys = [(y1, y2)]
+        else:
+            ny = (box_h + split_tile_span - 1) // split_tile_span
+            ys = [(y1 + (i * box_h) // ny, y1 + ((i + 1) * box_h) // ny) for i in range(ny)]
+
+        parity_buckets = {(0, 0): [], (0, 1): [], (1, 0): [], (1, 1): []}
+        for r, (ty1, ty2) in enumerate(ys):
+            for c, (tx1, tx2) in enumerate(xs):
+                parity_buckets[(r % 2, c % 2)].append((tx1, ty1, tx2, ty2))
+
+        batches = [
+            parity_buckets[key]
+            for key in ((0, 0), (0, 1), (1, 0), (1, 1))
+            if parity_buckets[key]
+        ]
+        if batches:
+            rect_wave_queues.append(batches)
+
+    pending = [q for q in rect_wave_queues if q]
     while pending:
         wave = []
         next_pending = []
         for q in pending:
-            cand = q[0]
-            cx1, cy1, cx2, cy2 = cand
+            cand_tiles = q[0]
             overlaps_wave = any(
                 not (cx2 <= wx1 or wx2 <= cx1 or cy2 <= wy1 or wy2 <= cy1)
+                for cx1, cy1, cx2, cy2 in cand_tiles
                 for wx1, wy1, wx2, wy2 in wave
             )
             if overlaps_wave:
                 next_pending.append(q)
             else:
-                wave.append(cand)
+                wave.extend(cand_tiles)
                 if len(q) > 1:
                     next_pending.append(q[1:])
         if wave:
@@ -556,38 +652,61 @@ def perform_inpaint(frame, current_mask):
             except Exception as e:
                 log_sys(f"[ERROR] [LaMa] Inpainting failed: {e}")
 
-    # 2. Fast OpenCV Telea Inpainting (CPU - Bounding-Box Cropped)
+    # 2. Fast OpenCV Telea Inpainting (CPU - Disjoint Merged Bounding-Box Cropped)
+    from core.text_mask import inpaint_cv2_anti_poison
     try:
         cleaned = frame.copy()
         img_h, img_w = frame.shape[:2]
-        
+
         # Group nearby text boxes/words with compact kernel
         kernel_group = cv2.getStructuringElement(cv2.MORPH_RECT, (12, 6))
         group_mask = cv2.dilate(dilated_full_mask, kernel_group, iterations=1)
         contours, _ = cv2.findContours(group_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        
+
         # padding=12 ensures clean background sampling around glyph borders
         padding = 12
+        raw_rects = []
         for cnt in contours:
             x, y, w, h = cv2.boundingRect(cnt)
             x1 = max(0, x - padding)
             y1 = max(0, y - padding)
             x2 = min(img_w, x + w + padding)
             y2 = min(img_h, y + h + padding)
-            
+            if (x2 - x1) >= 5 and (y2 - y1) >= 5:
+                raw_rects.append([x1, y1, x2, y2])
+
+        # Merge overlapping or touching padded rects so adjacent lines never clip outlines
+        merged_rects = raw_rects
+        changed = True
+        while changed:
+            changed = False
+            next_rects = []
+            for rx1, ry1, rx2, ry2 in merged_rects:
+                did_merge = False
+                for idx, (mx1, my1, mx2, my2) in enumerate(next_rects):
+                    if rx1 <= mx2 and mx1 <= rx2 and ry1 <= my2 and my1 <= ry2:
+                        next_rects[idx] = [min(mx1, rx1), min(my1, ry1), max(mx2, rx2), max(my2, ry2)]
+                        did_merge = True
+                        changed = True
+                        break
+                if not did_merge:
+                    next_rects.append([rx1, ry1, rx2, ry2])
+            merged_rects = next_rects
+
+        for x1, y1, x2, y2 in merged_rects:
             if (x2 - x1) >= 5 and (y2 - y1) >= 5:
                 crop_img = cleaned[y1:y2, x1:x2]
                 crop_mask = dilated_full_mask[y1:y2, x1:x2]
-                
+
                 if cv2.countNonZero(crop_mask) == 0:
                     continue
-                    
-                cleaned[y1:y2, x1:x2] = cv2.inpaint(crop_img, crop_mask, 4, cv2.INPAINT_TELEA)
-                
+
+                cleaned[y1:y2, x1:x2] = inpaint_cv2_anti_poison(crop_img, crop_mask, radius=4)
+
         return cleaned
     except Exception as e:
         log_sys(f"[ERROR] [CV2 Inpaint] Cropped inpaint failed: {e}")
-        return cv2.inpaint(frame, dilated_full_mask, 4, cv2.INPAINT_TELEA)
+        return inpaint_cv2_anti_poison(frame, dilated_full_mask, radius=4)
 
 
 def create_text_mask(img, text_groups, is_only_dots=False):
@@ -2022,61 +2141,14 @@ def process_translation_overlay(original_img, ocr_data, translated_blocks=None):
                     translated_blocks = []
             elif getattr(state, "placement_mode", "Dialogue Box") == "Dialogue Box":
                 # Dialogue Box Mode: Unified translation without delimiter fragmentation
-                if len(group_texts) == 1:
-                    full_query = group_texts[0].strip()
-                    translated_full = google_js_translate(full_query)
-                    translated_full = str(translated_full).replace("\\n", " ").strip() if translated_full else ""
-                    if translated_full and not translated_full.startswith("[Sistem]") and not translated_full.startswith("[System]"):
-                        state.live_translation_success = True
-                        state.last_turkish_translation = translated_full
-                        translated_blocks = [translated_full]
-                    else:
-                        state.live_translation_success = False
-                        state.last_turkish_translation = ""
-                        translated_blocks = []
-                else:
-                    full_query = format_bracket_batch(group_texts)
-                    translated_full = google_js_translate(full_query)
-                    translated_full = str(translated_full).replace("\\n", "\n") if translated_full else ""
-                    if translated_full and not translated_full.startswith("[Sistem]") and not translated_full.startswith("[System]"):
-                        state.live_translation_success = True
-                        translated_blocks = parse_bracket_batch(translated_full, len(group_texts), group_texts)
-                        state.last_turkish_translation = " ".join([tb.strip() for tb in translated_blocks if tb.strip()])
-                    else:
-                        state.live_translation_success = False
-                        state.last_turkish_translation = ""
-                        translated_blocks = []
+                translated_blocks = _translate_text_groups(group_texts, nl_replacement=" ")
             else:
-                if len(group_texts) == 1:
-                    full_query = group_texts[0].strip()
-                    translated_full = google_js_translate(full_query)
-                    translated_full = str(translated_full).replace("\\n", "\n").strip() if translated_full else ""
-                    if translated_full and not translated_full.startswith("[Sistem]") and not translated_full.startswith("[System]"):
-                        state.live_translation_success = True
-                        state.last_turkish_translation = translated_full
-                        translated_blocks = [translated_full]
-                    else:
-                        state.live_translation_success = False
-                        state.last_turkish_translation = ""
-                        translated_blocks = []
-                else:
-                    full_query = format_bracket_batch(group_texts)
-                    translated_full = google_js_translate(full_query)
-                    translated_full = str(translated_full).replace("\\n", "\n") if translated_full else ""
-                    
-                    if translated_full and not translated_full.startswith("[Sistem]") and not translated_full.startswith("[System]"):
-                        state.live_translation_success = True
-                        translated_blocks = parse_bracket_batch(translated_full, len(group_texts), group_texts)
-                        state.last_turkish_translation = " ".join([tb.strip() for tb in translated_blocks if tb.strip()])
-                    else:
-                        state.live_translation_success = False
-                        state.last_turkish_translation = ""
-                        translated_blocks = []
+                translated_blocks = _translate_text_groups(group_texts, nl_replacement="\n")
             while len(translated_blocks) < len(text_groups):
                 translated_blocks.append("")
-                    
+
             tr_out = " ".join([tb.strip() for tb in translated_blocks if tb.strip()]) if translated_blocks else (translated_full if 'translated_full' in locals() else "")
-            if tr_out and not tr_out.startswith("[Sistem]") and not tr_out.startswith("[System]"):
+            if _is_valid_translation_text(tr_out):
                 log_trans(tr_out)
 
     if (is_live_mode or is_box_mode) and not is_live_inpaint and getattr(state, "box_overlay_enabled", True):

@@ -75,7 +75,7 @@ favorite_fonts = []
 
 
 word_learning_enabled = False
-target_word_block_keyboard = True
+target_word_block_keyboard = False
 target_word_excluded_keys = ["w", "a", "s", "d"]
 word_learning_interval = 5.0
 in_game_word_translate = False
