@@ -17,12 +17,39 @@ set "HF_HOME=%APP_DIR%\models\.cache\huggingface"
 set "TORCH_HOME=%APP_DIR%\models\.cache\torch"
 set "PYTHONUNBUFFERED=1"
 
-:: Debug mode flag
+:: CLI & Updater flags
 set "DEBUG_MODE=0"
-if /I "%~1"=="--debug" (
-    set "DEBUG_MODE=1"
-    set "BABIL_DEBUG=1"
+set "NO_UPDATE=0"
+set "FORCE_UPDATE=0"
+set "UPDATE_CHECKED=0"
+set "UPDATER_ARGS="
+if "%BABIL_NO_UPDATE%"=="1" set "NO_UPDATE=1"
+if "%BABIL_FORCE_UPDATE%"=="1" set "FORCE_UPDATE=1"
+for %%A in (%*) do (
+    if /I "%%~A"=="--debug" (
+        set "DEBUG_MODE=1"
+        set "BABIL_DEBUG=1"
+    )
+    if /I "%%~A"=="--no-update" set "NO_UPDATE=1"
+    if /I "%%~A"=="--force-update" set "FORCE_UPDATE=1"
 )
+if "%FORCE_UPDATE%"=="1" set "UPDATER_ARGS=--force"
+
+:: =====================================================================
+:: 0. Fast GitHub Auto-Update Check (when embedded Python is available)
+:: =====================================================================
+if "%NO_UPDATE%"=="1" goto :skip_pre_update
+if not exist "%PY%" goto :skip_pre_update
+if not exist "%APP_DIR%\core\updater.py" goto :skip_pre_update
+set "UPDATE_CHECKED=1"
+"%PY%" "%APP_DIR%\core\updater.py" %UPDATER_ARGS%
+set "UPDATE_RC=%ERRORLEVEL%"
+if "%UPDATE_RC%"=="42" (
+    echo [UPDATER] Applying launcher update and restarting...
+    start "" /min cmd /c call "%APP_DIR%\.cache\tmp\_apply_run_update.cmd"
+    exit /b 0
+)
+:skip_pre_update
 
 :: Fast check: skip setup console completely when all components are already installed
 set "NEEDS_SETUP=0"
@@ -103,6 +130,21 @@ if exist "%PY_DIR%\python310._pth" (
     set "BABIL_PTH=%PY_DIR%\python310._pth"
     powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=$env:BABIL_PTH; $c=Get-Content $p; if (($c -notcontains '..') -or ($c -notcontains 'import site')) { Set-Content -Path $p -Value ('python310.zip' + [Environment]::NewLine + '.' + [Environment]::NewLine + '..' + [Environment]::NewLine + 'Lib\site-packages' + [Environment]::NewLine + 'import site' + [Environment]::NewLine) }"
 )
+
+:: Fallback GitHub Auto-Update Check on fresh install (right after embedded Python setup)
+if "%NO_UPDATE%"=="1" goto :skip_post_py_update
+if "%UPDATE_CHECKED%"=="1" goto :skip_post_py_update
+if not exist "%PY%" goto :skip_post_py_update
+if not exist "%APP_DIR%\core\updater.py" goto :skip_post_py_update
+set "UPDATE_CHECKED=1"
+"%PY%" "%APP_DIR%\core\updater.py" %UPDATER_ARGS%
+set "UPDATE_RC=%ERRORLEVEL%"
+if "%UPDATE_RC%"=="42" (
+    echo [UPDATER] Applying launcher update and restarting...
+    start "" /min cmd /c call "%APP_DIR%\.cache\tmp\_apply_run_update.cmd"
+    exit /b 0
+)
+:skip_post_py_update
 
 :: =====================================================================
 :: 2. Visual C++ Redistributable Verification
