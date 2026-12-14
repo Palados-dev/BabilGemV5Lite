@@ -143,7 +143,7 @@ public sealed class AppStateStore : ObservableObject, IDisposable
     private bool _anime4kScreenshotUpscale = true;
     private string _anime4kTargetTitle = string.Empty;
 
-    private string _screenshotFormat = "webp_lossy";
+    private string _screenshotFormat = "webp_lossless";
     private int _screenshotQuality = 95;
     private int _screenshotWebpMethod = 6;
     private int _screenshotAvifSpeed = 8;

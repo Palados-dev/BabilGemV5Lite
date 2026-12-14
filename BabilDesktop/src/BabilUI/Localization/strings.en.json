@@ -302,7 +302,7 @@
   "fmt_jxl_lossless": "JPEG XL (Lossless)",
   "fmt_jxl_lossy": "JPEG XL (Lossy)",
   "fmt_png": "PNG (Lossless)",
-  "fmt_webp_lossless": "WebP (Lossless)",
+  "fmt_webp_lossless": "WebP (Recommended Lossless)",
   "fmt_webp_lossy": "WebP (Lossy)",
   "grad_preset_arctic_frost": "Arctic Frost",
   "grad_preset_crimson_rose": "Crimson Rose",

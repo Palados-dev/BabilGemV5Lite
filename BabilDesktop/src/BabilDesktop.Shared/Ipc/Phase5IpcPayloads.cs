@@ -499,7 +499,6 @@ public static class ScreenshotFormatCatalog
         ("png", "fmt_png", "desc_fmt_png"),
         ("jxl_lossless", "fmt_jxl_lossless", "desc_fmt_jxl_lossless"),
         ("jxl_lossy", "fmt_jxl_lossy", "desc_fmt_jxl_lossy"),
-        ("avif_lossless", "fmt_avif_lossless", "desc_fmt_avif_lossless"),
         ("avif_lossy", "fmt_avif_lossy", "desc_fmt_avif_lossy"),
         ("jpg", "fmt_jpg", "desc_fmt_jpg"),
     ];
@@ -508,7 +507,6 @@ public static class ScreenshotFormatCatalog
     [
         ("webp_lossless", "fmt_webp_lossless"),
         ("jxl_lossless", "fmt_jxl_lossless"),
-        ("avif_lossless", "fmt_avif_lossless"),
         ("png", "fmt_png"),
         ("avif_lossy", "fmt_avif_lossy"),
         ("jxl_lossy", "fmt_jxl_lossy"),

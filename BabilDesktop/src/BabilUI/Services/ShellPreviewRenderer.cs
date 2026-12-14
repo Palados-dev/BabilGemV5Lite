@@ -273,7 +273,7 @@ public static class ShellPreviewRenderer
             ["word_learning_enabled"] = true,
             ["target_word_block_keyboard"] = false,
             ["target_word_excluded_keys"] = new[] { "w", "a", "s", "d" },
-            ["screenshot_format"] = "webp_lossy",
+            ["screenshot_format"] = "webp_lossless",
             ["screenshot_quality"] = 92,
         }, sendToBackend: false);
 

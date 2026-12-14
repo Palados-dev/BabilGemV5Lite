@@ -302,7 +302,7 @@
   "fmt_jxl_lossless": "JPEG XL (Kayıpsız)",
   "fmt_jxl_lossy": "JPEG XL (Kayıplı)",
   "fmt_png": "PNG (Kayıpsız)",
-  "fmt_webp_lossless": "WebP (Kayıpsız)",
+  "fmt_webp_lossless": "WebP (Önerilen Kayıpsız)",
   "fmt_webp_lossy": "WebP (Kayıplı)",
   "grad_preset_arctic_frost": "Arktik Buz",
   "grad_preset_crimson_rose": "Kızıl Gül",

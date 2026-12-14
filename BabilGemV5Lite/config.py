@@ -122,11 +122,11 @@ def build_config_dict():
         "text_outline_width": int(getattr(state, "text_outline_width", 2)),
         "text_outline_color": getattr(state, "text_outline_color", "#000000"),
         "favorite_fonts": list(getattr(state, "favorite_fonts", [])),
-        "screenshot_format": getattr(state, "screenshot_format", "jpg"),
+        "screenshot_format": getattr(state, "screenshot_format", "webp_lossless"),
         "screenshot_quality": int(getattr(state, "screenshot_quality", 95)),
         "screenshot_cg_mode_enabled": bool(getattr(state, "screenshot_cg_mode_enabled", True)),
-        "screenshot_cg_format": getattr(state, "screenshot_cg_format", "jpg"),
-        "screenshot_cg_quality": int(getattr(state, "screenshot_cg_quality", 95)),
+        "screenshot_cg_format": getattr(state, "screenshot_cg_format", "webp_lossless"),
+        "screenshot_cg_quality": int(getattr(state, "screenshot_cg_quality", 90)),
         "screenshot_cg_min_chars": int(getattr(state, "screenshot_cg_min_chars", 10)),
         "screenshot_save_dir": getattr(state, "screenshot_save_dir", ""),
         "screenshot_raw_save_dir": getattr(state, "screenshot_raw_save_dir", ""),
@@ -617,11 +617,11 @@ def load_config():
                 state.text_outline_width = data.get("text_outline_width", 2)
                 state.text_outline_color = data.get("text_outline_color", "#000000")
                 state.favorite_fonts = data.get("favorite_fonts", [])
-                state.screenshot_format = data.get("screenshot_format", "jpg")
+                state.screenshot_format = data.get("screenshot_format", "webp_lossless")
                 state.screenshot_quality = data.get("screenshot_quality", 95)
                 state.screenshot_cg_mode_enabled = data.get("screenshot_cg_mode_enabled", True)
-                state.screenshot_cg_format = data.get("screenshot_cg_format", "jpg")
-                state.screenshot_cg_quality = data.get("screenshot_cg_quality", 95)
+                state.screenshot_cg_format = data.get("screenshot_cg_format", "webp_lossless")
+                state.screenshot_cg_quality = data.get("screenshot_cg_quality", 90)
                 state.screenshot_cg_min_chars = data.get("screenshot_cg_min_chars", 10)
                 legacy_dir = data.get("screenshot_save_dir", "")
                 state.screenshot_save_dir = legacy_dir

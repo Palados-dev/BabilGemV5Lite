@@ -45,7 +45,7 @@ public sealed class UpscaleViewModel : ObservableObject, IDisposable
     private string _borderlessHotkeyDisplay = "F10";
     private bool _isCapturingBorderlessHotkey;
 
-    private string _screenshotFormat = "webp_lossy";
+    private string _screenshotFormat = "webp_lossless";
     private int _screenshotQuality = 95;
     private int _screenshotSpeedValue = 6;
     private string _screenshotRawDir = string.Empty;
