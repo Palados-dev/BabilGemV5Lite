@@ -3,7 +3,7 @@ import os
 import threading
 import state
 from core.manga_aot_onnx import MangaAotONNX
-from ui.logger import log_sys
+from core.logger import log_sys
 
 AOT_MODEL_FILENAME = "aot.onnx"
 AOT_MIN_BYTES = 10 * 1024 * 1024

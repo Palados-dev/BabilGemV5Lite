@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 import state
 from core.text_utils import group_text_lines
 from core.translation import google_js_translate
-from ui.logger import log_sys, log_ocr, log_trans
+from core.logger import log_sys, log_ocr, log_trans
 
 _live_inpaint_state = {
     "n_text": "",

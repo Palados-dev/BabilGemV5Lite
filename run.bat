@@ -23,6 +23,7 @@ set "NO_UPDATE=0"
 set "FORCE_UPDATE=0"
 set "UPDATE_CHECKED=0"
 set "UPDATER_ARGS="
+set "LAUNCH_ARGS="
 if "%BABIL_NO_UPDATE%"=="1" set "NO_UPDATE=1"
 if "%BABIL_FORCE_UPDATE%"=="1" set "FORCE_UPDATE=1"
 for %%A in (%*) do (
@@ -34,6 +35,7 @@ for %%A in (%*) do (
     if /I "%%~A"=="--force-update" set "FORCE_UPDATE=1"
 )
 if "%FORCE_UPDATE%"=="1" set "UPDATER_ARGS=--force"
+if "%DEBUG_MODE%"=="1" set "LAUNCH_ARGS=%LAUNCH_ARGS% --debug"
 
 :: =====================================================================
 :: 0. Fast GitHub Auto-Update Check (when embedded Python is available)
@@ -65,6 +67,9 @@ if not exist "%APP_DIR%\models\lama_dml_opt.onnx" set "NEEDS_SETUP=1"
 if not exist "%APP_DIR%\models\PP-OCRv6_tiny_det_infer.onnx" set "NEEDS_SETUP=1"
 if not exist "%APP_DIR%\models\PP-OCRv6_small_det_infer.onnx" set "NEEDS_SETUP=1"
 if not exist "%APP_DIR%\models\PP-OCRv6_medium_det_infer.onnx" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\tools\babil_ui\BabilUI.dll" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\tools\babil_ui\BabilDesktop.Shared.dll" set "NEEDS_SETUP=1"
+if not exist "%APP_DIR%\tools\box_overlay\BabilBoxOverlay.dll" set "NEEDS_SETUP=1"
 if not exist "%APP_DIR%\tools\lunahook\LunaHook64.dll" set "NEEDS_SETUP=1"
 if not exist "%APP_DIR%\tools\magpie\Magpie.exe" set "NEEDS_SETUP=1"
 if not exist "%APP_DIR%\tools\magpie\effects\ScaleForce.hlsl" set "NEEDS_SETUP=1"
@@ -94,7 +99,7 @@ if not errorlevel 1 (
 )
 
 if "%NEEDS_SETUP%"=="0" if "%DEBUG_MODE%"=="0" (
-    start "" "%PYW%" main.py
+    start "" "%PYW%" main.py %LAUNCH_ARGS%
     exit /b 0
 )
 
@@ -167,7 +172,7 @@ if not exist "%SystemRoot%\System32\vcruntime140_1.dll" (
 )
 
 :: =====================================================================
-:: 2b. Portable .NET 10 Windows Desktop Runtime (for BoxTranslate Overlay)
+:: 2b. Portable .NET 10 Windows Desktop Runtime (for BabilUI & BoxTranslate Overlay)
 :: =====================================================================
 if "%HAS_DOTNET10%"=="0" (
     echo [2b/5] .NET 10 Windows Desktop Runtime not found. Installing portable x64 runtime...
@@ -196,6 +201,7 @@ if "%HAS_DOTNET10%"=="0" (
 :: =====================================================================
 if not exist "%PY_DIR%\.deps_done" (
     echo [3/5] Installing Python dependencies from requirements.txt...
+    "%PY%" -m pip uninstall -y PySide6 PySide6-Addons PySide6-Essentials shiboken6 >nul 2>&1
     "%PY%" -m pip install -r "%APP_DIR%\requirements.txt"
     if %ERRORLEVEL% NEQ 0 (
         echo [ERROR] Failed to install Python dependencies from requirements.txt!
@@ -222,7 +228,7 @@ if not exist "%PY_DIR%\.deps_done" (
     )
 
     echo [3d/5] Verifying installed Python modules and DirectML provider...
-    "%PY%" -c "import onnxruntime as ort; provs = ort.get_available_providers(); print('  -> ONNX Providers:', provs); assert 'DmlExecutionProvider' in provs, f'DmlExecutionProvider missing: {provs}'; import PySide6, win32gui, rapidocr_onnxruntime, cv2, llama_cpp, dxcam; print('  -> Core modules verified OK')"
+    "%PY%" -c "import onnxruntime as ort; provs = ort.get_available_providers(); print('  -> ONNX Providers:', provs); assert 'DmlExecutionProvider' in provs, f'DmlExecutionProvider missing: {provs}'; import win32gui, rapidocr_onnxruntime, cv2, llama_cpp, dxcam, PIL; print('  -> Core modules verified OK')"
     if %ERRORLEVEL% NEQ 0 (
         echo [ERROR] Python dependency or DirectML verification failed!
         pause
@@ -307,6 +313,14 @@ if "%NEED_BOOTSTRAP%"=="1" (
 :: =====================================================================
 :: 6. Launch Application
 :: =====================================================================
+if not exist "%APP_DIR%\tools\babil_ui\BabilUI.dll" (
+    echo.
+    echo [ERROR] Native UI binary ^(tools\babil_ui\BabilUI.dll^) is missing!
+    echo         Run run.bat --force-update to restore application files.
+    pause
+    exit /b 1
+)
+
 dir /b /ad "%DOTNET_DIR%\shared\Microsoft.WindowsDesktop.App\10.*" >nul 2>&1
 if not errorlevel 1 (
     set "DOTNET_ROOT=%DOTNET_DIR%"
@@ -321,7 +335,7 @@ if not errorlevel 1 (
 
 if "%DEBUG_MODE%"=="1" (
     echo [DEBUG] Launching in console debug mode...
-    "%PY%" main.py
+    "%PY%" main.py %LAUNCH_ARGS%
     echo.
     echo [DEBUG] Application exited with code %ERRORLEVEL%.
     pause
@@ -329,11 +343,11 @@ if "%DEBUG_MODE%"=="1" (
 )
 
 if exist "%PYW%" (
-    start "" "%PYW%" main.py
+    start "" "%PYW%" main.py %LAUNCH_ARGS%
     exit /b 0
 )
 
-"%PY%" main.py
+"%PY%" main.py %LAUNCH_ARGS%
 if %ERRORLEVEL% NEQ 0 (
     echo.
     echo [ERROR] Application closed unexpectedly ^(exit code %ERRORLEVEL%^). Check crash.log for details.

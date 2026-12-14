@@ -1,12 +1,12 @@
 import os
 import sys
+import threading
 import time
 import urllib.request
 import urllib.error
-from PySide6.QtCore import QThread, Signal
 
 import state
-from ui.logger import log_sys
+from core.logger import log_sys
 
 SUPPORTED_MODELS = {
     "Hy-MT3-1.8B-Q4_K_M.gguf": {
@@ -222,25 +222,46 @@ def delete_model_file(filename, directory=None):
         return False, str(e)
 
 
-class ModelDownloadWorker(QThread):
+class ModelDownloadTask(threading.Thread):
     """
     Threaded resumable HTTP chunked downloader with speed and progress reporting.
     Supports predefined models as well as custom Hugging Face / HTTP GGUF URLs.
     """
-    progress = Signal(str, float, str, str)    # model_key, percent, speed_str, size_str
-    status_changed = Signal(str, str)          # model_key, status
-    finished = Signal(str, bool, str)          # model_key, success, message
 
-    def __init__(self, model_key, destination_dir=None, custom_url=None, custom_filename=None):
-        super().__init__()
+    def __init__(
+        self,
+        model_key,
+        destination_dir=None,
+        custom_url=None,
+        custom_filename=None,
+        on_progress=None,
+        on_status=None,
+        on_finished=None,
+    ):
+        super().__init__(name=f"BabilModelDl-{model_key}", daemon=True)
         self.model_key = model_key
         self.dest_dir = destination_dir or getattr(state, "local_models_dir", "")
         self.custom_url = custom_url
         self.custom_filename = custom_filename
+        self._on_progress = on_progress
+        self._on_status = on_status
+        self._on_finished = on_finished
         self._is_stopped = False
 
     def stop(self):
         self._is_stopped = True
+
+    def _emit_progress(self, pct, speed_str, size_str):
+        if callable(self._on_progress):
+            self._on_progress(self.model_key, pct, speed_str, size_str)
+
+    def _emit_status(self, status):
+        if callable(self._on_status):
+            self._on_status(self.model_key, status)
+
+    def _emit_finished(self, success, message):
+        if callable(self._on_finished):
+            self._on_finished(self.model_key, success, message)
 
     def run(self):
         meta = SUPPORTED_MODELS.get(self.model_key, {})
@@ -250,7 +271,7 @@ class ModelDownloadWorker(QThread):
             filename = url.split("?")[0].split("/")[-1]
 
         if not url or not filename:
-            self.finished.emit(self.model_key, False, f"Invalid model parameters: {self.model_key}")
+            self._emit_finished(False, f"Invalid model parameters: {self.model_key}")
             return
 
         if not self.dest_dir:
@@ -261,7 +282,7 @@ class ModelDownloadWorker(QThread):
         final_path = os.path.join(self.dest_dir, filename)
         part_path = final_path + ".part"
 
-        self.status_changed.emit(self.model_key, "Connecting...")
+        self._emit_status("Connecting...")
         log_sys(f"[INFO] [Downloader] Starting download: {filename} from {url}")
 
         downloaded_bytes = 0
@@ -275,7 +296,7 @@ class ModelDownloadWorker(QThread):
             url,
             headers={
                 "User-Agent": "BabilGemV5Lite/LocalLLMDownloader",
-            }
+            },
         )
         if downloaded_bytes > 0:
             req.add_header("Range", f"bytes={downloaded_bytes}-")
@@ -293,7 +314,7 @@ class ModelDownloadWorker(QThread):
                 if mode == "wb":
                     downloaded_bytes = 0
 
-                chunk_size = 1024 * 1024  # 1 MB chunk
+                chunk_size = 1024 * 1024
                 start_time = time.time()
                 last_update_time = start_time
                 bytes_since_last = 0
@@ -325,16 +346,15 @@ class ModelDownloadWorker(QThread):
                                 pct = 50.0
                                 size_str = f"{dl_gb:.2f} GB"
 
-                            self.progress.emit(self.model_key, pct, speed_str, size_str)
+                            self._emit_progress(pct, speed_str, size_str)
                             last_update_time = now
                             bytes_since_last = 0
 
             if self._is_stopped:
-                self.status_changed.emit(self.model_key, "Durduruldu")
-                self.finished.emit(self.model_key, False, "İndirme kullanıcı tarafından durduruldu.")
+                self._emit_status("Cancelled")
+                self._emit_finished(False, "Download stopped by user.")
                 return
 
-            # Rename .part to final
             if os.path.exists(final_path):
                 try:
                     os.remove(final_path)
@@ -343,17 +363,17 @@ class ModelDownloadWorker(QThread):
             os.rename(part_path, final_path)
 
             log_sys(f"[SUCCESS] [Downloader] {filename} successfully downloaded to {final_path}")
-            self.progress.emit(self.model_key, 100.0, "", meta.get("size_str", ""))
-            self.status_changed.emit(self.model_key, "Completed ✓")
-            self.finished.emit(self.model_key, True, final_path)
+            self._emit_progress(100.0, "", meta.get("size_str", ""))
+            self._emit_status("Completed ✓")
+            self._emit_finished(True, final_path)
 
         except urllib.error.HTTPError as e:
             err_msg = f"HTTP {e.code}: {e.reason}"
             log_sys(f"[ERROR] [Downloader] HTTP error downloading {filename}: {err_msg}")
-            self.status_changed.emit(self.model_key, "Error")
-            self.finished.emit(self.model_key, False, err_msg)
+            self._emit_status("Error")
+            self._emit_finished(False, err_msg)
         except Exception as e:
             err_msg = str(e)
             log_sys(f"[ERROR] [Downloader] Exception downloading {filename}: {err_msg}")
-            self.status_changed.emit(self.model_key, "Error")
-            self.finished.emit(self.model_key, False, err_msg)
+            self._emit_status("Error")
+            self._emit_finished(False, err_msg)

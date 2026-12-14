@@ -1,0 +1,16 @@
+<Window x:Class="BabilUI.Overlays.Box.ControlBarWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:box="clr-namespace:BabilUI.Overlays.Box"
+        MinHeight="34"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        AllowsTransparency="False"
+        Background="Transparent"
+        Topmost="True"
+        ShowActivated="False"
+        ShowInTaskbar="False"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <box:ControlBarView x:Name="BarView" VerticalAlignment="Stretch" />
+</Window>

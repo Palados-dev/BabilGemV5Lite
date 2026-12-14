@@ -10,7 +10,7 @@ import time
 import config
 import state
 import theme
-from ui.logger import log_sys
+from core.logger import log_sys
 
 
 def _get_base_dir():

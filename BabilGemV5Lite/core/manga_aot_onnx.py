@@ -3,7 +3,7 @@ import numpy as np
 import cv2
 import onnxruntime as ort
 import traceback
-from ui.logger import log_sys
+from core.logger import log_sys
 
 # Fixed canonical buckets (multiples of 64) ordered by area so DirectML reuses GPU memory heaps.
 _AOT_CANONICAL_BUCKETS = (

@@ -1,0 +1,76 @@
+<Window x:Class="BabilUI.Overlays.Region.RegionSelectorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:BabilUI.Localization"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        Cursor="Cross"
+        UseLayoutRounding="True"
+        MouseLeftButtonDown="OnMouseLeftButtonDown"
+        MouseMove="OnMouseMove"
+        MouseLeftButtonUp="OnMouseLeftButtonUp"
+        MouseRightButtonDown="OnMouseRightButtonDown"
+        KeyDown="OnWindowKeyDown">
+    <Grid x:Name="RootViewport" Background="Transparent" SizeChanged="OnViewportSizeChanged">
+        <!-- Dimmed overlay with live transparent cutout around selected region -->
+        <Path x:Name="ScrimPath" Fill="#7A000000" IsHitTestVisible="False" />
+
+        <Canvas x:Name="OverlayCanvas" IsHitTestVisible="False">
+            <!-- Selected bounding box -->
+            <Border x:Name="SelectionBorder"
+                    BorderBrush="#22c55e"
+                    BorderThickness="2"
+                    Background="#01000000"
+                    Visibility="Collapsed">
+                <Grid>
+                    <!-- Corner bracket highlights -->
+                    <Border Width="10" Height="2.5" Background="#86efac" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-1,-1,0,0" />
+                    <Border Width="2.5" Height="10" Background="#86efac" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-1,-1,0,0" />
+                    <Border Width="10" Height="2.5" Background="#86efac" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-1,0" />
+                    <Border Width="2.5" Height="10" Background="#86efac" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-1,0" />
+                    <Border Width="10" Height="2.5" Background="#86efac" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-1,0,0,-1" />
+                    <Border Width="2.5" Height="10" Background="#86efac" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-1,0,0,-1" />
+                    <Border Width="10" Height="2.5" Background="#86efac" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-1,-1" />
+                    <Border Width="2.5" Height="10" Background="#86efac" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-1,-1" />
+                </Grid>
+            </Border>
+
+            <!-- Floating pixel dimension pill -->
+            <Border x:Name="DimensionBadge"
+                    Background="#DC0F1117"
+                    BorderBrush="#22c55e"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="8,3"
+                    Visibility="Collapsed">
+                <TextBlock x:Name="DimensionLabel"
+                           FontFamily="{StaticResource MonoFontFamily}"
+                           FontSize="11.5"
+                           FontWeight="Bold"
+                           Foreground="#22c55e" />
+            </Border>
+        </Canvas>
+
+        <!-- Top-center non-interactive instruction pill -->
+        <Border HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Margin="0,16,0,0"
+                Background="#D40F1117"
+                BorderBrush="#40FFFFFF"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14,6"
+                IsHitTestVisible="False">
+            <TextBlock Text="{Binding [region_selector_hint], Source={x:Static loc:Loc.Instance}}"
+                       FontFamily="{StaticResource PrimaryFontFamily}"
+                       FontSize="12"
+                       FontWeight="Medium"
+                       Foreground="#f1f5f9" />
+        </Border>
+    </Grid>
+</Window>

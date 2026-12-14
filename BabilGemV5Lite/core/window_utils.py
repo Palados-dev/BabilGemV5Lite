@@ -22,47 +22,52 @@ def is_vn_active(region):
     if not region:
         return True # Default to running if no region is set
 
+    from core.capture import _is_babil_hwnd
+
     hwnd_fg = ctypes.windll.user32.GetForegroundWindow()
     if not hwnd_fg:
         return False
-        
+
+    # If Babil itself (Python backend or native C# BabilUI process) is focused, consider it active.
+    if _is_babil_hwnd(hwnd_fg):
+        return True
+
     fg_process = get_window_process_name(hwnd_fg)
-    
+
     # Babil's own process
     current_pid = psutil.Process().pid
     current_process = psutil.Process(current_pid).name().lower()
-    
-    # If Babil itself is focused (overlay or main UI), we consider it active.
+
     if fg_process == current_process or fg_process == "python.exe":
         return True
-        
+
     # Find the process located exactly at the center of the selected OCR region (x1, y1, x2, y2).
     x1, y1, x2, y2 = region
     center_x = (int(x1) + int(x2)) // 2
     center_y = (int(y1) + int(y2)) // 2
-    
+
     class POINT(ctypes.Structure):
         _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
-        
+
     pt = POINT(center_x, center_y)
     hwnd_pt = ctypes.windll.user32.WindowFromPoint(pt)
     region_process = get_window_process_name(hwnd_pt)
-    
+
     # When the region process is Babil, pause only if the foreground process is blacklisted.
-    if region_process == current_process or region_process == "python.exe":
+    if _is_babil_hwnd(hwnd_pt) or region_process == current_process or region_process == "python.exe":
         blacklist = ["explorer.exe"]
         if fg_process in blacklist:
             return False
         return True
-        
+
     # Foreground window matches target OCR region window.
     if fg_process == region_process:
         return True
-        
+
     blacklist = ["explorer.exe"]
     if fg_process in blacklist:
         return False
-        
+
     # Default to active if process resolution is indeterminate.
     return True
 

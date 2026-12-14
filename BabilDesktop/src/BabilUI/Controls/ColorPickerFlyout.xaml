@@ -1,0 +1,114 @@
+<UserControl x:Class="BabilUI.Controls.ColorPickerFlyout"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:BabilUI.Localization"
+             Width="264">
+    <Border Style="{StaticResource CardBorderStyle}" Padding="14">
+        <StackPanel>
+            <TextBlock Text="{Binding [color_picker_title], Source={x:Static loc:Loc.Instance}}"
+                       Style="{StaticResource SectionTitleTextStyle}"
+                       Margin="0,0,0,10" />
+
+            <!-- 2D Saturation/Value Square + Hue Bar -->
+            <Grid Height="156">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="22" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0"
+                        CornerRadius="6"
+                        BorderBrush="{DynamicResource ThemeBorderBrush}"
+                        BorderThickness="1"
+                        ClipToBounds="True">
+                    <Grid x:Name="SvSurface"
+                          Cursor="Cross"
+                          MouseLeftButtonDown="OnSvMouseDown"
+                          MouseMove="OnSvMouseMove"
+                          MouseLeftButtonUp="OnSvMouseUp">
+                        <Image x:Name="SvImage" Stretch="Fill" />
+                        <Canvas IsHitTestVisible="False">
+                            <Ellipse x:Name="SvSelector"
+                                     Width="12"
+                                     Height="12"
+                                     Stroke="White"
+                                     StrokeThickness="2" />
+                        </Canvas>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Column="2"
+                        CornerRadius="6"
+                        BorderBrush="{DynamicResource ThemeBorderBrush}"
+                        BorderThickness="1"
+                        ClipToBounds="True">
+                    <Grid x:Name="HueSurface"
+                          Cursor="SizeNS"
+                          MouseLeftButtonDown="OnHueMouseDown"
+                          MouseMove="OnHueMouseMove"
+                          MouseLeftButtonUp="OnHueMouseUp">
+                        <Image x:Name="HueImage" Stretch="Fill" />
+                        <Canvas IsHitTestVisible="False">
+                            <Border x:Name="HueSelector"
+                                    Width="20"
+                                    Height="5"
+                                    BorderBrush="White"
+                                    BorderThickness="1.5"
+                                    CornerRadius="2" />
+                        </Canvas>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- Preview Swatch + Hex Input -->
+            <Grid Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="52" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0"
+                        CornerRadius="7"
+                        BorderBrush="{DynamicResource ThemeBorderLightBrush}"
+                        BorderThickness="1"
+                        Height="32"
+                        ClipToBounds="True">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="InitialSwatch" Grid.Column="0" />
+                        <Border x:Name="CurrentSwatch" Grid.Column="1" />
+                    </Grid>
+                </Border>
+
+                <TextBox x:Name="HexInput"
+                         Grid.Column="2"
+                         Style="{StaticResource ModernTextBoxStyle}"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         MaxLength="9"
+                         TextChanged="OnHexTextChanged" />
+            </Grid>
+
+            <!-- Apply / Cancel -->
+            <Grid Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Content="{Binding [color_picker_cancel], Source={x:Static loc:Loc.Instance}}"
+                        Click="OnCancelClick" />
+                <Button Grid.Column="2"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Content="{Binding [color_picker_apply], Source={x:Static loc:Loc.Instance}}"
+                        Click="OnApplyClick" />
+            </Grid>
+        </StackPanel>
+    </Border>
+</UserControl>

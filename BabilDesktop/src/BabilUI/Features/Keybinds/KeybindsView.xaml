@@ -1,0 +1,329 @@
+<UserControl x:Class="BabilUI.Features.Keybinds.KeybindsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="clr-namespace:BabilUI.Controls"
+             xmlns:loc="clr-namespace:BabilUI.Localization">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24,20,24,24">
+            <!-- Header + Prominent Below-Title Tab Bar -->
+            <StackPanel Margin="0,0,0,16">
+                <TextBlock Text="{Binding NavItem.GroupTitle}" Style="{StaticResource NavGroupHeaderTextStyle}" Margin="0,0,0,4" />
+                <TextBlock Text="{Binding [keybinds_title], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource PageTitleTextStyle}" />
+                <TextBlock Text="{Binding NavItem.Tooltip}" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,12" />
+
+                <ctrl:SegmentedControl ItemsSource="{Binding NavItem.TabTitles}"
+                                       SelectedIndex="{Binding NavItem.SelectedTabIndex, Mode=TwoWay}" />
+            </StackPanel>
+            <Border Height="1" Background="{DynamicResource ThemeBorderBrush}" Margin="0,0,0,16" Opacity="0.7" />
+
+            <!-- Active Listening Banner -->
+            <Border Background="{DynamicResource ThemeYellowDimBrush}"
+                    BorderBrush="{DynamicResource ThemeYellowBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="12,8"
+                    Margin="0,0,0,14"
+                    Visibility="{Binding IsCapturing, Converter={StaticResource BoolToVis}}">
+                <Grid>
+                    <TextBlock Text="{Binding [lbl_keybinds_listening_banner], Source={x:Static loc:Loc.Instance}}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource ThemeYellowBrush}"
+                               VerticalAlignment="Center" />
+                    <Button Style="{StaticResource SecondaryButtonStyle}"
+                            HorizontalAlignment="Right"
+                            Padding="10,4"
+                            Content="{Binding [lbl_keybinds_cancel_capture], Source={x:Static loc:Loc.Instance}}"
+                            Command="{Binding CancelCaptureCommand}" />
+                </Grid>
+            </Border>
+
+            <!-- TAB 0: Hotkeys & Game Macros -->
+            <StackPanel>
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding NavItem.SelectedTabIndex}" Value="0">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+
+                <!-- Global Keybinds Card -->
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [card_global_binds], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CardTitleTextStyle}"
+                                   Margin="0,0,0,12" />
+
+                        <ItemsControl ItemsSource="{Binding GlobalBindRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource SubCardBorderStyle}" Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource ThemeTextBrush}" />
+                                                <TextBlock Text="{Binding Description}" Style="{StaticResource CaptionTextStyle}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                            </StackPanel>
+
+                                            <ctrl:HotkeyRecorderControl Grid.Column="1"
+                                                                        VerticalAlignment="Center"
+                                                                        KeyDisplay="{Binding DisplayKey}"
+                                                                        IsRecording="{Binding IsRecording}"
+                                                                        RecordCommand="{Binding RecordCommand}"
+                                                                        ClearCommand="{Binding ClearCommand}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- Profile Keybinds + Game Macros (Stacked Full Width so Keycaps Never Clip at 980px) -->
+                <StackPanel>
+                    <!-- Active Profile Hotkeys -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="{Binding ProfileBindsTitle}"
+                                       Style="{StaticResource CardTitleTextStyle}"
+                                       Margin="0,0,0,12" />
+
+                            <ItemsControl ItemsSource="{Binding ProfileBindRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource SubCardBorderStyle}" Margin="0,0,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource ThemeTextBrush}" />
+                                                    <TextBlock Text="{Binding Description}" Style="{StaticResource CaptionTextStyle}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                                <ctrl:HotkeyRecorderControl Grid.Column="1"
+                                                                            VerticalAlignment="Center"
+                                                                            KeyDisplay="{Binding DisplayKey}"
+                                                                            IsRecording="{Binding IsRecording}"
+                                                                            RecordCommand="{Binding RecordCommand}"
+                                                                            ClearCommand="{Binding ClearCommand}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Game Macros -->
+                    <Border Style="{StaticResource CardBorderStyle}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding MacrosCardTitle}"
+                                       Style="{StaticResource CardTitleTextStyle}"
+                                       Margin="0,0,0,12" />
+
+                            <ItemsControl ItemsSource="{Binding MacroRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource SubCardBorderStyle}" Margin="0,0,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="28" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <ctrl:HotkeyRecorderControl Grid.Column="0"
+                                                                            ShowClearButton="False"
+                                                                            KeyDisplay="{Binding TriggerDisplay}"
+                                                                            IsRecording="{Binding IsRecordingTrigger}"
+                                                                            RecordCommand="{Binding RecordTriggerCommand}" />
+                                                <TextBlock Grid.Column="1" Text="➔" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource ThemeTextDimBrush}" FontWeight="Bold" />
+                                                <ctrl:HotkeyRecorderControl Grid.Column="2"
+                                                                            ShowClearButton="False"
+                                                                            KeyDisplay="{Binding TargetDisplay}"
+                                                                            IsRecording="{Binding IsRecordingTarget}"
+                                                                            RecordCommand="{Binding RecordTargetCommand}" />
+                                                <Button Grid.Column="4"
+                                                        Style="{StaticResource DangerButtonStyle}"
+                                                        Content="✕"
+                                                        Padding="8,4"
+                                                        Command="{Binding DeleteCommand}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="{Binding [lbl_keybinds_macros_empty], Source={x:Static loc:Loc.Instance}}"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       Margin="0,4,0,12"
+                                       Visibility="{Binding HasMacros, Converter={StaticResource InvBoolToVis}}" />
+
+                            <Button Style="{StaticResource SecondaryButtonStyle}"
+                                    HorizontalAlignment="Left"
+                                    Content="{Binding [btn_add_macro], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding AddMacroCommand}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- TAB 1: Target Word Learning & Excluded Keys -->
+            <StackPanel>
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding NavItem.SelectedTabIndex}" Value="1">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+
+                <!-- Settings & Sliders Card -->
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [card_target_word], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CardTitleTextStyle}"
+                                   Margin="0,0,0,8" />
+
+                        <TextBlock Text="{Binding [target_word_desc], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,12" />
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0"
+                                    Style="{StaticResource SubCardBorderStyle}"
+                                    ToolTip="{Binding [tt_target_word], Source={x:Static loc:Loc.Instance}}">
+                                <Grid>
+                                    <TextBlock Text="{Binding [cb_target_word], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource BodyTextStyle}"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center" />
+                                    <ctrl:ModernToggleSwitch HorizontalAlignment="Right"
+                                                             IsChecked="{Binding WordLearningEnabled, Mode=TwoWay}"
+                                                             ToolTip="{Binding [tt_target_word], Source={x:Static loc:Loc.Instance}}" />
+                                </Grid>
+                            </Border>
+
+                            <Border Grid.Column="2"
+                                    Style="{StaticResource SubCardBorderStyle}"
+                                    ToolTip="{Binding [tt_block_keyboard], Source={x:Static loc:Loc.Instance}}">
+                                <Grid>
+                                    <TextBlock Text="{Binding [cb_block_keyboard], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource BodyTextStyle}"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center" />
+                                    <ctrl:ModernToggleSwitch HorizontalAlignment="Right"
+                                                             IsChecked="{Binding BlockKeyboard, Mode=TwoWay}"
+                                                             ToolTip="{Binding [tt_block_keyboard], Source={x:Static loc:Loc.Instance}}" />
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Style="{StaticResource SubCardBorderStyle}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <TextBlock Text="{Binding [lbl_wl_speed], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource BodyTextStyle}" />
+                                        <TextBlock Text="{Binding WordLearningIntervalDisplay}" HorizontalAlignment="Right" Style="{StaticResource MonoTextStyle}" FontWeight="Bold" Foreground="{DynamicResource ThemeAccentHoverBrush}" />
+                                    </Grid>
+                                    <ctrl:SafeZoneSlider Minimum="1.0"
+                                                         Maximum="10.0"
+                                                         SafeMin="3.0"
+                                                         SafeMax="7.0"
+                                                         TickFrequency="0.1"
+                                                         IsSnapToTickEnabled="True"
+                                                         Value="{Binding WordLearningInterval, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="2" Style="{StaticResource SubCardBorderStyle}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <TextBlock Text="{Binding [lbl_popup_duration], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource BodyTextStyle}" />
+                                        <TextBlock Text="{Binding WordOverlayDelayDisplay}" HorizontalAlignment="Right" Style="{StaticResource MonoTextStyle}" FontWeight="Bold" Foreground="{DynamicResource ThemeGreenBrush}" />
+                                    </Grid>
+                                    <ctrl:SafeZoneSlider Minimum="0.5"
+                                                         Maximum="5.0"
+                                                         SafeMin="1.0"
+                                                         SafeMax="2.5"
+                                                         TickFrequency="0.1"
+                                                         IsSnapToTickEnabled="True"
+                                                         Value="{Binding WordOverlayDelay, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Excluded Keys Card -->
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [lbl_excluded_keys], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CardTitleTextStyle}"
+                                   Margin="0,0,0,6" />
+                        <TextBlock Text="{Binding [desc_excluded_keys], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,12" />
+
+                        <ItemsControl ItemsSource="{Binding ExcludedKeyChips}" Margin="0,0,0,10" Visibility="{Binding HasExcludedKeys, Converter={StaticResource BoolToVis}}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <ctrl:HotkeyRecorderControl Margin="0,0,10,8"
+                                                                KeyDisplay="{Binding DisplayKey}"
+                                                                IsRecording="{Binding IsRecording}"
+                                                                BindToolTip="{Binding [tt_change_excluded_key], Source={x:Static loc:Loc.Instance}}"
+                                                                ClearToolTip="{Binding [tt_remove_excluded_key], Source={x:Static loc:Loc.Instance}}"
+                                                                RecordCommand="{Binding RebindCommand}"
+                                                                ClearCommand="{Binding RemoveCommand}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="{Binding [lbl_no_excluded_keys], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   FontStyle="Italic"
+                                   Margin="0,0,0,10"
+                                   Visibility="{Binding HasExcludedKeys, Converter={StaticResource InvBoolToVis}}" />
+
+                        <Button Style="{StaticResource PrimaryButtonStyle}"
+                                HorizontalAlignment="Left"
+                                Content="{Binding [btn_add_excluded_key], Source={x:Static loc:Loc.Instance}}"
+                                Command="{Binding AddExcludedKeyCommand}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

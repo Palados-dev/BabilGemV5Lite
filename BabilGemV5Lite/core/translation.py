@@ -6,7 +6,7 @@ import threading
 import time
 import atexit
 import state
-from ui.logger import log_sys
+from core.logger import log_sys
 
 # ================= 1. TRANSLATION ENGINES =================
 google_proc = None
@@ -40,22 +40,14 @@ def _read_node_line(timeout=6.0):
 import config
 
 def prompt_chrome_selection():
-    try:
-        from PySide6.QtWidgets import QFileDialog
-        path, _ = QFileDialog.getOpenFileName(
-            None,
-            "Select Google Chrome Executable (chrome.exe)",
-            "",
-            "Executable Files (*.exe);;All Files (*.*)"
-        )
-        if path and os.path.exists(path):
-            state.chrome_path = path
-            import config
-            config.save_config()
-            log_sys(f"[INFO] [GoogleJS] Chrome path assigned: {path}")
-            return path
-    except Exception as e:
-        log_sys(f"[ERROR] [GoogleJS] Failed to open Chrome selection dialog: {e}")
+    requester = getattr(state, "chrome_path_requester", None)
+    if callable(requester):
+        try:
+            requester()
+        except Exception as e:
+            log_sys(f"[ERROR] [GoogleJS] Chrome path requester failed: {e}")
+        return None
+    log_sys("[WARN] [GoogleJS] Chrome path requester unavailable without active UI host.")
     return None
 
 def prompt_chrome_and_restart():
@@ -713,6 +705,20 @@ def _sync_global_flags():
     google_proc = browser_service_s1.node_proc if browser_service_s1.node_proc else browser_service_s2.node_proc
     chrome_proc = browser_service_s1.chrome_proc if browser_service_s1.chrome_proc else browser_service_s2.chrome_proc
     _node_stdout_queue = browser_service_s1.stdout_queue
+
+
+def get_browser_service_status():
+    """Return readiness and running engine metadata for S1/S2 browser services."""
+    return {
+        "s1_ready": bool(browser_service_s1.ready),
+        "s1_starting": bool(browser_service_s1.starting),
+        "s1_engine": browser_service_s1.running_engine,
+        "s2_ready": bool(browser_service_s2.ready),
+        "s2_starting": bool(browser_service_s2.starting),
+        "s2_engine": browser_service_s2.running_engine,
+        "google_ready": bool(google_ready),
+        "google_starting": bool(google_starting),
+    }
 
 def terminate_babil_browser_services():
     """Terminates dedicated Babil Chrome and Node.js subprocesses without affecting external browser instances."""

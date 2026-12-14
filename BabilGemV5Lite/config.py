@@ -2,7 +2,7 @@ import os
 import sys
 import json
 import state
-from ui.logger import log_sys
+from core.logger import log_sys
 
 def get_writable_dir():
     """
@@ -43,118 +43,111 @@ def _resolve_active_config_file():
     return CONFIG_FILE
 
 
-def save_config():
-    target_file = _resolve_active_config_file()
-    if not getattr(state, "config_loaded", False) and os.path.exists(target_file):
-        load_config()
+def build_config_dict():
+    """Return the complete serializable configuration snapshot derived from state."""
     current_profiles = getattr(state, "profiles", {})
-    if os.path.exists(target_file):
-        try:
-            with open(target_file, "r", encoding="utf-8") as f:
-                old_data = json.load(f)
-                old_prof = old_data.get("profiles", {})
-                if old_prof and (not current_profiles or (len(old_prof) > len(current_profiles) and all(p.get("region") is None for p in current_profiles.values()))):
-                    current_profiles = old_prof
-                    state.profiles = current_profiles
-                if old_data.get("global_binds") and not getattr(state, "global_binds", None):
-                    state.global_binds = old_data["global_binds"]
-        except Exception:
-            pass
+    saved_hooks = getattr(state, "lunahook_saved_hooks", getattr(state, "textractor_saved_hooks", {}))
+    send_to_box = getattr(state, "lunahook_send_to_box", getattr(state, "textractor_send_to_box", True))
+    auto_reconnect = getattr(state, "lunahook_auto_reconnect", getattr(state, "textractor_auto_reconnect", True))
+    selected_proc = getattr(state, "lunahook_selected_process", getattr(state, "textractor_selected_process", ""))
+    selected_exe = getattr(state, "lunahook_selected_exe", getattr(state, "textractor_selected_exe", ""))
 
-    data = {
-        "global_binds": state.global_binds,
+    return {
+        "global_binds": dict(getattr(state, "global_binds", {})),
         "profiles": current_profiles,
-        "last_profile": state.current_profile_id,
-        "auto_hide_enabled": state.auto_hide_enabled,
-        "auto_hide_delay": state.auto_hide_delay,
+        "last_profile": getattr(state, "current_profile_id", "1"),
+        "auto_hide_enabled": bool(getattr(state, "auto_hide_enabled", False)),
+        "auto_hide_delay": float(getattr(state, "auto_hide_delay", 1.5)),
         "inpaint_engine": getattr(state, "inpaint_engine", "manga_aot"),
-        "use_cv2_inpaint": state.use_cv2_inpaint,
-        "bg_clean_enabled": state.bg_clean_enabled,
-        "bg_ocr_interval": state.bg_ocr_interval,
-        "cv2_cache_enabled": getattr(state, "cv2_cache_enabled", False),
-        "cv2_cache_interval": getattr(state, "cv2_cache_interval", 1.0),
-        "live_subtitle_mode": state.live_subtitle_mode,
-        "live_inpaint_mode": state.live_inpaint_mode,
-        "live_ocr_interval": getattr(state, "live_ocr_interval", 0.1),
-        "word_learning_enabled": getattr(state, "word_learning_enabled", False),
-        "target_word_block_keyboard": getattr(state, "target_word_block_keyboard", False),
-        "target_word_excluded_keys": getattr(state, "target_word_excluded_keys", ["w", "a", "s", "d"]),
-        "word_learning_interval": getattr(state, "word_learning_interval", 5.0),
-        "in_game_word_translate": getattr(state, "in_game_word_translate", False),
-        "word_overlay_delay": getattr(state, "word_overlay_delay", 1.5),
-        "notification_overlay_delay": getattr(state, "notification_overlay_delay", 1.5),
-        "target_word_debounce_delay": getattr(state, "target_word_debounce_delay", 0.4),
-        "live_subtitle_keep_alive": getattr(state, "live_subtitle_keep_alive", 1.5),
+        "use_cv2_inpaint": bool(getattr(state, "use_cv2_inpaint", True)),
+        "bg_clean_enabled": bool(getattr(state, "bg_clean_enabled", False)),
+        "bg_ocr_interval": float(getattr(state, "bg_ocr_interval", 1.0)),
+        "cv2_cache_enabled": bool(getattr(state, "cv2_cache_enabled", False)),
+        "cv2_cache_interval": float(getattr(state, "cv2_cache_interval", 1.0)),
+        "live_subtitle_mode": bool(getattr(state, "live_subtitle_mode", False)),
+        "live_inpaint_mode": bool(getattr(state, "live_inpaint_mode", False)),
+        "live_ocr_interval": float(getattr(state, "live_ocr_interval", 0.1)),
+        "word_learning_enabled": bool(getattr(state, "word_learning_enabled", False)),
+        "target_word_block_keyboard": bool(getattr(state, "target_word_block_keyboard", False)),
+        "target_word_excluded_keys": list(getattr(state, "target_word_excluded_keys", ["w", "a", "s", "d"])),
+        "word_learning_interval": float(getattr(state, "word_learning_interval", 5.0)),
+        "in_game_word_translate": bool(getattr(state, "in_game_word_translate", False)),
+        "word_overlay_delay": float(getattr(state, "word_overlay_delay", 1.5)),
+        "notification_overlay_delay": float(getattr(state, "notification_overlay_delay", 1.5)),
+        "target_word_debounce_delay": float(getattr(state, "target_word_debounce_delay", 0.4)),
+        "live_subtitle_keep_alive": float(getattr(state, "live_subtitle_keep_alive", 1.5)),
         "live_subtitle_text_color": getattr(state, "live_subtitle_text_color", "Yellow"),
         "live_subtitle_bg_color": getattr(state, "live_subtitle_bg_color", "Black"),
-        "live_subtitle_font_stroke": getattr(state, "live_subtitle_font_stroke", True),
-        "live_sub_geom": getattr(state, "live_sub_geom", [560, 800, 800, 120]),
+        "live_subtitle_font_stroke": bool(getattr(state, "live_subtitle_font_stroke", True)),
+        "live_sub_geom": list(getattr(state, "live_sub_geom", [560, 800, 800, 120])),
         "live_sub_bg_mode": getattr(state, "live_sub_bg_mode", "Semi-Transparent"),
         "live_sub_border_color": getattr(state, "live_sub_border_color", "#ffffff"),
         "live_sub_box_style": getattr(state, "live_sub_box_style", "Brackets"),
-        "live_subtitle_font_size": getattr(state, "live_subtitle_font_size", 20),
-        "live_sub_keep_visible": getattr(state, "live_sub_keep_visible", False),
+        "live_subtitle_font_size": int(getattr(state, "live_subtitle_font_size", 20)),
+        "live_sub_keep_visible": bool(getattr(state, "live_sub_keep_visible", False)),
         "live_sub_tsuki_mode": bool(getattr(state, "live_sub_tsuki_mode", False)),
         "chrome_path": getattr(state, "chrome_path", ""),
-        "auto_start_chrome": getattr(state, "auto_start_chrome", False),
-        "chrome_daemon_mode": getattr(state, "chrome_daemon_mode", True),
+        "auto_start_chrome": bool(getattr(state, "auto_start_chrome", False)),
+        "chrome_daemon_mode": bool(getattr(state, "chrome_daemon_mode", True)),
         "translation_engine": getattr(state, "translation_engine", "google_api"),
         "source_lang": getattr(state, "source_lang", "en"),
         "target_lang": getattr(state, "target_lang", "tr"),
         "app_language": getattr(state, "app_language", "tr"),
-        "enable_mouse_wheel_adjust": getattr(state, "enable_mouse_wheel_adjust", False),
+        "enable_mouse_wheel_adjust": bool(getattr(state, "enable_mouse_wheel_adjust", False)),
         "theme_branch": getattr(state, "theme_branch", "dark"),
         "theme_preset": getattr(state, "theme_preset", "default_dark"),
-        "custom_dark_colors": getattr(state, "custom_dark_colors", {}),
-        "custom_light_colors": getattr(state, "custom_light_colors", {}),
+        "custom_dark_colors": dict(getattr(state, "custom_dark_colors", {})),
+        "custom_light_colors": dict(getattr(state, "custom_light_colors", {})),
+        "saved_custom_themes": list(getattr(state, "saved_custom_themes", [])),
+        "theme_auto_harmony": bool(getattr(state, "theme_auto_harmony", True)),
         "ocr_engine": getattr(state, "ocr_engine", "rapidocr"),
         "ocr_model_tier": getattr(state, "ocr_model_tier", "medium"),
-        "rapidocr_fast_mode": getattr(state, "rapidocr_fast_mode", True),
-        "smart_bg_filter_enabled": getattr(state, "smart_bg_filter_enabled", True),
-        "filter_vertical_signs": getattr(state, "filter_vertical_signs", True),
+        "rapidocr_fast_mode": bool(getattr(state, "rapidocr_fast_mode", True)),
+        "smart_bg_filter_enabled": bool(getattr(state, "smart_bg_filter_enabled", True)),
+        "filter_vertical_signs": bool(getattr(state, "filter_vertical_signs", True)),
         "placement_mode": getattr(state, "placement_mode", "Dialogue Box"),
-        "custom_multiplier": getattr(state, "custom_multiplier", 0.45),
-        "custom_break_ratio": getattr(state, "custom_break_ratio", 2.2),
-        "trans_font_stroke": getattr(state, "trans_font_stroke", True),
-        "trans_stroke_width": getattr(state, "trans_stroke_width", 1),
+        "custom_multiplier": float(getattr(state, "custom_multiplier", 0.45)),
+        "custom_break_ratio": float(getattr(state, "custom_break_ratio", 2.2)),
+        "trans_font_stroke": bool(getattr(state, "trans_font_stroke", True)),
+        "trans_stroke_width": int(getattr(state, "trans_stroke_width", 1)),
         "trans_stroke_color": getattr(state, "trans_stroke_color", "#0a0a0a"),
         "trans_text_color": getattr(state, "trans_text_color", "#ffffff"),
         "text_font_family": getattr(state, "text_font_family", "Default"),
-        "text_font_bold": getattr(state, "text_font_bold", False),
-        "text_font_size": getattr(state, "text_font_size", 28),
-        "inpaint_font_size": getattr(state, "inpaint_font_size", 22),
-        "inpaint_font_size_auto": getattr(state, "inpaint_font_size_auto", True),
+        "text_font_bold": bool(getattr(state, "text_font_bold", False)),
+        "text_font_size": int(getattr(state, "text_font_size", 28)),
+        "inpaint_font_size": int(getattr(state, "inpaint_font_size", 22)),
+        "inpaint_font_size_auto": bool(getattr(state, "inpaint_font_size_auto", True)),
         "text_color": getattr(state, "text_color", "#ffffff"),
-        "text_outline_enabled": getattr(state, "text_outline_enabled", True),
-        "text_outline_width": getattr(state, "text_outline_width", 2),
+        "text_outline_enabled": bool(getattr(state, "text_outline_enabled", True)),
+        "text_outline_width": int(getattr(state, "text_outline_width", 2)),
         "text_outline_color": getattr(state, "text_outline_color", "#000000"),
-        "favorite_fonts": getattr(state, "favorite_fonts", []),
+        "favorite_fonts": list(getattr(state, "favorite_fonts", [])),
         "screenshot_format": getattr(state, "screenshot_format", "webp_lossy"),
-        "screenshot_quality": getattr(state, "screenshot_quality", 95),
-        "screenshot_cg_mode_enabled": getattr(state, "screenshot_cg_mode_enabled", True),
+        "screenshot_quality": int(getattr(state, "screenshot_quality", 95)),
+        "screenshot_cg_mode_enabled": bool(getattr(state, "screenshot_cg_mode_enabled", True)),
         "screenshot_cg_format": getattr(state, "screenshot_cg_format", "webp_lossless"),
-        "screenshot_cg_quality": getattr(state, "screenshot_cg_quality", 90),
-        "screenshot_cg_min_chars": getattr(state, "screenshot_cg_min_chars", 10),
+        "screenshot_cg_quality": int(getattr(state, "screenshot_cg_quality", 90)),
+        "screenshot_cg_min_chars": int(getattr(state, "screenshot_cg_min_chars", 10)),
         "screenshot_save_dir": getattr(state, "screenshot_save_dir", ""),
         "screenshot_raw_save_dir": getattr(state, "screenshot_raw_save_dir", ""),
         "screenshot_processed_save_dir": getattr(state, "screenshot_processed_save_dir", ""),
-        "screenshot_webp_method": getattr(state, "screenshot_webp_method", 6),
-        "screenshot_avif_speed": getattr(state, "screenshot_avif_speed", 8),
-        "screenshot_jxl_effort": getattr(state, "screenshot_jxl_effort", 7),
-        "screenshot_png_compress_level": getattr(state, "screenshot_png_compress_level", 6),
-        "screenshot_cg_webp_method": getattr(state, "screenshot_cg_webp_method", 6),
-        "screenshot_cg_avif_speed": getattr(state, "screenshot_cg_avif_speed", 8),
-        "screenshot_cg_jxl_effort": getattr(state, "screenshot_cg_jxl_effort", 7),
-        "screenshot_cg_png_compress_level": getattr(state, "screenshot_cg_png_compress_level", 6),
-        "anime4k_enabled": getattr(state, "anime4k_enabled", False),
+        "screenshot_webp_method": int(getattr(state, "screenshot_webp_method", 6)),
+        "screenshot_avif_speed": int(getattr(state, "screenshot_avif_speed", 8)),
+        "screenshot_jxl_effort": int(getattr(state, "screenshot_jxl_effort", 7)),
+        "screenshot_png_compress_level": int(getattr(state, "screenshot_png_compress_level", 6)),
+        "screenshot_cg_webp_method": int(getattr(state, "screenshot_cg_webp_method", 6)),
+        "screenshot_cg_avif_speed": int(getattr(state, "screenshot_cg_avif_speed", 8)),
+        "screenshot_cg_jxl_effort": int(getattr(state, "screenshot_cg_jxl_effort", 7)),
+        "screenshot_cg_png_compress_level": int(getattr(state, "screenshot_cg_png_compress_level", 6)),
+        "anime4k_enabled": bool(getattr(state, "anime4k_enabled", False)),
         "anime4k_mode": getattr(state, "anime4k_mode", "M"),
-        "anime4k_scale_factor": getattr(state, "anime4k_scale_factor", 2.0),
-        "anime4k_screenshot_upscale": getattr(state, "anime4k_screenshot_upscale", True),
-        "anime4k_prefer_gpu": getattr(state, "anime4k_prefer_gpu", True),
+        "anime4k_scale_factor": float(getattr(state, "anime4k_scale_factor", 2.0)),
+        "anime4k_screenshot_upscale": bool(getattr(state, "anime4k_screenshot_upscale", True)),
+        "anime4k_prefer_gpu": bool(getattr(state, "anime4k_prefer_gpu", True)),
         "anime4k_target_title": getattr(state, "anime4k_target_title", ""),
         "anime4k_model": getattr(state, "anime4k_model", "cunny2-4x24"),
-        "anime4k_fill_screen": getattr(state, "anime4k_fill_screen", True),
-        "anime4k_fps_limit": getattr(state, "anime4k_fps_limit", 0),
+        "anime4k_fill_screen": bool(getattr(state, "anime4k_fill_screen", True)),
+        "anime4k_fps_limit": int(getattr(state, "anime4k_fps_limit", 0)),
         "upscale_profile": getattr(state, "upscale_profile", "good"),
         "upscale_engine_mode": getattr(state, "upscale_engine_mode", "auto"),
         "upscale_cunny_denoise": bool(getattr(state, "upscale_cunny_denoise", False)),
@@ -163,30 +156,30 @@ def save_config():
         "upscale_resampler": getattr(state, "upscale_resampler", "lanczos"),
         "upscale_cas_enabled": bool(getattr(state, "upscale_cas_enabled", False)),
         "upscale_cas_sharpness": float(getattr(state, "upscale_cas_sharpness", 0.35)),
-        "lunahook_mode": getattr(state, "lunahook_mode", False),
-        "textractor_mode": getattr(state, "textractor_mode", False),
-        "lunahook_saved_hooks": getattr(state, "lunahook_saved_hooks", getattr(state, "textractor_saved_hooks", {})),
-        "lunahook_send_to_box": getattr(state, "lunahook_send_to_box", getattr(state, "textractor_send_to_box", True)),
-        "lunahook_auto_reconnect": getattr(state, "lunahook_auto_reconnect", getattr(state, "textractor_auto_reconnect", True)),
-        "lunahook_selected_process": getattr(state, "lunahook_selected_process", getattr(state, "textractor_selected_process", "")),
-        "lunahook_selected_exe": getattr(state, "lunahook_selected_exe", getattr(state, "textractor_selected_exe", "")),
-        "lunahook_flush_delay": getattr(state, "lunahook_flush_delay", 250),
+        "lunahook_mode": bool(getattr(state, "lunahook_mode", False)),
+        "textractor_mode": bool(getattr(state, "textractor_mode", False)),
+        "lunahook_saved_hooks": saved_hooks,
+        "lunahook_send_to_box": bool(send_to_box),
+        "lunahook_auto_reconnect": bool(auto_reconnect),
+        "lunahook_selected_process": selected_proc,
+        "lunahook_selected_exe": selected_exe,
+        "lunahook_flush_delay": int(getattr(state, "lunahook_flush_delay", 250)),
         "lunahook_box_style": getattr(state, "lunahook_box_style", "Obsidian"),
-        "lunahook_box_opacity": getattr(state, "lunahook_box_opacity", 78),
+        "lunahook_box_opacity": int(getattr(state, "lunahook_box_opacity", 78)),
         "lunahook_box_accent": getattr(state, "lunahook_box_accent", "#00e5ff"),
-        "lunahook_box_geom": getattr(state, "lunahook_box_geom", [560, 800, 800, 130]),
-        "lunahook_box_font_size": getattr(state, "lunahook_box_font_size", 22),
+        "lunahook_box_geom": list(getattr(state, "lunahook_box_geom", [560, 800, 800, 130])),
+        "lunahook_box_font_size": int(getattr(state, "lunahook_box_font_size", 22)),
         "lunahook_box_text_color": getattr(state, "lunahook_box_text_color", "White"),
-        "lunahook_box_font_stroke": getattr(state, "lunahook_box_font_stroke", True),
+        "lunahook_box_font_stroke": bool(getattr(state, "lunahook_box_font_stroke", True)),
         "active_box_type": getattr(state, "active_box_type", "luna"),
-        "textractor_saved_hooks": getattr(state, "lunahook_saved_hooks", getattr(state, "textractor_saved_hooks", {})),
-        "textractor_send_to_box": getattr(state, "lunahook_send_to_box", getattr(state, "textractor_send_to_box", True)),
-        "textractor_auto_reconnect": getattr(state, "lunahook_auto_reconnect", getattr(state, "textractor_auto_reconnect", True)),
-        "textractor_selected_process": getattr(state, "lunahook_selected_process", getattr(state, "textractor_selected_process", "")),
-        "textractor_selected_exe": getattr(state, "lunahook_selected_exe", getattr(state, "textractor_selected_exe", "")),
-        "lunahook_regex_enabled": getattr(state, "lunahook_regex_enabled", True),
-        "lunahook_regex_filters": getattr(state, "lunahook_regex_filters", []),
-        "lunahook_dual_translate_enabled": getattr(state, "lunahook_dual_translate_enabled", False),
+        "textractor_saved_hooks": saved_hooks,
+        "textractor_send_to_box": bool(send_to_box),
+        "textractor_auto_reconnect": bool(auto_reconnect),
+        "textractor_selected_process": selected_proc,
+        "textractor_selected_exe": selected_exe,
+        "lunahook_regex_enabled": bool(getattr(state, "lunahook_regex_enabled", True)),
+        "lunahook_regex_filters": list(getattr(state, "lunahook_regex_filters", [])),
+        "lunahook_dual_translate_enabled": bool(getattr(state, "lunahook_dual_translate_enabled", False)),
         "lunahook_dual_mode": getattr(state, "lunahook_dual_mode", "manual"),
         "lunahook_stage1_src": getattr(state, "lunahook_stage1_src", "ja"),
         "lunahook_stage1_tgt": getattr(state, "lunahook_stage1_tgt", "en"),
@@ -195,12 +188,12 @@ def save_config():
         "lunahook_stage2_tgt": getattr(state, "lunahook_stage2_tgt", "tr"),
         "lunahook_stage2_engine": getattr(state, "lunahook_stage2_engine", "google_api"),
         "lunahook_render_mode": getattr(state, "lunahook_render_mode", "box"),
-        "lunahook_auto_hide_on_text": getattr(state, "lunahook_auto_hide_on_text", False),
+        "lunahook_auto_hide_on_text": bool(getattr(state, "lunahook_auto_hide_on_text", False)),
         "lunahook_inpaint_region": getattr(state, "lunahook_inpaint_region", None),
         "local_models_dir": getattr(state, "local_models_dir", ""),
         "local_active_model": getattr(state, "local_active_model", "Hy-MT3-1.8B-Q4_K_M.gguf"),
-        "local_gpu_layers": getattr(state, "local_gpu_layers", -1),
-        "auto_load_local_model": getattr(state, "auto_load_local_model", False),
+        "local_gpu_layers": int(getattr(state, "local_gpu_layers", -1)),
+        "auto_load_local_model": bool(getattr(state, "auto_load_local_model", False)),
         "box_overlay_enabled": bool(getattr(state, "box_overlay_enabled", True)),
         "box_overlay_mode": getattr(state, "box_overlay_mode", "bar_bottom"),
         "box_overlay_geom": list(getattr(state, "box_overlay_geom", [560, 760, 800, 160])),
@@ -216,8 +209,305 @@ def save_config():
         "box_overlay_text_align": getattr(state, "box_overlay_text_align", "center"),
         "box_overlay_text_color": getattr(state, "box_overlay_text_color", ""),
         "box_overlay_stroke_color": getattr(state, "box_overlay_stroke_color", ""),
-        "box_overlay_dynamic_expand": bool(getattr(state, "box_overlay_dynamic_expand", True))
+        "box_overlay_dynamic_expand": bool(getattr(state, "box_overlay_dynamic_expand", True)),
     }
+
+
+def _coerce_bool(val, default):
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return bool(val)
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("true", "1", "yes", "on"):
+            return True
+        if low in ("false", "0", "no", "off"):
+            return False
+    return bool(default)
+
+
+def _coerce_int(val, lo, hi, default):
+    try:
+        iv = int(round(float(val)))
+        return max(lo, min(hi, iv))
+    except (TypeError, ValueError):
+        return default
+
+
+def _coerce_float(val, lo, hi, default):
+    try:
+        fv = float(val)
+        return max(lo, min(hi, fv))
+    except (TypeError, ValueError):
+        return default
+
+
+def _coerce_rect4(val, default):
+    if isinstance(val, (list, tuple)) and len(val) == 4:
+        try:
+            return [int(val[0]), int(val[1]), int(val[2]), int(val[3])]
+        except (TypeError, ValueError):
+            pass
+    return list(default) if default is not None else None
+
+
+def _sanitize_saved_custom_themes(raw_list):
+    """Sanitize persisted custom theme records without losing user color tokens."""
+    if not isinstance(raw_list, list):
+        return []
+    out = []
+    seen_ids = set()
+    for item in raw_list:
+        if not isinstance(item, dict):
+            continue
+        tid = str(item.get("id") or "").strip()
+        name = str(item.get("name") or "").strip()
+        if not tid or not name or tid in seen_ids:
+            continue
+        seen_ids.add(tid)
+        branch = "light" if str(item.get("branch") or "").strip().lower() == "light" else "dark"
+        raw_colors = item.get("colors")
+        colors = {}
+        if isinstance(raw_colors, dict):
+            for k, v in raw_colors.items():
+                if isinstance(k, str) and v is not None:
+                    colors[str(k)] = str(v)
+        out.append({
+            "id": tid,
+            "name": name,
+            "branch": branch,
+            "colors": colors,
+        })
+    return out
+
+
+_BOOL_FIELDS = {
+    "auto_hide_enabled", "use_cv2_inpaint", "bg_clean_enabled", "cv2_cache_enabled",
+    "live_subtitle_mode", "live_inpaint_mode", "word_learning_enabled",
+    "target_word_block_keyboard", "in_game_word_translate", "live_subtitle_font_stroke",
+    "live_sub_keep_visible", "live_sub_tsuki_mode", "auto_start_chrome",
+    "chrome_daemon_mode", "enable_mouse_wheel_adjust", "rapidocr_fast_mode",
+    "smart_bg_filter_enabled", "filter_vertical_signs", "trans_font_stroke",
+    "text_font_bold", "inpaint_font_size_auto", "text_outline_enabled",
+    "screenshot_cg_mode_enabled", "anime4k_enabled", "anime4k_screenshot_upscale",
+    "anime4k_prefer_gpu", "anime4k_fill_screen", "upscale_cunny_denoise",
+    "upscale_anime4k_480p", "upscale_scaleforce_2x", "upscale_cas_enabled",
+    "lunahook_mode", "textractor_mode", "lunahook_send_to_box",
+    "lunahook_auto_reconnect", "lunahook_box_font_stroke", "textractor_send_to_box",
+    "textractor_auto_reconnect", "lunahook_regex_enabled",
+    "lunahook_dual_translate_enabled", "lunahook_auto_hide_on_text",
+    "auto_load_local_model", "box_overlay_enabled", "box_overlay_locked",
+    "box_overlay_font_bold", "box_overlay_font_stroke", "box_overlay_dynamic_expand",
+    "theme_auto_harmony",
+}
+
+_INT_BOUNDS = {
+    "live_subtitle_font_size": (8, 96),
+    "trans_stroke_width": (0, 12),
+    "text_font_size": (8, 120),
+    "inpaint_font_size": (10, 96),
+    "text_outline_width": (0, 12),
+    "screenshot_quality": (1, 100),
+    "screenshot_cg_quality": (1, 100),
+    "screenshot_cg_min_chars": (0, 500),
+    "screenshot_webp_method": (0, 6),
+    "screenshot_avif_speed": (0, 10),
+    "screenshot_jxl_effort": (1, 9),
+    "screenshot_png_compress_level": (0, 9),
+    "screenshot_cg_webp_method": (0, 6),
+    "screenshot_cg_avif_speed": (0, 10),
+    "screenshot_cg_jxl_effort": (1, 9),
+    "screenshot_cg_png_compress_level": (0, 9),
+    "anime4k_fps_limit": (0, 240),
+    "lunahook_flush_delay": (20, 5000),
+    "lunahook_box_opacity": (0, 100),
+    "lunahook_box_font_size": (8, 96),
+    "local_gpu_layers": (-1, 512),
+    "box_overlay_font_size": (10, 72),
+    "box_overlay_bar_hide_delay_ms": (100, 3000),
+}
+
+_FLOAT_BOUNDS = {
+    "auto_hide_delay": (0.1, 30.0),
+    "bg_ocr_interval": (0.05, 30.0),
+    "cv2_cache_interval": (0.05, 30.0),
+    "live_ocr_interval": (0.01, 10.0),
+    "word_learning_interval": (0.5, 60.0),
+    "word_overlay_delay": (0.1, 30.0),
+    "notification_overlay_delay": (0.1, 30.0),
+    "target_word_debounce_delay": (0.0, 5.0),
+    "live_subtitle_keep_alive": (0.1, 30.0),
+    "custom_multiplier": (0.05, 5.0),
+    "custom_break_ratio": (0.5, 10.0),
+    "anime4k_scale_factor": (1.0, 8.0),
+    "upscale_cas_sharpness": (0.0, 1.0),
+    "box_overlay_bg_opacity": (0.0, 1.0),
+    "box_overlay_text_opacity": (0.05, 1.0),
+}
+
+_ENUM_SETS = {
+    "inpaint_engine": ("manga_aot", "lama", "cv2"),
+    "theme_branch": ("dark", "light"),
+    "app_language": ("tr", "en"),
+    "ocr_model_tier": ("medium", "small", "tiny"),
+    "upscale_profile": ("best", "good", "medium", "low", "manual"),
+    "upscale_engine_mode": ("auto", "cunny2", "cunny", "anime4k", "fsrcnnx", "scaleforce"),
+    "upscale_resampler": ("bicubic", "lanczos", "jinc", "bilinear"),
+    "lunahook_dual_mode": ("manual", "auto"),
+    "lunahook_render_mode": ("box", "inpaint"),
+    "box_overlay_mode": ("bar_top", "bar_bottom", "box"),
+    "box_overlay_bar_visibility": ("always", "peek_line", "auto_hide"),
+    "box_overlay_text_align": ("center", "left"),
+}
+
+_LUNA_TEXTRACTOR_ALIASES = {
+    "lunahook_mode": "textractor_mode",
+    "lunahook_saved_hooks": "textractor_saved_hooks",
+    "lunahook_send_to_box": "textractor_send_to_box",
+    "lunahook_auto_reconnect": "textractor_auto_reconnect",
+    "lunahook_selected_process": "textractor_selected_process",
+    "lunahook_selected_exe": "textractor_selected_exe",
+}
+
+
+def apply_config_patch(patch, save=True):
+    """
+    Validate, coerce, and apply a partial configuration dict onto state.
+    Unknown keys are ignored safely; returns the dict of applied key/value pairs.
+    """
+    if not isinstance(patch, dict) or not patch:
+        return {}
+
+    valid_keys = set(build_config_dict().keys())
+    applied = {}
+
+    for key, raw_val in patch.items():
+        if key not in valid_keys:
+            continue
+
+        if key in _BOOL_FIELDS:
+            val = _coerce_bool(raw_val, getattr(state, key, False))
+        elif key in _INT_BOUNDS:
+            lo, hi = _INT_BOUNDS[key]
+            val = _coerce_int(raw_val, lo, hi, int(getattr(state, key, lo)))
+        elif key in _FLOAT_BOUNDS:
+            lo, hi = _FLOAT_BOUNDS[key]
+            val = _coerce_float(raw_val, lo, hi, float(getattr(state, key, lo)))
+        elif key in _ENUM_SETS:
+            allowed = _ENUM_SETS[key]
+            cand = str(raw_val or "").strip().lower()
+            val = cand if cand in allowed else getattr(state, key, allowed[0])
+        elif key == "translation_engine":
+            raw_eng = str(raw_val or "google_api").strip()
+            if raw_eng == "deep_google":
+                raw_eng = "google_api"
+            elif raw_eng == "google_headless":
+                raw_eng = "google"
+            elif raw_eng == "yandex_headless":
+                raw_eng = "yandex_chrome"
+            val = raw_eng
+        elif key == "placement_mode":
+            raw_pm = str(raw_val or "Dialogue Box").strip()
+            if raw_pm in ("Precise Mode", "Wide Mode", "Custom", "Precise"):
+                raw_pm = "Dialogue Box"
+            val = raw_pm
+        elif key == "target_word_excluded_keys":
+            if isinstance(raw_val, str):
+                val = [k.strip().lower() for k in raw_val.split(",") if k.strip()]
+            elif isinstance(raw_val, (list, tuple)):
+                val = [str(k).strip().lower() for k in raw_val if str(k).strip()]
+            else:
+                val = list(getattr(state, "target_word_excluded_keys", ["w", "a", "s", "d"]))
+        elif key in ("box_overlay_geom", "live_sub_geom", "lunahook_box_geom"):
+            val = _coerce_rect4(raw_val, getattr(state, key, [560, 760, 800, 160]))
+        elif key == "lunahook_inpaint_region":
+            val = None if raw_val is None else _coerce_rect4(raw_val, getattr(state, key, None))
+        elif key == "favorite_fonts":
+            val = [str(x) for x in raw_val if str(x).strip()] if isinstance(raw_val, (list, tuple)) else list(getattr(state, key, []))
+        elif key == "lunahook_regex_filters":
+            val = [dict(x) for x in raw_val if isinstance(x, dict)] if isinstance(raw_val, list) else list(getattr(state, key, []))
+        elif key in ("custom_dark_colors", "custom_light_colors", "lunahook_saved_hooks", "textractor_saved_hooks"):
+            val = dict(raw_val) if isinstance(raw_val, dict) else dict(getattr(state, key, {}))
+        elif key == "saved_custom_themes":
+            val = _sanitize_saved_custom_themes(raw_val) if isinstance(raw_val, list) else list(getattr(state, "saved_custom_themes", []))
+        elif key == "global_binds":
+            if isinstance(raw_val, dict):
+                gb = dict(getattr(state, "global_binds", {}))
+                for bk, bv in raw_val.items():
+                    if bk in gb:
+                        gb[bk] = str(bv or "")
+                val = gb
+            else:
+                continue
+        elif key == "profiles":
+            if isinstance(raw_val, dict) and raw_val:
+                val = raw_val
+            else:
+                continue
+        elif key == "last_profile":
+            pid = str(raw_val or "")
+            if pid in getattr(state, "profiles", {}):
+                state.current_profile_id = pid
+                applied["last_profile"] = pid
+            continue
+        elif key == "box_overlay_font_family":
+            val = str(raw_val or "Segoe UI").strip() or "Segoe UI"
+        else:
+            val = str(raw_val) if raw_val is not None else ""
+
+        setattr(state, key, val)
+        applied[key] = val
+
+        # Keep Textractor/LunaHook compatibility aliases synchronized.
+        if key in _LUNA_TEXTRACTOR_ALIASES:
+            alias_key = _LUNA_TEXTRACTOR_ALIASES[key]
+            setattr(state, alias_key, val)
+            applied[alias_key] = val
+        elif key == "textractor_mode":
+            state.lunahook_mode = val
+            applied["lunahook_mode"] = val
+        elif key == "textractor_saved_hooks":
+            state.lunahook_saved_hooks = val
+            applied["lunahook_saved_hooks"] = val
+
+        # Keep Stage 2 source language locked to Stage 1 target language.
+        if key == "lunahook_stage1_tgt":
+            state.lunahook_stage2_src = val
+            applied["lunahook_stage2_src"] = val
+
+    if save and applied:
+        save_config()
+
+    return applied
+
+
+def save_config():
+    target_file = _resolve_active_config_file()
+    if not getattr(state, "config_loaded", False) and os.path.exists(target_file):
+        load_config()
+    current_profiles = getattr(state, "profiles", {})
+    if os.path.exists(target_file):
+        try:
+            with open(target_file, "r", encoding="utf-8") as f:
+                old_data = json.load(f)
+                old_prof = old_data.get("profiles", {})
+                if old_prof and (
+                    not current_profiles
+                    or (
+                        not getattr(state, "config_loaded", False)
+                        and len(old_prof) > len(current_profiles)
+                        and all(p.get("region") is None for p in current_profiles.values())
+                    )
+                ):
+                    current_profiles = old_prof
+                    state.profiles = current_profiles
+                if old_data.get("global_binds") and not getattr(state, "global_binds", None):
+                    state.global_binds = old_data["global_binds"]
+        except Exception:
+            pass
+
+    data = build_config_dict()
     try:
         with open(target_file, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4)
@@ -266,6 +556,8 @@ def load_config():
                 state.theme_preset = data.get("theme_preset", "default_dark")
                 state.custom_dark_colors = data.get("custom_dark_colors", {})
                 state.custom_light_colors = data.get("custom_light_colors", {})
+                state.saved_custom_themes = _sanitize_saved_custom_themes(data.get("saved_custom_themes", []))
+                state.theme_auto_harmony = _coerce_bool(data.get("theme_auto_harmony", True), True)
                 state.ocr_engine = data.get("ocr_engine", "rapidocr")
                 state.ocr_model_tier = data.get("ocr_model_tier", "medium")
                 state.rapidocr_fast_mode = data.get("rapidocr_fast_mode", True)

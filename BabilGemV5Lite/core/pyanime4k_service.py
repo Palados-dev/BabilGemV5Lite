@@ -1,11 +1,13 @@
 import gc
 import sys
+import threading
 import time
 import numpy as np
 import cv2
-from ui.logger import log_sys
+from core.logger import log_sys
 
 _processor_cache = {}
+_processor_cache_lock = threading.Lock()
 _cached_device = None
 _pyanime4k = None      # lazy-loaded module reference
 _import_failed = False  # True if pyanime4k cannot be loaded at all
@@ -140,25 +142,27 @@ def get_processor(model="anime4k-l"):
         actual_model = model if raw_name.startswith(("acnet", "arnet")) else "acnet-hdn0"
     dev = get_best_device()
     key = (dev, actual_model)
-    if key not in _processor_cache:
-        try:
-            proc = _pyanime4k.Processor(dev, 0, actual_model)
-            if not proc.ok():
-                raise RuntimeError(proc.error())
-            _processor_cache[key] = proc
-        except Exception as e:
-            log_sys(f"[WARN] [pyanime4k] Failed to create {actual_model} on {dev}, falling back to CPU: {e}")
-            proc = _pyanime4k.Processor('cpu', 0, 'acnet-hdn0')
-            _processor_cache[key] = proc
-    return _processor_cache[key]
+    with _processor_cache_lock:
+        if key not in _processor_cache:
+            try:
+                proc = _pyanime4k.Processor(dev, 0, actual_model)
+                if not proc.ok():
+                    raise RuntimeError(proc.error())
+                _processor_cache[key] = proc
+            except Exception as e:
+                log_sys(f"[WARN] [pyanime4k] Failed to create {actual_model} on {dev}, falling back to CPU: {e}")
+                proc = _pyanime4k.Processor('cpu', 0, 'acnet-hdn0')
+                _processor_cache[key] = proc
+        return _processor_cache[key]
 
 
 def unload_pyanime4k():
     """Clears cached pyanime4k GPU processors and releases GPU memory."""
     global _processor_cache
-    if _processor_cache:
-        _processor_cache.clear()
-        gc.collect()
+    with _processor_cache_lock:
+        if _processor_cache:
+            _processor_cache.clear()
+            gc.collect()
 
 def upscale_image(img_np, target_w=1920, target_h=1080, model="acnet-gan", fill_screen=True):
     """

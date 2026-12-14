@@ -3,7 +3,7 @@ import os
 import threading
 
 import state
-from ui.logger import log_sys
+from core.logger import log_sys
 
 LAMA_MODEL_FILENAME = "lama_dml_opt.onnx"
 LAMA_OPT_MODEL_FILENAME = "lama_dml_opt.onnx"

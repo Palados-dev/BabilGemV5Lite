@@ -1,0 +1,804 @@
+<UserControl x:Class="BabilUI.Features.Appearance.AppearanceView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="clr-namespace:BabilUI.Controls"
+             xmlns:loc="clr-namespace:BabilUI.Localization">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+        <Style x:Key="BranchCardButtonStyle" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+            <Setter Property="MinHeight" Value="46" />
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ThemeAccentGradientBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource ThemeAccentFgBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="GradientChipButtonStyle" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ThemeAccentDimBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource ThemeAccentHoverBrush}" />
+                    <Setter Property="FontWeight" Value="Bold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="PresetCardButtonStyle" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="CardBd"
+                                Background="{DynamicResource ThemeCardBrush}"
+                                BorderBrush="{DynamicResource ThemeBorderBrush}"
+                                BorderThickness="1.5"
+                                CornerRadius="12"
+                                Padding="14,12">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CardBd" Property="Background" Value="{DynamicResource ThemeCardHoverBrush}" />
+                                <Setter TargetName="CardBd" Property="BorderBrush" Value="{DynamicResource ThemeBorderLightBrush}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                <Setter TargetName="CardBd" Property="BorderBrush" Value="{DynamicResource ThemeAccentBrush}" />
+                                <Setter TargetName="CardBd" Property="BorderThickness" Value="2" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24,20,24,24">
+            <!-- Header + Prominent Below-Title Tab Bar -->
+            <StackPanel Margin="0,0,0,16">
+                <TextBlock Text="{Binding NavItem.GroupTitle}" Style="{StaticResource NavGroupHeaderTextStyle}" Margin="0,0,0,4" />
+                <TextBlock Text="{Binding [appearance_title], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource PageTitleTextStyle}" />
+                <TextBlock Text="{Binding NavItem.Tooltip}" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,12" />
+
+                <ctrl:SegmentedControl ItemsSource="{Binding NavItem.TabTitles}"
+                                       SelectedIndex="{Binding NavItem.SelectedTabIndex, Mode=TwoWay}" />
+            </StackPanel>
+            <Border Height="1" Background="{DynamicResource ThemeBorderBrush}" Margin="0,0,0,16" Opacity="0.7" />
+
+            <!-- TAB 0: Themes & Colors -->
+            <StackPanel>
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding NavItem.SelectedTabIndex}" Value="0">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+
+                <!-- 1. Theme Branch Card -->
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [card_theme_branch], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CardTitleTextStyle}"
+                                   Margin="0,0,0,6" />
+                        <TextBlock Text="{Binding BranchDescription}"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   Margin="0,0,0,12" />
+
+                        <UniformGrid Columns="2">
+                            <Button Style="{StaticResource BranchCardButtonStyle}"
+                                    Tag="{Binding IsDarkBranch}"
+                                    Content="{Binding [branch_dark], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding SelectDarkBranchCommand}"
+                                    Margin="0,0,6,0" />
+                            <Button Style="{StaticResource BranchCardButtonStyle}"
+                                    Tag="{Binding IsLightBranch}"
+                                    Content="{Binding [branch_light], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding SelectLightBranchCommand}"
+                                    Margin="6,0,0,0" />
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 2. 10 Presets for Active Branch -->
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [card_theme_presets], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CardTitleTextStyle}"
+                                   Margin="0,0,0,12" />
+
+                        <ItemsControl ItemsSource="{Binding Presets}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="2" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource PresetCardButtonStyle}"
+                                            Command="{Binding SelectCommand}"
+                                            CommandParameter="{Binding PresetId}"
+                                            Margin="5"
+                                            HorizontalContentAlignment="Stretch"
+                                            VerticalContentAlignment="Stretch">
+                                        <StackPanel>
+                                            <Grid Margin="0,0,0,5">
+                                                <TextBlock Text="{Binding Title}"
+                                                           FontSize="13.5"
+                                                           FontWeight="Bold"
+                                                           Foreground="{DynamicResource ThemeTextBrush}"
+                                                           VerticalAlignment="Center" />
+                                                <Border HorizontalAlignment="Right"
+                                                        Background="{DynamicResource ThemeGreenDimBrush}"
+                                                        BorderBrush="{DynamicResource ThemeGreenBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="5"
+                                                        Padding="6,2"
+                                                        Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Text="{Binding [lbl_active_preset_badge], Source={x:Static loc:Loc.Instance}}"
+                                                               FontSize="10.5"
+                                                               FontWeight="Bold"
+                                                               Foreground="{DynamicResource ThemeGreenBrush}" />
+                                                </Border>
+                                            </Grid>
+
+                                            <TextBlock Text="{Binding Description}"
+                                                       Style="{StaticResource CaptionTextStyle}"
+                                                       FontSize="11"
+                                                       Margin="0,0,0,8" />
+
+                                            <Border Height="4"
+                                                    CornerRadius="2"
+                                                    Background="{Binding GradientBrush}"
+                                                    Margin="0,0,0,8" />
+
+                                            <ItemsControl ItemsSource="{Binding SwatchChips}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Width="22"
+                                                                Height="15"
+                                                                CornerRadius="4"
+                                                                Margin="0,0,6,0"
+                                                                Background="{Binding Fill}"
+                                                                BorderBrush="{Binding Border}"
+                                                                BorderThickness="1" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- 3. Saved Custom Themes (Persistent User Themes) -->
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [card_saved_custom_themes], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CardTitleTextStyle}"
+                                   Margin="0,0,0,4" />
+                        <TextBlock Text="{Binding [desc_saved_custom_themes], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   Margin="0,0,0,12" />
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBox Grid.Column="0"
+                                     Style="{StaticResource ModernTextBoxStyle}"
+                                     Text="{Binding NewSavedThemeName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     Tag="{Binding [ph_saved_theme_name], Source={x:Static loc:Loc.Instance}}" />
+
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Content="{Binding [btn_saved_theme_save], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding SaveNewCustomThemeCommand}"
+                                    Margin="8,0,0,0" />
+
+                            <Button Grid.Column="2"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Content="{Binding UpdateSavedThemeButtonText}"
+                                    Command="{Binding UpdateActiveSavedThemeCommand}"
+                                    Visibility="{Binding CanUpdateSavedTheme, Converter={StaticResource BoolToVis}}"
+                                    Margin="8,0,0,0" />
+                        </Grid>
+
+                        <ItemsControl ItemsSource="{Binding SavedThemeCards}" Visibility="{Binding HasSavedThemes, Converter={StaticResource BoolToVis}}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="2" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource PresetCardButtonStyle}"
+                                            Command="{Binding SelectCommand}"
+                                            CommandParameter="{Binding Id}"
+                                            Margin="5"
+                                            HorizontalContentAlignment="Stretch"
+                                            VerticalContentAlignment="Stretch">
+                                        <StackPanel>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding Name}"
+                                                           FontSize="13.5"
+                                                           FontWeight="Bold"
+                                                           Foreground="{DynamicResource ThemeTextBrush}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,8,0" />
+                                                <Border Grid.Column="1"
+                                                        Style="{StaticResource StatusBadgeStyle}"
+                                                        Padding="6,2"
+                                                        Margin="0,0,6,0"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding BranchBadgeText}"
+                                                               FontSize="10"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource ThemeTextDimBrush}" />
+                                                </Border>
+                                                <Border Grid.Column="2"
+                                                        Background="{DynamicResource ThemeGreenDimBrush}"
+                                                        BorderBrush="{DynamicResource ThemeGreenBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="5"
+                                                        Padding="6,2"
+                                                        Margin="0,0,6,0"
+                                                        VerticalAlignment="Center"
+                                                        Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Text="{Binding [lbl_active_preset_badge], Source={x:Static loc:Loc.Instance}}"
+                                                               FontSize="10.5"
+                                                               FontWeight="Bold"
+                                                               Foreground="{DynamicResource ThemeGreenBrush}" />
+                                                </Border>
+                                                <Button Grid.Column="3"
+                                                        Style="{StaticResource DangerButtonStyle}"
+                                                        Content="✕"
+                                                        Padding="6,2"
+                                                        ToolTip="{Binding [btn_saved_theme_delete], Source={x:Static loc:Loc.Instance}}"
+                                                        Command="{Binding DeleteCommand}"
+                                                        CommandParameter="{Binding Id}" />
+                                            </Grid>
+
+                                            <Border Height="4"
+                                                    CornerRadius="2"
+                                                    Background="{Binding GradientBrush}"
+                                                    Margin="0,0,0,8" />
+
+                                            <ItemsControl ItemsSource="{Binding SwatchChips}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Width="22"
+                                                                Height="15"
+                                                                CornerRadius="4"
+                                                                Margin="0,0,6,0"
+                                                                Background="{Binding Fill}"
+                                                                BorderBrush="{Binding Border}"
+                                                                BorderThickness="1" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="{Binding [lbl_saved_themes_empty], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   FontStyle="Italic"
+                                   Visibility="{Binding HasSavedThemes, Converter={StaticResource InvBoolToVis}}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 4. Gradient Studio (2-Stop / 3-Stop Customizer & Curated Presets) -->
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [grad_studio_title], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CardTitleTextStyle}"
+                                   Margin="0,0,0,4" />
+                        <TextBlock Text="{Binding [grad_studio_desc], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   Margin="0,0,0,12" />
+
+                        <!-- Live Preview Strip + Live Slider + Sample Button -->
+                        <Border Style="{StaticResource SubCardBorderStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Border Height="28"
+                                        CornerRadius="7"
+                                        Background="{DynamicResource ThemeAccentGradientBrush}"
+                                        Margin="0,0,0,12">
+                                    <TextBlock Text="{Binding [grad_studio_live_preview], Source={x:Static loc:Loc.Instance}}"
+                                               FontSize="11.5"
+                                               FontWeight="Bold"
+                                               Foreground="{DynamicResource ThemeAccentFgBrush}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                </Border>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <ctrl:SafeZoneSlider Grid.Column="0"
+                                                         Minimum="0"
+                                                         Maximum="100"
+                                                         ShowSafeZone="False"
+                                                         Value="{Binding SampleSliderValue, Mode=TwoWay}"
+                                                         ToolTip="{Binding [grad_studio_slider_preview_tt], Source={x:Static loc:Loc.Instance}}"
+                                                         VerticalAlignment="Center" />
+
+                                    <Button Grid.Column="2"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Content="{Binding [grad_studio_sample_btn], Source={x:Static loc:Loc.Instance}}"
+                                            Padding="14,6" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Mode & Angle Selectors -->
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Style="{StaticResource SubCardBorderStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding [grad_studio_mode_lbl], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,8" />
+                                    <UniformGrid Columns="2">
+                                        <Button Style="{StaticResource GradientChipButtonStyle}"
+                                                Tag="{Binding IsTwoStopGradient}"
+                                                Content="{Binding [grad_studio_mode_2stop], Source={x:Static loc:Loc.Instance}}"
+                                                Command="{Binding SelectGradientModeCommand}"
+                                                CommandParameter="2stop"
+                                                Margin="0,0,4,0" />
+                                        <Button Style="{StaticResource GradientChipButtonStyle}"
+                                                Tag="{Binding IsThreeStopGradient}"
+                                                Content="{Binding [grad_studio_mode_3stop], Source={x:Static loc:Loc.Instance}}"
+                                                Command="{Binding SelectGradientModeCommand}"
+                                                CommandParameter="3stop"
+                                                Margin="4,0,0,0" />
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="2" Style="{StaticResource SubCardBorderStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding [grad_studio_angle_lbl], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,8" />
+                                    <UniformGrid Columns="4">
+                                        <Button Style="{StaticResource GradientChipButtonStyle}"
+                                                Tag="{Binding IsAngle0}"
+                                                Content="0°"
+                                                Command="{Binding SelectGradientAngleCommand}"
+                                                CommandParameter="0"
+                                                Margin="0,0,3,0" />
+                                        <Button Style="{StaticResource GradientChipButtonStyle}"
+                                                Tag="{Binding IsAngle45}"
+                                                Content="45°"
+                                                Command="{Binding SelectGradientAngleCommand}"
+                                                CommandParameter="45"
+                                                Margin="3,0" />
+                                        <Button Style="{StaticResource GradientChipButtonStyle}"
+                                                Tag="{Binding IsAngle90}"
+                                                Content="90°"
+                                                Command="{Binding SelectGradientAngleCommand}"
+                                                CommandParameter="90"
+                                                Margin="3,0" />
+                                        <Button Style="{StaticResource GradientChipButtonStyle}"
+                                                Tag="{Binding IsAngle135}"
+                                                Content="135°"
+                                                Command="{Binding SelectGradientAngleCommand}"
+                                                CommandParameter="135"
+                                                Margin="3,0,0,0" />
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Gradient Stop & Slider Handle Color Pickers -->
+                        <UniformGrid Columns="2" Margin="0,0,0,10">
+                            <Border Style="{StaticResource SubCardBorderStyle}" Margin="4" ToolTip="{Binding [grad_studio_start_lbl], Source={x:Static loc:Loc.Instance}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding [grad_studio_start_lbl], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource BodyTextStyle}" FontWeight="Medium" VerticalAlignment="Center" />
+                                    <ctrl:ColorSwatchPickerButton Grid.Column="1"
+                                                                  ColorHex="{Binding GradientStartHex, Mode=TwoWay}"
+                                                                  Tag="grad_start"
+                                                                  PreviewColorChanged="OnTokenPreviewColorChanged"
+                                                                  ColorCommitted="OnTokenColorCommitted"
+                                                                  ColorCancelled="OnTokenColorCancelled" />
+                                </Grid>
+                            </Border>
+
+                            <Border Style="{StaticResource SubCardBorderStyle}"
+                                    Margin="4"
+                                    Visibility="{Binding IsThreeStopGradient, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="{Binding [grad_studio_mid_lbl], Source={x:Static loc:Loc.Instance}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding [grad_studio_mid_lbl], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource BodyTextStyle}" FontWeight="Medium" VerticalAlignment="Center" />
+                                    <ctrl:ColorSwatchPickerButton Grid.Column="1"
+                                                                  ColorHex="{Binding GradientMidHex, Mode=TwoWay}"
+                                                                  Tag="grad_mid"
+                                                                  PreviewColorChanged="OnTokenPreviewColorChanged"
+                                                                  ColorCommitted="OnTokenColorCommitted"
+                                                                  ColorCancelled="OnTokenColorCancelled" />
+                                </Grid>
+                            </Border>
+
+                            <Border Style="{StaticResource SubCardBorderStyle}" Margin="4" ToolTip="{Binding [grad_studio_end_lbl], Source={x:Static loc:Loc.Instance}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding [grad_studio_end_lbl], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource BodyTextStyle}" FontWeight="Medium" VerticalAlignment="Center" />
+                                    <ctrl:ColorSwatchPickerButton Grid.Column="1"
+                                                                  ColorHex="{Binding GradientEndHex, Mode=TwoWay}"
+                                                                  Tag="grad_end"
+                                                                  PreviewColorChanged="OnTokenPreviewColorChanged"
+                                                                  ColorCommitted="OnTokenColorCommitted"
+                                                                  ColorCancelled="OnTokenColorCancelled" />
+                                </Grid>
+                            </Border>
+
+                            <Border Style="{StaticResource SubCardBorderStyle}" Margin="4" ToolTip="{Binding [grad_studio_handle_lbl], Source={x:Static loc:Loc.Instance}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding [grad_studio_handle_lbl], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource BodyTextStyle}" FontWeight="Medium" VerticalAlignment="Center" />
+                                    <ctrl:ColorSwatchPickerButton Grid.Column="1"
+                                                                  ColorHex="{Binding SliderHandleHex, Mode=TwoWay}"
+                                                                  Tag="slider_handle"
+                                                                  PreviewColorChanged="OnTokenPreviewColorChanged"
+                                                                  ColorCommitted="OnTokenColorCommitted"
+                                                                  ColorCancelled="OnTokenColorCancelled" />
+                                </Grid>
+                            </Border>
+                        </UniformGrid>
+
+                        <!-- Curated One-Click Gradient Presets -->
+                        <TextBlock Text="{Binding [grad_studio_curated_lbl], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   FontWeight="SemiBold"
+                                   Margin="4,0,0,6" />
+                        <ItemsControl ItemsSource="{Binding CuratedGradients}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="4" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource SecondaryButtonStyle}"
+                                            Command="{Binding SelectCommand}"
+                                            CommandParameter="{Binding Id}"
+                                            Margin="4"
+                                            Padding="10,7"
+                                            HorizontalContentAlignment="Stretch"
+                                            ToolTip="{Binding Name}">
+                                        <StackPanel>
+                                            <Border Height="8"
+                                                    CornerRadius="4"
+                                                    Background="{Binding PreviewBrush}"
+                                                    Margin="0,0,0,5" />
+                                            <TextBlock Text="{Binding Name}"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource ThemeTextBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       HorizontalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- 5. 16-Token Color Customizer -->
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                <TextBlock Text="{Binding [card_theme_customizer], Source={x:Static loc:Loc.Instance}}"
+                                           Style="{StaticResource CardTitleTextStyle}"
+                                           Margin="0,0,0,4" />
+                                <TextBlock Text="{Binding [theme_customizer_desc], Source={x:Static loc:Loc.Instance}}"
+                                           Style="{StaticResource CaptionTextStyle}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource SecondaryButtonStyle}"
+                                        Content="{Binding [btn_reset_theme_colors], Source={x:Static loc:Loc.Instance}}"
+                                        Command="{Binding ResetBranchColorsCommand}"
+                                        Margin="0,0,8,0" />
+                                <Button Style="{StaticResource DangerButtonStyle}"
+                                        Content="{Binding [btn_reset_all_theme], Source={x:Static loc:Loc.Instance}}"
+                                        Command="{Binding FactoryResetThemeCommand}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Smart Color Theory Auto-Harmony Switch -->
+                        <Border Style="{StaticResource SubCardBorderStyle}"
+                                Margin="4,0,4,10"
+                                ToolTip="{Binding [tt_theme_auto_harmony], Source={x:Static loc:Loc.Instance}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding [cb_theme_auto_harmony], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource BodyTextStyle}"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource ThemeAccentHoverBrush}" />
+                                    <TextBlock Text="{Binding [desc_theme_auto_harmony], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               FontSize="11.5"
+                                               TextWrapping="Wrap"
+                                               Margin="0,2,0,0" />
+                                </StackPanel>
+                                <ctrl:ModernToggleSwitch Grid.Column="2"
+                                                         IsChecked="{Binding AutoColorHarmonyEnabled, Mode=TwoWay}"
+                                                         ToolTip="{Binding [tt_theme_auto_harmony], Source={x:Static loc:Loc.Instance}}" />
+                            </Grid>
+                        </Border>
+
+                        <ItemsControl ItemsSource="{Binding Tokens}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="2" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource SubCardBorderStyle}" Margin="4" ToolTip="{Binding Label}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding Label}"
+                                                       Style="{StaticResource BodyTextStyle}"
+                                                       FontWeight="Medium"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,10,0" />
+                                            <ctrl:ColorSwatchPickerButton Grid.Column="1"
+                                                                          ColorHex="{Binding HexColor, Mode=TwoWay}"
+                                                                          Tag="{Binding TokenKey}"
+                                                                          ToolTip="{Binding Label}"
+                                                                          PreviewColorChanged="OnTokenPreviewColorChanged"
+                                                                          ColorCommitted="OnTokenColorCommitted"
+                                                                          ColorCancelled="OnTokenColorCancelled" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- TAB 1: General Settings -->
+            <StackPanel>
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding NavItem.SelectedTabIndex}" Value="1">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Interface Language -->
+                    <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding [card_ui_language], Source={x:Static loc:Loc.Instance}}"
+                                       Style="{StaticResource CardTitleTextStyle}"
+                                       Margin="0,0,0,12" />
+
+                            <TextBlock Text="{Binding [lbl_ui_language], Source={x:Static loc:Loc.Instance}}"
+                                       Style="{StaticResource BodyTextStyle}"
+                                       FontWeight="SemiBold"
+                                       Margin="0,0,0,6" />
+                            <ComboBox Style="{StaticResource ModernComboBoxStyle}"
+                                      ItemsSource="{Binding LanguageOptions}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="Code"
+                                      SelectedValue="{Binding SelectedLanguageCode, Mode=TwoWay}"
+                                      ToolTip="{Binding [tt_ui_language], Source={x:Static loc:Loc.Instance}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Interaction -->
+                    <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding [lbl_general_interaction], Source={x:Static loc:Loc.Instance}}"
+                                       Style="{StaticResource CardTitleTextStyle}"
+                                       Margin="0,0,0,12" />
+
+                            <Grid Margin="0,0,0,8"
+                                  Background="Transparent"
+                                  ToolTip="{Binding [tt_mouse_wheel_adjust], Source={x:Static loc:Loc.Instance}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding [cb_mouse_wheel_adjust], Source={x:Static loc:Loc.Instance}}"
+                                           Style="{StaticResource BodyTextStyle}"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                                <ctrl:ModernToggleSwitch Grid.Column="1"
+                                                         IsChecked="{Binding EnableMouseWheelAdjust, Mode=TwoWay}"
+                                                         ToolTip="{Binding [tt_mouse_wheel_adjust], Source={x:Static loc:Loc.Instance}}" />
+                            </Grid>
+                            <TextBlock Text="{Binding [desc_mouse_wheel_adjust], Source={x:Static loc:Loc.Instance}}"
+                                       Style="{StaticResource CaptionTextStyle}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Notification Toast Duration + Test -->
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [lbl_general_notifications], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource CardTitleTextStyle}"
+                                   Margin="0,0,0,12" />
+
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock Text="{Binding [lbl_notif_duration], Source={x:Static loc:Loc.Instance}}"
+                                       Style="{StaticResource BodyTextStyle}"
+                                       FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding NotificationDelayDisplay}"
+                                       HorizontalAlignment="Right"
+                                       Style="{StaticResource MonoTextStyle}"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource ThemeAccentHoverBrush}" />
+                        </Grid>
+
+                        <ctrl:SafeZoneSlider Minimum="0.5"
+                                             Maximum="5.0"
+                                             SafeMin="1.0"
+                                             SafeMax="2.5"
+                                             TickFrequency="0.1"
+                                             IsSnapToTickEnabled="True"
+                                             ToolTip="{Binding [tt_notif_duration], Source={x:Static loc:Loc.Instance}}"
+                                             Value="{Binding NotificationDelay, Mode=TwoWay}"
+                                             Margin="0,0,0,8" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding [desc_notif_duration], Source={x:Static loc:Loc.Instance}}"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       VerticalAlignment="Center" />
+                            <Button Grid.Column="2"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Content="{Binding [btn_test_toast], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding TestToastCommand}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- System Diagnostics -->
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="{Binding [lbl_system_diagnostics], Source={x:Static loc:Loc.Instance}}"
+                                       Style="{StaticResource CardTitleTextStyle}"
+                                       Margin="0,0,0,10" />
+
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <TextBlock Text="{Binding [lbl_app_version_info], Source={x:Static loc:Loc.Instance}}"
+                                           Style="{StaticResource CaptionTextStyle}"
+                                           Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding Store.VersionText}"
+                                           Style="{StaticResource MonoTextStyle}"
+                                           FontWeight="Bold" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding [lbl_backend_status], Source={x:Static loc:Loc.Instance}}"
+                                           Style="{StaticResource CaptionTextStyle}"
+                                           Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding BackendStatusText}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource ThemeCyanBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Button Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource DangerButtonStyle}"
+                                Content="{Binding [btn_sidebar_purge_vram], Source={x:Static loc:Loc.Instance}}"
+                                Command="{Binding PurgeAllVramCommand}" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

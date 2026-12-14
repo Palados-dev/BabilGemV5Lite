@@ -1,214 +1,283 @@
-import logging
-logging.getLogger("ppocr").setLevel(logging.ERROR)
+"""BabilGemV5Lite application entry point launching native C# BabilUI."""
 
-import os
-import sys
 import ctypes
-
-# Guard None streams under pythonw.exe so print/stdout writes never raise AttributeError
-if sys.stdout is None:
-    sys.stdout = open(os.devnull, "w", encoding="utf-8", errors="replace")
-if sys.stderr is None:
-    sys.stderr = open(os.devnull, "w", encoding="utf-8", errors="replace")
-
-# Hide console window on boot unless running in explicit debug mode
-if sys.platform == "win32" and os.environ.get("BABIL_DEBUG") != "1":
-    kernel32 = ctypes.WinDLL('kernel32')
-    user32 = ctypes.WinDLL('user32')
-    hWnd = kernel32.GetConsoleWindow()
-    if hWnd:
-        user32.ShowWindow(hWnd, 0) # 0 = SW_HIDE
-
-import warnings
-import time
-import threading
-import queue
-import traceback
 import datetime
 import faulthandler
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import traceback
+import warnings
 
-warnings.filterwarnings("ignore")
-os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
-os.environ["QT_QPA_PLATFORM"] = "windows:nodirectwrite"
+logging.getLogger("ppocr").setLevel(logging.ERROR)
 
-# --- Global Crash Handler ---
-from config import get_writable_dir
-crash_log_path = os.path.join(get_writable_dir(), "crash.log")
-crash_file = None
-try:
-    if os.path.exists(crash_log_path) and os.path.getsize(crash_log_path) > 1024 * 1024:
-        with open(crash_log_path, "rb") as f_in:
-            f_in.seek(-200 * 1024, os.SEEK_END)
-            tail_bytes = f_in.read()
-        with open(crash_log_path, "wb") as f_out:
-            f_out.write(tail_bytes)
-    crash_file = open(crash_log_path, "a", encoding="utf-8")
-    faulthandler.enable(file=crash_file)
-except Exception:
-    crash_file = None
+_ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-def global_exception_handler(exc_type, exc_value, exc_traceback):
-    if issubclass(exc_type, KeyboardInterrupt):
-        sys.__excepthook__(exc_type, exc_value, exc_traceback)
-        return
-    
-    with open(crash_log_path, "a", encoding="utf-8") as f:
-        f.write(f"\n[{datetime.datetime.now()}] UNHANDLED EXCEPTION:\n")
-        traceback.print_exception(exc_type, exc_value, exc_traceback, file=f)
-    
+
+def _ensure_stdio_streams():
+    """Ensure stdout/stderr are non-None under pythonw.exe so writes never raise AttributeError."""
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8", errors="replace")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8", errors="replace")
+
+
+def _normalize_python_for_backend(py_exe):
+    """Prefer sibling python.exe over pythonw.exe so backend subprocess stdio pipes stay valid."""
+    if not py_exe:
+        return py_exe
+    base = os.path.basename(py_exe).lower()
+    if base == "pythonw.exe":
+        console_exe = os.path.join(os.path.dirname(py_exe), "python.exe")
+        if os.path.isfile(console_exe):
+            return console_exe
+    return py_exe
+
+
+def _resolve_babil_ui_entry(app_dir=_ROOT_DIR):
+    """Return BabilUI.dll if present, otherwise BabilUI.exe, or None if unavailable."""
+    ui_dir = os.path.join(app_dir, "tools", "babil_ui")
+    dll_path = os.path.join(ui_dir, "BabilUI.dll")
+    if os.path.isfile(dll_path):
+        return dll_path
+    exe_path = os.path.join(ui_dir, "BabilUI.exe")
+    if os.path.isfile(exe_path):
+        return exe_path
+    return None
+
+
+def _has_dotnet10_desktop(dotnet_root):
+    """Return True when dotnet_root contains a .NET 10 Microsoft.WindowsDesktop.App runtime."""
+    if not dotnet_root:
+        return False
+    desktop_dir = os.path.join(dotnet_root, "shared", "Microsoft.WindowsDesktop.App")
+    if not os.path.isdir(desktop_dir):
+        return False
     try:
-        from ui.logger import log_sys
-        log_sys(f"[CRITICAL] Fatal error: {exc_value}. Check crash.log")
-    except:
-        pass
-        
-    sys.__excepthook__(exc_type, exc_value, exc_traceback)
+        return any(
+            entry.startswith("10.") and os.path.isdir(os.path.join(desktop_dir, entry))
+            for entry in os.listdir(desktop_dir)
+        )
+    except OSError:
+        return False
 
-sys.excepthook = global_exception_handler
-# -----------------------------
 
-from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import QTimer, Qt, QObject, Signal, Slot
-
-# Keep pre-splash imports minimal so BabilSplashScreen appears immediately on launch
-import state
-import config
-from ui.splash import BabilSplashScreen
-
-class QueueProcessor(QObject):
-    def __init__(self):
-        super().__init__()
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.process_ui_queue)
-        self.timer.start(50)  # poll the queue every 50ms on the main thread
-
-    @Slot()
-    def process_ui_queue(self):
-        try:
-            max_tasks = 15
-            max_duration = 0.012  # up to 12ms per tick to prevent UI freeze
-            t_start = time.perf_counter()
-            processed = 0
-
-            while not state.ui_queue.empty() and processed < max_tasks:
-                if (time.perf_counter() - t_start) >= max_duration:
-                    break
-                try:
-                    fn = state.ui_queue.get_nowait()
-                except queue.Empty:
-                    break
-                processed += 1
-                try:
-                    fn()
-                except Exception as e:
-                    with open(crash_log_path, "a", encoding="utf-8") as f:
-                        f.write(f"\n[{datetime.datetime.now()}] UI QUEUE EXCEPTION:\n")
-                        traceback.print_exc(file=f)
-
-            if not state.ui_queue.empty():
-                try:
-                    QTimer.singleShot(0, self.process_ui_queue)
-                except Exception:
-                    pass
-        except Exception:
-            pass
-
-def main():
-    # 1. Load active user configuration
-    config.load_config()
-
-    # 2. Create QApplication and present splash immediately before heavy imports
-    app = QApplication(sys.argv)
-    splash = BabilSplashScreen()
-    splash.show()
-    splash.set_status("splash_starting", 8)
-
-    # 3. Load heavy backend, OCR, and UI modules with real step progress
-    splash.set_status("splash_loading_core", 22, "PySide6 / OpenCV / DirectML / RapidOCR")
-    import core.input_sim as input_sim
-    import core.ocr_engine as ocr_engine
-    from ui.app import BabilApp
-    from ui.overlays import Output, OverlayNotification, LiveInpaintOutput
-    from ui.logger import log_sys
-
-    # 4. Initialize UI and Queue Processor
-    splash.set_status("splash_loading_ui", 50, "Dashboard & Logs")
-    processor = QueueProcessor()
-    state.processor = processor
-    state.app_instance = BabilApp()
-
-    splash.set_status("splash_loading_overlays", 72, "HUD & Subtitle Layers")
-    state.out_instance = Output()
-    # Legacy LunaHookOutput is retired; box outputs route to C# BabilBoxOverlay.
-    state.luna_out_instance = None
-    state.live_inpaint_instance = LiveInpaintOutput()
-    state.overlay_instance = OverlayNotification()
-
-    state.cached_overlay_hwnds = [
-        int(state.out_instance.winId()),
-        int(state.live_inpaint_instance.winId()),
-        int(state.overlay_instance.winId())
+def _resolve_dotnet10_runtime(app_dir=_ROOT_DIR, env=None):
+    """Locate portable, DOTNET_ROOT, system, or PATH dotnet.exe with .NET 10 Desktop runtime."""
+    env_map = os.environ if env is None else env
+    seen = set()
+    candidates = [
+        os.path.join(app_dir, "dotnet"),
+        env_map.get("DOTNET_ROOT", ""),
+        os.path.join(env_map.get("ProgramFiles", r"C:\Program Files"), "dotnet"),
     ]
-    state.out_instance._hwnd_cache = state.cached_overlay_hwnds[0]
-    state.live_inpaint_instance._hwnd_cache = state.cached_overlay_hwnds[1]
-    state.overlay_instance._hwnd_cache = state.cached_overlay_hwnds[2]
-    state.overlay_noti_hwnd = state.cached_overlay_hwnds[2]
+    path_dotnet = shutil.which("dotnet")
+    if path_dotnet:
+        candidates.append(os.path.dirname(os.path.abspath(path_dotnet)))
 
-    # 5. Initialize background workers & AI engine pre-warming
-    splash.set_status("splash_loading_workers", 84, "Hotkeys & Background Pipeline")
-    threading.Thread(target=input_sim.mouse_listener, daemon=True).start()
-    threading.Thread(target=input_sim.typing_tracker_loop, daemon=True).start()
-    threading.Thread(target=ocr_engine.background_worker_loop, daemon=True).start()
+    for root in candidates:
+        if not root:
+            continue
+        norm = os.path.normcase(os.path.abspath(root))
+        if norm in seen:
+            continue
+        seen.add(norm)
+        exe = os.path.join(root, "dotnet.exe")
+        if os.path.isfile(exe) and _has_dotnet10_desktop(root):
+            return exe, root
 
-    inpaint_active = bool(getattr(state, "use_cv2_inpaint", True)) and not (
-        getattr(state, "lunahook_mode", False) and getattr(state, "lunahook_render_mode", "box") == "box"
-    )
-    if inpaint_active and getattr(state, "inpaint_engine", "") == "manga_aot":
-        splash.set_status("splash_loading_models", 90, "AOT-GAN DirectML")
-        import core.manga_aot_utils as manga_aot_utils
-        manga_aot_utils.load_manga_aot()
-    elif inpaint_active and getattr(state, "inpaint_engine", "") == "lama":
-        splash.set_status("splash_loading_models", 90, "LaMa DirectML")
-        import core.lama_utils as lama_utils
-        lama_utils.load_lama()
+    return None, None
 
-    if getattr(state, "auto_load_local_model", False) and (
-        getattr(state, "translation_engine", "").startswith("local_")
-        or getattr(state, "translation_engine", "") == "local_llm"
-    ):
-        def _bg_load_local_model():
-            try:
-                from core.local_llm_engine import get_local_engine
-                m_name = getattr(state, "local_active_model", "")
-                get_local_engine().load_model(m_name)
-                if getattr(state, "app_instance", None):
-                    state.ui_queue.put(state.app_instance.refresh_dashboard)
-                    state.ui_queue.put(state.app_instance._update_vram_status_ui)
-            except Exception as e:
-                log_sys(f"[WARN] Auto load local model on launch failed: {e}")
-        threading.Thread(target=_bg_load_local_model, daemon=True).start()
 
-    # Prepare Magpie config on disk (Magpie process will start on-demand only when scaling is activated)
-    def _prepare_magpie_config():
+def _hide_console_if_needed(debug_mode=False):
+    """Hide the Windows console window on non-debug startup."""
+    if sys.platform == "win32" and not debug_mode:
         try:
-            import core.anime4k_service as a4k
-            a4k.configure_magpie()
+            kernel32 = ctypes.WinDLL("kernel32")
+            user32 = ctypes.WinDLL("user32")
+            hwnd = kernel32.GetConsoleWindow()
+            if hwnd:
+                user32.ShowWindow(hwnd, 0)
         except Exception:
             pass
-    threading.Thread(target=_prepare_magpie_config, daemon=True).start()
 
-    # 6. Close splash screen and present main window first
-    splash.finish(state.app_instance)
 
-    # Defer background Chrome startup slightly after UI display so first paint & clicks stay snappy
-    import core.translation as trans_mod
-    if getattr(state, "auto_start_chrome", False) and trans_mod.is_chrome_needed():
-        def _delayed_chrome_start():
-            if getattr(state, "auto_start_chrome", False) and trans_mod.is_chrome_needed():
-                threading.Thread(target=trans_mod.start_google, daemon=True).start()
-        QTimer.singleShot(1400, _delayed_chrome_start)
+def _show_fatal_error(message, show_dialog=True):
+    """Log fatal startup error and display a native Win32 error box when interactive."""
+    _append_crash_log(f"[{datetime.datetime.now()}] [Launcher] {message}\n")
+    if sys.stderr is not None:
+        try:
+            sys.stderr.write(f"[ERROR] {message}\n")
+        except Exception:
+            pass
+    if show_dialog and sys.platform == "win32":
+        try:
+            ctypes.WinDLL("user32").MessageBoxW(0, message, "Tower of Babel v5 Lite", 0x10)
+        except Exception:
+            pass
 
-    sys.exit(app.exec())
+
+def _append_crash_log(text):
+    """Best-effort append to crash.log inside the writable application directory."""
+    try:
+        from config import get_writable_dir
+        crash_log_path = os.path.join(get_writable_dir(), "crash.log")
+        with open(crash_log_path, "a", encoding="utf-8") as f:
+            f.write(text)
+    except Exception:
+        pass
+
+
+def _install_crash_handler():
+    """Configure crash.log rotation, faulthandler, and sys.excepthook."""
+    from config import get_writable_dir
+
+    crash_log_path = os.path.join(get_writable_dir(), "crash.log")
+    crash_file = None
+    try:
+        if os.path.exists(crash_log_path) and os.path.getsize(crash_log_path) > 1024 * 1024:
+            with open(crash_log_path, "rb") as f_in:
+                f_in.seek(-200 * 1024, os.SEEK_END)
+                tail_bytes = f_in.read()
+            with open(crash_log_path, "wb") as f_out:
+                f_out.write(tail_bytes)
+        crash_file = open(crash_log_path, "a", encoding="utf-8")
+        faulthandler.enable(file=crash_file)
+    except Exception:
+        crash_file = None
+
+    def global_exception_handler(exc_type, exc_value, exc_traceback):
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc_value, exc_traceback)
+            return
+
+        with open(crash_log_path, "a", encoding="utf-8") as f:
+            f.write(f"\n[{datetime.datetime.now()}] UNHANDLED EXCEPTION:\n")
+            traceback.print_exception(exc_type, exc_value, exc_traceback, file=f)
+
+        try:
+            from core.logger import log_sys
+            log_sys(f"[CRITICAL] Fatal error: {exc_value}. Check crash.log")
+        except Exception:
+            pass
+
+        sys.__excepthook__(exc_type, exc_value, exc_traceback)
+
+    sys.excepthook = global_exception_handler
+    return crash_log_path, crash_file
+
+
+def _launch_native_ui(
+    app_dir=_ROOT_DIR,
+    debug_mode=False,
+    wait_for_exit=False,
+    extra_ui_args=None,
+    show_error_dialog=True,
+):
+    """
+    Launch C# BabilUI frontend. Returns process exit code (0 when running normally or
+    single-instance activated), or 1 when binary/runtime is missing or crashes immediately.
+    """
+    ui_entry = _resolve_babil_ui_entry(app_dir)
+    if not ui_entry:
+        _show_fatal_error(
+            "Native UI binary is missing under tools\\babil_ui\\BabilUI.dll.\n"
+            "Please run run.bat (or run.bat --force-update) to restore missing files.",
+            show_dialog=show_error_dialog and not debug_mode,
+        )
+        return 1
+
+    dotnet_root = None
+    if ui_entry.lower().endswith(".dll"):
+        dotnet_exe, dotnet_root = _resolve_dotnet10_runtime(app_dir)
+        if not dotnet_exe:
+            _show_fatal_error(
+                ".NET 10 Windows Desktop Runtime was not found for BabilUI.dll.\n"
+                "Please run run.bat so the portable .NET 10 runtime can be installed.",
+                show_dialog=show_error_dialog and not debug_mode,
+            )
+            return 1
+        cmd = [dotnet_exe, ui_entry]
+    else:
+        cmd = [ui_entry]
+
+    if debug_mode:
+        cmd.append("--debug")
+    if extra_ui_args:
+        cmd.extend(extra_ui_args)
+
+    env = os.environ.copy()
+    env["BABIL_APP_DIR"] = app_dir
+    env["BABIL_PYTHON_EXE"] = _normalize_python_for_backend(sys.executable)
+    if dotnet_root:
+        env["DOTNET_ROOT"] = dotnet_root
+        env["DOTNET_ROOT_X64"] = dotnet_root
+    if debug_mode:
+        env["BABIL_DEBUG"] = "1"
+
+    popen_kwargs = {
+        "cwd": app_dir,
+        "env": env,
+    }
+    if os.name == "nt" and not debug_mode:
+        startupinfo = subprocess.STARTUPINFO()
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startupinfo.wShowWindow = 0
+        popen_kwargs["startupinfo"] = startupinfo
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+    try:
+        proc = subprocess.Popen(cmd, **popen_kwargs)
+    except Exception as exc:
+        _show_fatal_error(
+            f"Failed to start BabilUI ({cmd}): {exc}",
+            show_dialog=show_error_dialog and not debug_mode,
+        )
+        return 1
+
+    if debug_mode or wait_for_exit:
+        return proc.wait()
+
+    try:
+        rc = proc.wait(timeout=0.35)
+    except subprocess.TimeoutExpired:
+        return 0
+
+    if rc == 0:
+        return 0
+
+    _show_fatal_error(
+        f"Native BabilUI exited unexpectedly (code {rc}). Check crash.log for details.",
+        show_dialog=show_error_dialog,
+    )
+    return rc
+
+
+def main(argv=None):
+    """Initialize environment and launch C# BabilUI."""
+    _ensure_stdio_streams()
+    warnings.filterwarnings("ignore")
+    os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    debug_mode = ("--debug" in args) or (os.environ.get("BABIL_DEBUG") == "1")
+    smoke_test = "--smoke-test" in args
+    wait_for_exit = smoke_test or ("--wait" in args)
+
+    _hide_console_if_needed(debug_mode=debug_mode)
+    _install_crash_handler()
+
+    rc = _launch_native_ui(
+        app_dir=_ROOT_DIR,
+        debug_mode=debug_mode,
+        wait_for_exit=wait_for_exit,
+        extra_ui_args=["--smoke-test"] if smoke_test else None,
+        show_error_dialog=not smoke_test,
+    )
+    sys.exit(rc)
+
 
 if __name__ == "__main__":
     main()

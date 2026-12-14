@@ -7,7 +7,7 @@ import time
 from collections import OrderedDict
 
 import state
-from ui.logger import log_sys
+from core.logger import log_sys
 
 # Language map for prompt formatting
 LANG_MAP = {

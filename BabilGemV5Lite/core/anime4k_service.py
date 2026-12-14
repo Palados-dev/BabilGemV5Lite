@@ -9,7 +9,7 @@ import psutil
 
 import state
 import config
-from ui.logger import log_sys
+from core.logger import log_sys
 from core.pyanime4k_service import (
     upscale_image,
     get_window_list,

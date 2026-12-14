@@ -128,3 +128,15 @@ test_e2e*
 */test_e2e*
 tests_e2e/
 */tests_e2e/
+
+# BabilDesktop (.NET 10 WPF Desktop UI)
+BabilDesktop/**/bin/
+BabilDesktop/**/obj/
+BabilDesktop/**/TestResults/
+BabilDesktop/.vs/
+tools/babil_ui/*.exe
+*/tools/babil_ui/*.exe
+tools/babil_ui/*.pdb
+*/tools/babil_ui/*.pdb
+TestResults/
+*/TestResults/

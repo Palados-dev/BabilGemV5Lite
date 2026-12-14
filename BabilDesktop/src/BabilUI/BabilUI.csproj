@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Logo.ico</ApplicationIcon>
+    <StartupObject>BabilUI.Program</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\Logo.ico" />
+    <EmbeddedResource Include="Localization\strings.tr.json">
+      <WithCulture>false</WithCulture>
+      <LogicalName>BabilUI.Localization.strings.tr.json</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Localization\strings.en.json">
+      <WithCulture>false</WithCulture>
+      <LogicalName>BabilUI.Localization.strings.en.json</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BabilDesktop.Shared\BabilDesktop.Shared.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BabilDesktop.Tests" />
+  </ItemGroup>
+</Project>

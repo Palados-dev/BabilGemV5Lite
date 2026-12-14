@@ -5,7 +5,7 @@ from PIL import Image
 import numpy as np
 from core.capture import capture_screen
 import state
-from ui.logger import log_sys
+from core.logger import log_sys
 from config import get_writable_dir
 
 FMT_EXT_MAP = {

@@ -1,7 +1,7 @@
 import mss
 import numpy as np
 from PIL import Image
-from ui.logger import log_sys
+from core.logger import log_sys
 import threading
 import ctypes
 from ctypes import wintypes
@@ -130,16 +130,19 @@ def _get_babil_window_hwnds():
 
 
 def _is_babil_hwnd(hwnd):
-    """Returns True if hwnd belongs to Babil's process or cached overlay windows."""
+    """Returns True if hwnd belongs to Babil's backend/UI processes or cached overlay windows."""
     if not hwnd:
         return False
     h = int(hwnd)
     if h in _get_babil_window_hwnds():
         return True
     try:
+        import state
+        ui_pid = int(getattr(state, "ui_process_pid", 0) or 0)
         pid = wintypes.DWORD(0)
         ctypes.windll.user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
-        return int(pid.value) == _CURRENT_PID
+        raw_pid = int(pid.value)
+        return raw_pid == _CURRENT_PID or (ui_pid > 0 and raw_pid == ui_pid)
     except Exception:
         return False
 

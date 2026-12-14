@@ -1,26 +1,36 @@
 # BabilGemV5Lite
 
-A portable real-time translation and inpainting tool designed for Visual Novels and games. Extracts text directly from memory via LunaHook or captures screen dialogue via OCR, translates it, and seamlessly inpaints speech bubbles.
+A portable real-time translation and inpainting tool designed for Visual Novels and games. Powered by a lightweight **.NET 10 WPF native UI (`BabilUI`)** and an isolated **DirectML + Vulkan Python inference backend**, it captures text directly from RAM via LunaHook or screen OCR, translates it locally or online, and seamlessly inpaints dialogue bubbles in real time.
 
 ---
 
 ## Features
 
-* **Memory Hook (LunaHook):** Intercepts game text directly from RAM for 32-bit and 64-bit processes.
+* **Native Modern Desktop UI (C# WPF on .NET 10):** Frameless, flicker-free interface featuring a custom theme studio (20 curated dark & light themes, 2/3-stop gradient editor, smart color-harmony engine, and persistent saved custom themes) paired with a theme-reactive Tower of Babel logo & taskbar icon.
+* **Memory Hook (LunaHook):** Intercepts game text directly from RAM for 32-bit and 64-bit processes with a 3-column live stream and dual-translation support.
 * **Screen OCR (DirectML PP-OCRv6):** GPU-accelerated text detection and recognition from game windows.
-* **Manga Inpainting (AOT-GAN):** Erases original dialogue and restores underlying art textures.
+* **Manga Inpainting (AOT-GAN & LaMa DirectML):** Erases original dialogue, restores underlying art textures, and renders crisp FreeType2 anti-aliased translations back into bubbles.
 * **Local Offline Translation (Vulkan LLM):** Runs quantized GGUF models locally (Hy-MT3 by Tencent, Gemma 4 by TheStageAI, PLaMo 3 Translate by Preferred Networks) via Vulkan GPU acceleration.
-* **Window Upscaling (Anime4K):** Real-time shader upscaling for windowed games.
-* **100% Portable:** Fully self-contained. Embedded Python runtime. No writes to AppData, registry, or external drives.
+* **Window Upscaling (Anime4K / Magpie):** Real-time shader upscaling and borderless capture for windowed games.
+* **100% Portable & Auto-Updating:** Self-contained setup via `run.bat`. Embedded Python & portable `.NET 10` Windows Desktop Runtime (zero PySide6/Qt footprint). No writes to AppData or registry.
 
 ---
 
 ## Quick Start
 
 Simply double-click `run.bat`.
-* **Zero prerequisites:** Python is not required to be installed on your system.
-* On the first run, `run.bat` automatically configures the embedded Python runtime, installs dependencies, downloads AI models from Hugging Face, and launches the application.
-* Subsequent runs start instantly.
+* **Zero prerequisites:** Neither Python nor .NET needs to be preinstalled.
+* On the first run, `run.bat` automatically installs embedded Python 3.10, portable `.NET 10` Windows Desktop Runtime, DirectML/Vulkan packages, Node.js, AI models from Hugging Face, LunaHook, and Magpie, then launches `BabilUI.dll`.
+* Existing installations automatically upgrade from legacy releases via `run.bat` while preserving user configurations and downloaded models.
+
+---
+
+## Building from Source (Optional)
+
+End-user binaries (`tools/babil_ui/BabilUI.dll` and `tools/box_overlay/BabilBoxOverlay.dll`) are already included ready-to-run. To rebuild the C# components from source with the .NET 10 SDK:
+
+* **Main UI:** `BabilDesktop\build.bat`
+* **Box Overlay:** `BabilBoxOverlay\build.bat`
 
 ---
 

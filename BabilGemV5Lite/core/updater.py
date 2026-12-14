@@ -60,8 +60,17 @@ _HARD_DENY_APP_DIRS = {
     "dotnet",
     "screenshots",
     "tools",
+    "ui",
     ".cache",
 }
+
+_REQUIRED_NATIVE_ASSETS = (
+    ("tools", "babil_ui", "BabilUI.dll"),
+    ("tools", "babil_ui", "BabilDesktop.Shared.dll"),
+    ("tools", "babil_ui", "BabilUI.deps.json"),
+    ("tools", "babil_ui", "BabilUI.runtimeconfig.json"),
+    ("tools", "box_overlay", "BabilBoxOverlay.dll"),
+)
 
 
 def _log(msg: str):
@@ -289,7 +298,7 @@ def is_allowlisted_repo_path(rel_path: str) -> bool:
         return False
     if lower_parts[-1] in _HARD_DENY_FILENAMES:
         return False
-    if lower_parts[0] == "babilboxoverlay":
+    if lower_parts[0] in ("babilboxoverlay", "babildesktop"):
         return False
 
     if len(parts) == 1:
@@ -300,6 +309,10 @@ def is_allowlisted_repo_path(rel_path: str) -> bool:
 
     if parts[0] != "BabilGemV5Lite":
         return False
+
+    if len(parts) == 4 and lower_parts[1] == "tools" and lower_parts[2] in ("babil_ui", "box_overlay"):
+        fname = lower_parts[3]
+        return not fname.startswith(".") and (fname.endswith(".dll") or fname.endswith(".json"))
 
     if len(parts) >= 2:
         sub = lower_parts[1]
@@ -318,12 +331,17 @@ def is_allowlisted_repo_path(rel_path: str) -> bool:
             return True
         return len(parts) == 3 and lower_parts[2].endswith(".js")
 
-    if parts[1] == "ui":
-        if lower_parts[-1].endswith(".py"):
-            return True
-        return len(parts) >= 3 and parts[2] == "assets" and not parts[-1].startswith(".")
-
     return False
+
+
+def get_missing_native_assets(app_dir: str) -> list[str]:
+    """Return relative paths of missing required native UI, overlay, or icon assets."""
+    missing = []
+    for rel_parts in _REQUIRED_NATIVE_ASSETS:
+        full_path = os.path.join(app_dir, *rel_parts)
+        if not os.path.isfile(full_path):
+            missing.append("/".join(rel_parts))
+    return missing
 
 
 def _download_archive(url: str, dest_path: str, timeout: float = 20.0):
@@ -451,6 +469,19 @@ def apply_archive_update(zip_path: str, repo_root: str, app_dir: str, remote_inf
                         pass
                 deps_changed = True
 
+        # Clean up retired legacy ui/ folder and loose Logo.ico after BabilUI.dll is verified present.
+        legacy_ui_dir = os.path.join(app_dir, "ui")
+        native_ui_dll = os.path.join(app_dir, "tools", "babil_ui", "BabilUI.dll")
+        if os.path.isfile(native_ui_dll):
+            if os.path.isdir(legacy_ui_dir):
+                shutil.rmtree(legacy_ui_dir, ignore_errors=True)
+            legacy_ico = os.path.join(app_dir, "Logo.ico")
+            if os.path.isfile(legacy_ico):
+                try:
+                    os.remove(legacy_ico)
+                except OSError:
+                    pass
+
         state_payload = {
             "repo": GITHUB_REPO,
             "branch": GITHUB_BRANCH,
@@ -499,6 +530,12 @@ def check_and_update(
         return EXIT_OK
 
     do_update, reason = should_apply_update(local_state, remote_info, force=effective_force)
+    missing_assets = get_missing_native_assets(app_dir)
+    if not do_update and missing_assets:
+        do_update = True
+        reason = "missing_native_assets"
+        _log(f"[UPDATER] Missing native assets detected ({', '.join(missing_assets)}); repairing from GitHub...")
+
     short_sha = (remote_info.get("sha", "") or "")[:8]
     if not do_update:
         _log(f"[UPDATER] Up to date ({reason}{', ' + short_sha if short_sha else ''}).")

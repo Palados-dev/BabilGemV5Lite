@@ -179,7 +179,7 @@ import state
 from core.text_utils import group_text_lines, apply_smart_bg_filter
 from core.translation import google_js_translate, start_google, format_bracket_batch, parse_bracket_batch, translate_batch
 from core.local_llm_engine import is_local_engine_code
-from ui.logger import log_sys, log_ocr, log_trans
+from core.logger import log_sys, log_ocr, log_trans
 
 from core.window_utils import is_vn_active
 
@@ -879,7 +879,7 @@ def get_rapidocr_instance():
             _release_rapidocr_instance()
         import os
         from rapidocr_onnxruntime import RapidOCR
-        from ui.logger import log_sys
+        from core.logger import log_sys
         
         from config import get_writable_dir
         base_dir = get_writable_dir()
@@ -1188,14 +1188,9 @@ def draw_box_translate_frame(draw, img_w, img_h, border_color, box_style="Bracke
         draw.line([(img_w - 1, img_h - 1), (img_w - 1, img_h - 1 - c_len)], fill=rgb_color, width=c_w)
 
 def _build_inpaint_qfont(font_family, f_size, is_bold):
-    """Creates a configured QFont with pixel sizing and antialiasing."""
-    from PySide6.QtGui import QFont
-    font = QFont("Segoe UI" if font_family == "Default" else font_family)
-    font.setPixelSize(max(8, int(f_size)))
-    if is_bold:
-        font.setBold(True)
-    font.setStyleStrategy(QFont.PreferAntialias)
-    return font
+    """Creates a cached Pillow FreeType font configured with pixel sizing."""
+    from core.text_render import build_inpaint_font
+    return build_inpaint_font(font_family, f_size, is_bold)
 
 
 def _wrap_words_to_width(words, fm, max_width):
@@ -1291,9 +1286,9 @@ def _layout_fluid_split_blocks(
 ):
     """
     Groups OCR line slots into paragraphs and reflows translated words across slots
-    using QFontMetrics so lines never collide or overflow the region.
+    using Pillow font metrics so lines never collide or overflow the region.
     """
-    from PySide6.QtGui import QFontMetrics
+    from core.text_render import PilFontMetrics
 
     if not items:
         return []
@@ -1337,7 +1332,7 @@ def _layout_fluid_split_blocks(
 
     for f_size in range(init_f_size, 7, -1):
         font = _build_inpaint_qfont(font_family, f_size, is_bold)
-        fm = QFontMetrics(font, paint_device) if paint_device is not None else QFontMetrics(font)
+        fm = PilFontMetrics(font)
 
         para_data = []
         fits_w = True
@@ -1522,7 +1517,7 @@ def _layout_in_place_blocks(
     Places translated blocks near their original OCR slots while enforcing horizontal
     neighbor bounds, zero vertical overlap, and strict region containment.
     """
-    from PySide6.QtGui import QFontMetrics
+    from core.text_render import PilFontMetrics
 
     active_items = [it for it in items if it.get("tr_text")]
     if not active_items:
@@ -1590,7 +1585,7 @@ def _layout_in_place_blocks(
                 words = item["tr_text"].split()
 
                 font = _build_inpaint_qfont(font_family, f_size, is_bold)
-                fm = QFontMetrics(font, paint_device) if paint_device is not None else QFontMetrics(font)
+                fm = PilFontMetrics(font)
                 full_w = fm.horizontalAdvance(item["tr_text"])
                 avail_r = max(20, row_right_bound - raw_x)
 
@@ -1649,7 +1644,7 @@ def _layout_in_place_blocks(
             chosen = None
             for f_size in range(start_f, 7, -1):
                 font = _build_inpaint_qfont(font_family, f_size, is_bold)
-                fm = QFontMetrics(font, paint_device) if paint_device is not None else QFontMetrics(font)
+                fm = PilFontMetrics(font)
                 full_w = fm.horizontalAdvance(item["tr_text"])
                 avail_r = max(20, row_right_bound - raw_x)
 
@@ -1739,63 +1734,50 @@ def _layout_in_place_blocks(
 
 def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_blocks, text_groups):
     import state
-    from PySide6.QtGui import QImage, QPainter, QFont, QColor, QPen, QBrush, QPainterPath
-    from PySide6.QtCore import Qt
-    import numpy as np
-    from PIL import Image
-    from PIL.ImageQt import ImageQt
-    
-    img_w, img_h = img_pil.width, img_pil.height
-    
-    # Safely convert to QImage via ImageQt, ensuring RGBA8888 format
-    qimg = ImageQt(img_pil).copy()
-    if qimg.format() != QImage.Format_RGBA8888:
-        qimg = qimg.convertToFormat(QImage.Format_RGBA8888)
-        
-    p = QPainter(qimg)
-    p.setRenderHint(QPainter.Antialiasing)
-    
+    from PIL import ImageDraw
+    from core.text_render import (
+        PilFontMetrics,
+        build_inpaint_font,
+        draw_outlined_text,
+        parse_hex_rgba,
+    )
+
+    rgba_img = img_pil.convert("RGBA")
+    img_w, img_h = rgba_img.width, rgba_img.height
+    draw = ImageDraw.Draw(rgba_img)
+
     font_family = getattr(state, "text_font_family", "Default")
-    
+    is_bold = bool(getattr(state, "text_font_bold", False))
+
     if is_live_mode:
         font_size = getattr(state, "live_subtitle_font_size", 20)
     elif is_box_mode:
         font_size = 45
     else:
-        font_size = 28 # Default fallback, normally overridden in loop
-    
-    if font_family == "Default":
-        font = QFont("Segoe UI")
-    else:
-        font = QFont(font_family)
-    font.setPixelSize(font_size)
-    if getattr(state, "text_font_bold", False):
-        font.setBold(True)
-    font.setStyleStrategy(QFont.PreferAntialias)
-    p.setFont(font)
-    fm = p.fontMetrics()
-    
-    outline_enabled = getattr(state, "trans_font_stroke", True)
-    outline_width = getattr(state, "trans_stroke_width", 1)
-    outline_color = QColor(getattr(state, "trans_stroke_color", "#0a0a0a"))
-    text_color = QColor(getattr(state, "trans_text_color", "#ffffff"))
-    
-    pen = QPen(outline_color, outline_width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
-    brush = QBrush(text_color)
-    
+        font_size = 28
+
+    outline_enabled = bool(getattr(state, "trans_font_stroke", True))
+    outline_width = int(getattr(state, "trans_stroke_width", 1) or 1)
+    outline_rgba = parse_hex_rgba(getattr(state, "trans_stroke_color", "#0a0a0a"), (10, 10, 10, 255))
+    text_rgba = parse_hex_rgba(getattr(state, "trans_text_color", "#ffffff"), (255, 255, 255, 255))
+
     if is_live_mode or is_box_mode:
         merged_tr_text = " ".join([b.strip() for b in translated_blocks if b.strip()])
         if merged_tr_text:
             min_x, max_x = 25, img_w - 25
-            min_y, max_y = 15, img_h - 15
-            box_width = max_x - min_x
-            
+            box_width = max(20, max_x - min_x)
+
             wrapped_lines = []
+            px_size = max(10, int(round(font_size * 96.0 / 72.0)))
+            font = build_inpaint_font(font_family, px_size, is_bold)
+            fm = PilFontMetrics(font)
+            total_text_h = 0
+
             while font_size > 10:
-                font.setPointSize(font_size)
-                p.setFont(font)
-                fm = p.fontMetrics()
-                
+                px_size = max(10, int(round(font_size * 96.0 / 72.0)))
+                font = build_inpaint_font(font_family, px_size, is_bold)
+                fm = PilFontMetrics(font)
+
                 wrapped_lines = []
                 if getattr(state, "live_sub_tsuki_mode", False):
                     for b in translated_blocks:
@@ -1803,52 +1785,46 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
                             words = b.strip().split()
                             current_line = []
                             for word in words:
-                                test_line = ' '.join(current_line + [word]) if current_line else word
+                                test_line = " ".join(current_line + [word]) if current_line else word
                                 if fm.horizontalAdvance(test_line) <= box_width:
                                     current_line.append(word)
                                 else:
                                     if current_line:
-                                        wrapped_lines.append(' '.join(current_line))
+                                        wrapped_lines.append(" ".join(current_line))
                                         current_line = [word]
                                     else:
                                         wrapped_lines.append(word)
                             if current_line:
-                                wrapped_lines.append(' '.join(current_line))
+                                wrapped_lines.append(" ".join(current_line))
                 else:
                     words = merged_tr_text.split()
                     current_line = []
                     for word in words:
-                        test_line = ' '.join(current_line + [word]) if current_line else word
+                        test_line = " ".join(current_line + [word]) if current_line else word
                         if fm.horizontalAdvance(test_line) <= box_width:
                             current_line.append(word)
                         else:
                             if current_line:
-                                wrapped_lines.append(' '.join(current_line))
+                                wrapped_lines.append(" ".join(current_line))
                                 current_line = [word]
                             else:
                                 wrapped_lines.append(word)
                     if current_line:
-                        wrapped_lines.append(' '.join(current_line))
-                
+                        wrapped_lines.append(" ".join(current_line))
+
                 total_text_h = len(wrapped_lines) * (fm.height() + 4)
                 if total_text_h > (img_h - 20):
                     font_size -= 1
                 else:
                     break
-                    
+
             curr_y = max(10, (img_h - total_text_h) / 2) + fm.ascent()
             mid_x = (min_x + max_x) / 2
-            
+
             for line in wrapped_lines:
                 tw = fm.horizontalAdvance(line)
                 line_x = mid_x - (tw / 2)
-                
-                path = QPainterPath()
-                path.addText(line_x, curr_y, font, line)
-                if outline_enabled:
-                    p.strokePath(path, pen)
-                p.fillPath(path, brush)
-                
+                draw_outlined_text(draw, line_x, curr_y, line, font, text_rgba, outline_enabled, outline_width, outline_rgba)
                 curr_y += fm.height() + 4
     else:
         rendered_envelopes = []
@@ -1857,7 +1833,6 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
         is_dialogue_mode = (placement_mode == "Dialogue Box")
         is_auto_font = getattr(state, "inpaint_font_size_auto", True)
         user_font_size = int(getattr(state, "inpaint_font_size", 22) or 22)
-        is_bold = bool(getattr(state, "text_font_bold", False))
         stroke_pad = ((int(outline_width) + 1) // 2 + 1) if (outline_enabled and int(outline_width) > 0) else 0
         margin_x = max(4, stroke_pad + 1)
         margin_y = max(4, stroke_pad + 1)
@@ -1908,7 +1883,6 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
                 is_bold,
                 is_auto_font,
                 user_font_size,
-                paint_device=qimg,
             )
         else:
             layout_entries = _layout_in_place_blocks(
@@ -1922,22 +1896,14 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
                 is_auto_font,
                 user_font_size,
                 is_dialogue_mode=is_dialogue_mode,
-                paint_device=qimg,
             )
 
-        p.save()
-        p.setClipRect(0, 0, img_w, img_h)
         for f_size, rendered_lines, env in layout_entries:
             font = _build_inpaint_qfont(font_family, f_size, is_bold)
-            p.setFont(font)
-            fm = p.fontMetrics()
+            fm = PilFontMetrics(font)
             for line_x, line_top_y, line_text in rendered_lines:
                 baseline_y = line_top_y + fm.ascent()
-                path = QPainterPath()
-                path.addText(line_x, baseline_y, font, line_text)
-                if outline_enabled:
-                    p.strokePath(path, pen)
-                p.fillPath(path, brush)
+                draw_outlined_text(draw, line_x, baseline_y, line_text, font, text_rgba, outline_enabled, outline_width, outline_rgba)
 
             rendered_envelopes.append((
                 max(0, int(env[0])),
@@ -1945,15 +1911,10 @@ def draw_text_with_qpainter(img_pil, is_live_mode, is_box_mode, translated_block
                 min(img_w, int(env[2])),
                 min(img_h, int(env[3])),
             ))
-        p.restore()
 
         state.last_rendered_envelopes = rendered_envelopes
 
-    p.end()
-    
-    ptr = qimg.bits()
-    arr = np.frombuffer(ptr, np.uint8).copy().reshape((qimg.height(), qimg.width(), 4))
-    return Image.fromarray(arr, "RGBA")
+    return rgba_img
 
 def process_translation_overlay(original_img, ocr_data, translated_blocks=None):
     is_live_inpaint = getattr(state, "live_inpaint_mode", False)
@@ -2358,7 +2319,7 @@ def release_ocr_and_inpaint_vram():
     """
     import sys
     import state
-    from ui.logger import log_sys
+    from core.logger import log_sys
 
     with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
         # 1. Unload RapidOCR sessions and 2. Unload AI inpainting models
@@ -2435,24 +2396,21 @@ def render_text_to_luna_box(translated_text, seq_id=None):
 
 def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_font_size=None, detected_char_h=None):
     """
-    Renders translated text onto clean_img using QPainter.
+    Renders translated text onto clean_img using Pillow FreeType2.
     Positions text across the target dialogue region, dynamically scaling font size proportionally to detected character dimensions.
     """
-    from PySide6.QtGui import QImage, QPainter, QFont, QColor, QPen, QBrush, QPainterPath
-    from PySide6.QtCore import Qt
-    from PIL.ImageQt import ImageQt
-    from PIL import Image
+    from PIL import Image, ImageDraw
     import numpy as np
+    from core.text_render import (
+        PilFontMetrics,
+        build_inpaint_font,
+        draw_outlined_text,
+        parse_hex_rgba,
+    )
 
     img_h, img_w = clean_img_np.shape[:2]
-    img_pil = Image.fromarray(clean_img_np)
-    qimg = ImageQt(img_pil).copy()
-    if qimg.format() != QImage.Format_RGBA8888:
-        qimg = qimg.convertToFormat(QImage.Format_RGBA8888)
-
-    p = QPainter(qimg)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setRenderHint(QPainter.TextAntialiasing)
+    rgba_img = Image.fromarray(clean_img_np).convert("RGBA")
+    draw = ImageDraw.Draw(rgba_img)
 
     # 1. Dialogue Margins & Coordinates from verified OCR groups
     pad_left = 32
@@ -2491,12 +2449,8 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
 
     # 3. Typography setup
     font_family = getattr(state, "text_font_family", "Default")
-    font = QFont("Segoe UI" if font_family == "Default" else font_family)
-    if getattr(state, "text_font_bold", False):
-        font.setBold(True)
-    font.setStyleStrategy(QFont.PreferAntialias)
+    is_bold = bool(getattr(state, "text_font_bold", False))
 
-    # Calculate optimal font size:
     is_auto_font = getattr(state, "inpaint_font_size_auto", True)
     user_font_size = getattr(state, "inpaint_font_size", 22)
 
@@ -2505,7 +2459,6 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
     elif target_font_size and int(target_font_size) >= 12:
         target_size = int(target_font_size)
     elif char_h and char_h >= 14:
-        # Scale font size to match Latin uppercase glyph height with CJK characters.
         target_size = max(18, min(55, int(round(char_h * 0.95))))
     else:
         target_size = max(18, min(45, int(user_font_size)))
@@ -2513,28 +2466,30 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
     f_size = target_size
     words = tr_text.split()
     wrapped_lines = []
-
     min_allowed_size = 8
 
+    font = build_inpaint_font(font_family, f_size, is_bold)
+    fm = PilFontMetrics(font)
+    total_h = fm.height()
+
     while f_size >= min_allowed_size:
-        font.setPixelSize(f_size)
-        p.setFont(font)
-        fm = p.fontMetrics()
+        font = build_inpaint_font(font_family, f_size, is_bold)
+        fm = PilFontMetrics(font)
 
         wrapped_lines = []
         cur_line = []
         for word in words:
-            test = ' '.join(cur_line + [word]) if cur_line else word
+            test = " ".join(cur_line + [word]) if cur_line else word
             if fm.horizontalAdvance(test) <= box_width:
                 cur_line.append(word)
             else:
                 if cur_line:
-                    wrapped_lines.append(' '.join(cur_line))
+                    wrapped_lines.append(" ".join(cur_line))
                     cur_line = [word]
                 else:
                     wrapped_lines.append(word)
         if cur_line:
-            wrapped_lines.append(' '.join(cur_line))
+            wrapped_lines.append(" ".join(cur_line))
 
         line_spacing = max(3, int(fm.height() * 0.15))
         total_h = len(wrapped_lines) * fm.height() + max(0, len(wrapped_lines) - 1) * line_spacing
@@ -2546,18 +2501,12 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
         else:
             break
 
-    # Only reflect dynamically computed font size to UI if auto font scaling is enabled
+    # Reflect dynamically computed font size to backend app proxy when auto font scaling is enabled.
     if is_auto_font and f_size and f_size >= 12 and getattr(state, "inpaint_font_size", None) != f_size:
         state.inpaint_font_size = f_size
-        if getattr(state, "app_instance", None) and hasattr(state.app_instance, "inpaint_font_spin"):
-            def _update_spin(sz=f_size):
-                try:
-                    state.app_instance.inpaint_font_spin.blockSignals(True)
-                    state.app_instance.inpaint_font_spin.setValue(sz)
-                    state.app_instance.inpaint_font_spin.blockSignals(False)
-                except Exception:
-                    pass
-            state.ui_queue.put(_update_spin)
+        app_inst = getattr(state, "app_instance", None)
+        if app_inst is not None and hasattr(app_inst, "notify_inpaint_font_size"):
+            state.ui_queue.put(lambda sz=f_size, inst=app_inst: inst.notify_inpaint_font_size(sz))
 
     # Determine vertical position: center vertically for 3+ lines; preserve top alignment for 1-2 lines.
     if len(wrapped_lines) <= 2:
@@ -2566,63 +2515,29 @@ def draw_lunahook_inpaint_text(clean_img_np, tr_text, text_groups=None, target_f
         opt_pad_top = max(8, min(pad_top, int((img_h - total_h) / 2)))
 
     # 4. Render text with high contrast stroke
-    outline_enabled = getattr(state, "trans_font_stroke", True)
-    outline_width = getattr(state, "trans_stroke_width", 2)
-    outline_color = QColor(getattr(state, "trans_stroke_color", "#0a0a0a"))
-    text_color = QColor(getattr(state, "trans_text_color", "#ffffff"))
+    outline_enabled = bool(getattr(state, "trans_font_stroke", True))
+    outline_width = int(getattr(state, "trans_stroke_width", 2) or 2)
+    outline_rgba = parse_hex_rgba(getattr(state, "trans_stroke_color", "#0a0a0a"), (10, 10, 10, 255))
+    text_rgba = parse_hex_rgba(getattr(state, "trans_text_color", "#ffffff"), (255, 255, 255, 255))
 
-    pen = QPen(outline_color, outline_width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
-    brush = QBrush(text_color)
-
-    font.setPixelSize(f_size)
-    p.setFont(font)
-    fm = p.fontMetrics()
+    font = build_inpaint_font(font_family, f_size, is_bold)
+    fm = PilFontMetrics(font)
     line_spacing = max(3, int(fm.height() * 0.15))
     opt_pad_top = max(4, min(opt_pad_top, max(4, img_h - total_h - fm.descent() - 4)))
 
     curr_y = opt_pad_top + fm.ascent()
     max_line_w = 0
-    p.save()
-    p.setClipRect(0, 0, img_w, img_h)
     for line in wrapped_lines:
         lw = fm.horizontalAdvance(line)
         if lw > max_line_w:
             max_line_w = lw
-        path = QPainterPath()
-        path.addText(pad_left, curr_y, font, line)
-        if outline_enabled:
-            p.strokePath(path, pen)
-        p.fillPath(path, brush)
+        draw_outlined_text(draw, pad_left, curr_y, line, font, text_rgba, outline_enabled, outline_width, outline_rgba)
         curr_y += fm.height() + line_spacing
-    p.restore()
-
-    p.end()
-
-    # Calculate active horizontal and vertical dialogue band bounded strictly to text lines and rendered words
-    # Non-text areas (character limbs, hands, background artwork, sprites) remain completely transparent
-    if all_boxes:
-        orig_min_y = min(min(b[0][0][1], b[0][1][1]) for b in all_boxes)
-        orig_max_y = max(max(b[0][2][1], b[0][3][1]) for b in all_boxes)
-        orig_min_x = min(min(b[0][0][0], b[0][3][0]) for b in all_boxes)
-        orig_max_x = max(max(b[0][1][0], b[0][2][0]) for b in all_boxes)
-    else:
-        orig_min_y = pad_top
-        orig_max_y = pad_top + char_h
-        orig_min_x = pad_left
-        orig_max_x = pad_left + max_line_w
-
-    pad_y = max(6, int(char_h * 0.2))
-    pad_x = 12
-    trans_min_y = opt_pad_top
-    trans_max_y = opt_pad_top + total_h
-    trans_min_x = pad_left
-    trans_max_x = pad_left + max_line_w
 
     # Render target inpaint area without dynamic resizing.
     envelope = (0, 0, img_w, img_h)
 
-    ptr = qimg.bits()
-    arr = np.frombuffer(ptr, np.uint8).copy().reshape((qimg.height(), qimg.width(), 4))
+    arr = np.array(rgba_img, dtype=np.uint8)
     arr[:, :, 3] = 255
 
     res_pil = Image.fromarray(arr, "RGBA")

@@ -7,6 +7,7 @@ app_instance = None
 out_instance = None
 overlay_instance = None
 live_inpaint_instance = None
+ui_process_pid = 0
 
 region_lock = True
 input_locked = False
@@ -22,6 +23,8 @@ theme_branch = "dark"
 theme_preset = "default_dark"
 custom_dark_colors = {}
 custom_light_colors = {}
+saved_custom_themes = []
+theme_auto_harmony = True
 ocr_engine = "rapidocr"  # Always rapidocr / PP-OCR
 ocr_model_tier = "medium"  # "medium", "small", "tiny"
 last_translate_time = 0.0

@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-from ui.logger import log_sys
+from core.logger import log_sys
 
 _LAMA_INPUT_SIZE = 512
 _THREAD_PRIORITY_BELOW_NORMAL = -1

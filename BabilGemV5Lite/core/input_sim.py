@@ -3,7 +3,7 @@ import time
 import keyboard
 import threading
 import state
-from ui.logger import log_sys
+from core.logger import log_sys
 from locales import tr
 
 # ================= 0. DIRECT INPUT FOR GAMES =================
@@ -374,7 +374,7 @@ def _do_word_translate(word, req_seq=None):
                     if req_seq != _word_translate_seq:
                         return
             try:
-                from ui.logger import log_trans
+                from core.logger import log_trans
                 log_trans(f"[Target Word] [{query_word}] -> {translated}")
             except Exception:
                 pass

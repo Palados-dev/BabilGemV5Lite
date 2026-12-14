@@ -31,7 +31,7 @@ import psutil
 
 import state
 import config
-from ui.logger import log_sys, log_trans
+from core.logger import log_sys, log_trans
 
 LUNA_RELEASE_ZIP_URL = "https://github.com/HIllya51/LunaTranslator/releases/download/v12.1.2.12/LunaTranslator_x64.zip"
 
