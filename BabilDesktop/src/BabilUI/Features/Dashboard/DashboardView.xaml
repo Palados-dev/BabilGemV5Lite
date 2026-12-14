@@ -80,17 +80,23 @@
         </Style>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="24,20,24,24">
-            <!-- Clean Header (matching Python Dashboard) -->
-            <StackPanel Margin="0,0,0,18">
-                <TextBlock Text="{Binding NavItem.GroupTitle}" Style="{StaticResource NavGroupHeaderTextStyle}" Margin="0,0,0,4" />
-                <TextBlock Text="{Binding [dash_title], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource PageTitleTextStyle}" />
-                <TextBlock Text="{Binding NavItem.Tooltip}" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,0" />
-            </StackPanel>
+    <Grid Margin="24,18,24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="150" />
+        </Grid.RowDefinitions>
 
-            <!-- Row 1: 4 Hero KPI Cards -->
-            <UniformGrid Columns="4" Margin="0,0,0,14">
+        <!-- Clean Header (matching Python Dashboard) -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock Text="{Binding NavItem.GroupTitle}" Style="{StaticResource NavGroupHeaderTextStyle}" Margin="0,0,0,4" />
+            <TextBlock Text="{Binding [dash_title], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource PageTitleTextStyle}" />
+            <TextBlock Text="{Binding NavItem.Tooltip}" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,0" />
+        </StackPanel>
+
+        <!-- Row 1: 4 Hero KPI Cards -->
+        <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,12">
                 <!-- 1. Engine Card (un-nested buttons for clean hover & hit-testing) -->
                 <Border Style="{StaticResource CardBorderStyle}"
                         Padding="0"
@@ -335,7 +341,7 @@
             </UniformGrid>
 
             <!-- Row 2: Profile Management + Quick Mode Toggles -->
-            <Grid Margin="0,0,0,14">
+            <Grid Grid.Row="2" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1*" />
                     <ColumnDefinition Width="12" />
@@ -455,7 +461,7 @@
             </Grid>
 
             <!-- Row 3: Selectable & Copyable System Events Mini-Log -->
-            <Border Style="{StaticResource CardBorderStyle}" MinHeight="220">
+            <Border Grid.Row="3" Style="{StaticResource CardBorderStyle}" MinHeight="150">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -495,9 +501,7 @@
                             BorderBrush="{DynamicResource ThemeBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="8"
-                            Padding="8"
-                            MinHeight="180"
-                            MaxHeight="340">
+                            Padding="8">
                         <Grid>
                             <ListBox x:Name="RecentLogsList"
                                      ItemsSource="{Binding RecentLogs}"
@@ -566,6 +570,5 @@
                     </Border>
                 </Grid>
             </Border>
-        </StackPanel>
-    </ScrollViewer>
+    </Grid>
 </UserControl>

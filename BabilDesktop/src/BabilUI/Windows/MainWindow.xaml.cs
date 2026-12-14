@@ -24,6 +24,13 @@ public partial class MainWindow : Window
         _host = host;
 
         InitializeComponent();
+        Rect workArea = SystemParameters.WorkArea;
+        if (workArea.Width > 0 && workArea.Height > 0)
+        {
+            Width = Math.Min(Width, Math.Max(MinWidth, workArea.Width - 40));
+            Height = Math.Min(Height, Math.Max(MinHeight, workArea.Height - 40));
+        }
+
         ViewModel = new MainShellViewModel(store, host);
         DataContext = ViewModel;
 
