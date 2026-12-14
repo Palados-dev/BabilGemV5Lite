@@ -356,10 +356,10 @@ def take_dual_screenshot():
 
             if is_cg:
                 # CG Mode: Save raw image without overlay processing when text count is below threshold.
-                cg_fmt = getattr(state, "screenshot_cg_format", "webp_lossless")
+                cg_fmt = getattr(state, "screenshot_cg_format", "jpg")
                 fmt_key = cg_fmt
                 is_lossless = fmt_key in ("webp_lossless", "png", "jxl_lossless", "avif_lossless")
-                quality = 100 if is_lossless else getattr(state, "screenshot_cg_quality", 90)
+                quality = 100 if is_lossless else getattr(state, "screenshot_cg_quality", 95)
                 ext = FMT_EXT_MAP.get(fmt_key, "webp")
                 
                 raw_path = os.path.join(raw_dir, f"{safe_title}_raw_{timestamp}.{ext}")
@@ -472,7 +472,7 @@ def take_dual_screenshot():
                     except Exception as e:
                         log_sys(f"[WARN] [Screenshot] Upscale failed: {e}")
                 
-                fmt_key = getattr(state, "screenshot_format", "webp_lossy")
+                fmt_key = getattr(state, "screenshot_format", "jpg")
                 quality = getattr(state, "screenshot_quality", 95)
                 ext = FMT_EXT_MAP.get(fmt_key, "webp")
 

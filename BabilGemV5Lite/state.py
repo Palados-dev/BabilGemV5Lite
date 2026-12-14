@@ -115,11 +115,11 @@ rapidocr_fast_mode = True
 smart_bg_filter_enabled = True
 filter_vertical_signs = True
 
-screenshot_format = "webp_lossy"
+screenshot_format = "jpg"
 screenshot_quality = 95
 screenshot_cg_mode_enabled = True
-screenshot_cg_format = "webp_lossless"
-screenshot_cg_quality = 90
+screenshot_cg_format = "jpg"
+screenshot_cg_quality = 95
 screenshot_cg_min_chars = 10
 screenshot_save_dir = ""
 screenshot_raw_save_dir = ""
