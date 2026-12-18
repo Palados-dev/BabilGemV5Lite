@@ -198,6 +198,8 @@ class LocalLLMEngine:
         self._lock = threading.RLock()
         self._cache = OrderedDict()
         self._max_cache_size = 300
+        self._profile_inference = False
+        self.last_inference_metrics = None
 
     def get_active_model_path(self, model_name=None):
         """
@@ -238,7 +240,18 @@ class LocalLLMEngine:
     def get_loaded_model_name(self):
         return self._current_model_name if getattr(self, "_model", None) is not None else ""
 
-    def load_model(self, model_name_or_path=None, n_gpu_layers=None, n_ctx=1024):
+    def _is_same_loaded_model(self, target_model: str) -> bool:
+        """Returns True if target_model refers to the currently loaded model name or path."""
+        if not target_model or not self._current_model_name:
+            return False
+        target_low = str(target_model).strip().lower()
+        if self._current_model_name.lower() == target_low:
+            return True
+        if self._current_model_path and self._current_model_path.lower() == target_low:
+            return True
+        return os.path.basename(target_low) == self._current_model_name.lower()
+
+    def load_model(self, model_name_or_path=None, n_gpu_layers=None, n_ctx=1024, flash_attn=None):
         """
         Loads GGUF model into VRAM via Vulkan backend.
         """
@@ -291,25 +304,24 @@ class LocalLLMEngine:
             state.local_vram_status = "loading"
 
             check_and_repair_gguf_eos(model_path)
+            llama_kwargs = {
+                "model_path": model_path,
+                "n_gpu_layers": layers,
+                "n_ctx": n_ctx,
+                "verbose": False,
+            }
+            if flash_attn is not None:
+                llama_kwargs["flash_attn"] = bool(flash_attn)
+
             t0 = time.time()
             try:
-                new_model = llama_mod.Llama(
-                    model_path=model_path,
-                    n_gpu_layers=layers,
-                    n_ctx=n_ctx,
-                    verbose=False
-                )
+                new_model = llama_mod.Llama(**llama_kwargs)
             except Exception as e:
                 if self._loaded_models:
                     log_sys(f"[WARN] [LocalLLM] Load failed with cached models active ({e}); purging cache and retrying...")
                     self.unload_model()
                     try:
-                        new_model = llama_mod.Llama(
-                            model_path=model_path,
-                            n_gpu_layers=layers,
-                            n_ctx=n_ctx,
-                            verbose=False
-                        )
+                        new_model = llama_mod.Llama(**llama_kwargs)
                     except Exception as retry_err:
                         log_sys(f"[ERROR] [LocalLLM] Failed to load model {base_name}: {retry_err}")
                         state.local_vram_status = "error"
@@ -441,6 +453,136 @@ class LocalLLMEngine:
 
         return text
 
+    def _execute_inference(self, mode: str, **kwargs):
+        """Executes chat or raw completion, collecting streaming TTFT/ITL/llama_perf metrics when profiling is enabled."""
+        if not getattr(self, "_profile_inference", False):
+            if mode == "chat":
+                res = self._model.create_chat_completion(**kwargs)
+                return res["choices"][0]["message"]["content"], {}
+            res = self._model(**kwargs)
+            return res["choices"][0]["text"], {}
+
+        llama_mod = get_llama_cpp()
+        ctx_ptr = getattr(getattr(self._model, "_ctx", None), "ctx", None)
+        if llama_mod is not None and ctx_ptr is not None and hasattr(llama_mod, "llama_perf_context_reset"):
+            try:
+                llama_mod.llama_perf_context_reset(ctx_ptr)
+            except Exception:
+                pass
+
+        stream_kwargs = dict(kwargs)
+        stream_kwargs["stream"] = True
+
+        t_start = time.perf_counter()
+        t_first_token = None
+        token_times = []
+        chunks = []
+        finish_reason = ""
+
+        if mode == "chat":
+            stream_iter = self._model.create_chat_completion(**stream_kwargs)
+        else:
+            stream_iter = self._model(**stream_kwargs)
+
+        for chunk in stream_iter:
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue
+            ch0 = choices[0]
+            if mode == "chat":
+                piece = (ch0.get("delta") or {}).get("content")
+            else:
+                piece = ch0.get("text")
+            if piece:
+                now = time.perf_counter()
+                if t_first_token is None:
+                    t_first_token = now
+                token_times.append(now)
+                chunks.append(piece)
+            fr = ch0.get("finish_reason")
+            if fr:
+                finish_reason = str(fr)
+
+        t_end = time.perf_counter()
+        raw_text = "".join(chunks)
+
+        wall_ms = (t_end - t_start) * 1000.0
+        ttft_ms = ((t_first_token - t_start) * 1000.0) if t_first_token is not None else wall_ms
+        decode_wall_ms = ((t_end - t_first_token) * 1000.0) if t_first_token is not None else 0.0
+
+        itls = [(token_times[i] - token_times[i - 1]) * 1000.0 for i in range(1, len(token_times))]
+        if itls:
+            sorted_itls = sorted(itls)
+            itl_avg_ms = sum(itls) / len(itls)
+            itl_p50_ms = sorted_itls[len(sorted_itls) // 2]
+            p95_idx = min(len(sorted_itls) - 1, int(0.95 * (len(sorted_itls) - 1)))
+            itl_p95_ms = sorted_itls[p95_idx]
+            itl_max_ms = sorted_itls[-1]
+        else:
+            itl_avg_ms = 0.0
+            itl_p50_ms = 0.0
+            itl_p95_ms = 0.0
+            itl_max_ms = 0.0
+
+        perf_data = {}
+        if llama_mod is not None and ctx_ptr is not None and hasattr(llama_mod, "llama_perf_context"):
+            try:
+                perf = llama_mod.llama_perf_context(ctx_ptr)
+                perf_data = {
+                    "t_load_ms": float(perf.t_load_ms),
+                    "t_p_eval_ms": float(perf.t_p_eval_ms),
+                    "t_eval_ms": float(perf.t_eval_ms),
+                    "n_p_eval": int(perf.n_p_eval),
+                    "n_eval": int(perf.n_eval),
+                    "n_reused": int(perf.n_reused),
+                    "n_reallocs_same": int(perf.n_reallocs_same),
+                    "n_reallocs_diff": int(perf.n_reallocs_diff),
+                }
+            except Exception:
+                perf_data = {}
+
+        n_p_eval = perf_data.get("n_p_eval", 0)
+        t_p_eval_ms = perf_data.get("t_p_eval_ms", 0.0)
+        n_eval = perf_data.get("n_eval", len(token_times))
+        t_eval_ms = perf_data.get("t_eval_ms", decode_wall_ms)
+
+        pp_tok_s = (n_p_eval / (t_p_eval_ms / 1000.0)) if t_p_eval_ms > 0 else 0.0
+        if t_eval_ms > 0 and n_eval > 0:
+            tg_tok_s = n_eval / (t_eval_ms / 1000.0)
+        elif decode_wall_ms > 0 and len(token_times) > 0:
+            tg_tok_s = len(token_times) / (decode_wall_ms / 1000.0)
+        else:
+            tg_tok_s = 0.0
+        eff_tok_s = (n_eval / (wall_ms / 1000.0)) if (wall_ms > 0 and n_eval > 0) else 0.0
+        overhead_ms = max(0.0, wall_ms - (t_p_eval_ms + t_eval_ms)) if perf_data else 0.0
+
+        metrics = {
+            "wall_ms": wall_ms,
+            "ttft_ms": ttft_ms,
+            "decode_wall_ms": decode_wall_ms,
+            "prompt_tokens": n_p_eval,
+            "pp_eval_ms": t_p_eval_ms,
+            "pp_tok_s": pp_tok_s,
+            "gen_tokens": n_eval,
+            "tg_eval_ms": t_eval_ms,
+            "tg_tok_s": tg_tok_s,
+            "eff_tok_s": eff_tok_s,
+            "stream_chunks": len(token_times),
+            "itl_avg_ms": itl_avg_ms,
+            "itl_p50_ms": itl_p50_ms,
+            "itl_p95_ms": itl_p95_ms,
+            "itl_max_ms": itl_max_ms,
+            "overhead_ms": overhead_ms,
+            "finish_reason": finish_reason,
+            "t_load_ms": perf_data.get("t_load_ms", 0.0),
+            "graphs_reused": perf_data.get("n_reused", 0),
+            "graph_reallocs_same": perf_data.get("n_reallocs_same", 0),
+            "graph_reallocs_diff": perf_data.get("n_reallocs_diff", 0),
+            "inference_mode": mode,
+            "max_tokens": int(kwargs.get("max_tokens") or 0),
+        }
+        return raw_text, metrics
+
     def _run_hy_mt_inference(self, user_prompt: str, family: str, max_tokens: int = 512) -> str:
         """Runs Hy-MT inference via embedded chat_template when present to avoid double BOS."""
         if family == "hy_mt_7b":
@@ -458,7 +600,8 @@ class LocalLLMEngine:
 
         has_chat_template = bool((getattr(self._model, "metadata", None) or {}).get("tokenizer.chat_template"))
         if has_chat_template and hasattr(self._model, "create_chat_completion"):
-            chat_res = self._model.create_chat_completion(
+            text, metrics = self._execute_inference(
+                "chat",
                 messages=[{"role": "user", "content": user_prompt}],
                 max_tokens=max_tokens,
                 temperature=0.1,
@@ -467,10 +610,14 @@ class LocalLLMEngine:
                 repeat_penalty=1.05,
                 stop=stops,
             )
-            return chat_res["choices"][0]["message"]["content"]
+            if metrics:
+                metrics["used_chat_template"] = True
+                self.last_inference_metrics = metrics
+            return text
 
-        out = self._model(
-            raw_prompt,
+        text, metrics = self._execute_inference(
+            "completion",
+            prompt=raw_prompt,
             max_tokens=max_tokens,
             temperature=0.1,
             top_p=0.6,
@@ -478,7 +625,10 @@ class LocalLLMEngine:
             repeat_penalty=1.05,
             stop=stops,
         )
-        return out["choices"][0]["text"]
+        if metrics:
+            metrics["used_chat_template"] = False
+            self.last_inference_metrics = metrics
+        return text
 
     def translate(self, text: str, src_lang: str = "auto", target_lang: str = "tr", model_name: str = None) -> str:
         """
@@ -497,7 +647,7 @@ class LocalLLMEngine:
 
         with self._lock:
             # If a specific model was requested and differs from loaded model, switch it
-            if target_model and self._current_model_name and self._current_model_name.lower() != target_model.lower():
+            if target_model and self._current_model_name and not self._is_same_loaded_model(target_model):
                 self.load_model(target_model)
 
             # Ensure model is loaded
@@ -507,11 +657,13 @@ class LocalLLMEngine:
 
         family = self.detect_model_family()
         with self._lock:
+            self.last_inference_metrics = None
             try:
+                metrics = {}
                 if family in ("hy_mt_1_8b", "hy_mt_7b"):
                     user_prompt = _build_hy_mt_user_prompt(clean_src, sl, tl, tl_full, is_batch=False)
                     res_raw = self._run_hy_mt_inference(user_prompt, family, max_tokens=512)
-                    translated = self._clean_output(res_raw)
+                    metrics = dict(self.last_inference_metrics or {})
 
                 elif family == "plamo3":
                     # Raw PFML3 completion prompt (llama.cpp prepends <|plamo:bos|> automatically)
@@ -526,14 +678,15 @@ class LocalLLMEngine:
                         f"{input_part}"
                         f"<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>{plamo_tl}<|plamo:msg|>"
                     )
-                    out = self._model(
-                        prompt,
+                    res_raw, metrics = self._execute_inference(
+                        "completion",
+                        prompt=prompt,
                         max_tokens=512,
                         temperature=0.0,
-                        stop=["<|plamo:tag|>", "<|plamo:bos|>", "<|plamo:eos|>"]
+                        stop=["<|plamo:tag|>", "<|plamo:bos|>", "<|plamo:eos|>"],
                     )
-                    res_raw = out["choices"][0]["text"]
-                    translated = self._clean_output(res_raw)
+                    if metrics:
+                        metrics["used_chat_template"] = False
 
                 elif family == "qwen":
                     # ChatML prompt with empty <think> block to disable Qwen3/3.5 reasoning
@@ -550,15 +703,16 @@ class LocalLLMEngine:
                         f"<|im_start|>user\n{clean_src}<|im_end|>\n"
                         f"<|im_start|>assistant\n<think>\n\n</think>\n\n"
                     )
-                    out = self._model(
-                        prompt,
+                    res_raw, metrics = self._execute_inference(
+                        "completion",
+                        prompt=prompt,
                         max_tokens=512,
                         temperature=0.1,
                         top_p=0.9,
-                        stop=["<|im_end|>", "<|endoftext|>", "<|im_start|>"]
+                        stop=["<|im_end|>", "<|endoftext|>", "<|im_start|>"],
                     )
-                    res_raw = out["choices"][0]["text"]
-                    translated = self._clean_output(res_raw)
+                    if metrics:
+                        metrics["used_chat_template"] = False
 
                 elif family == "gemma":
                     tag_rule = (
@@ -577,20 +731,43 @@ class LocalLLMEngine:
                         },
                         {"role": "user", "content": clean_src}
                     ]
-                    chat_res = self._model.create_chat_completion(
+                    res_raw, metrics = self._execute_inference(
+                        "chat",
                         messages=messages,
                         max_tokens=512,
                         temperature=0.1,
-                        top_p=0.9
+                        top_p=0.9,
                     )
-                    res_raw = chat_res["choices"][0]["message"]["content"]
-                    translated = self._clean_output(res_raw)
+                    if metrics:
+                        metrics["used_chat_template"] = True
 
                 else:
                     # Fallback general prompt
                     prompt = f"Translate the following text into {tl_full}. Output only translation:\n\n{clean_src}\n\nTranslation:"
-                    out = self._model(prompt, max_tokens=512, temperature=0.1, stop=["\n\n"])
-                    translated = self._clean_output(out["choices"][0]["text"])
+                    res_raw, metrics = self._execute_inference(
+                        "completion",
+                        prompt=prompt,
+                        max_tokens=512,
+                        temperature=0.1,
+                        stop=["\n\n"],
+                    )
+                    if metrics:
+                        metrics["used_chat_template"] = False
+
+                t_clean_start = time.perf_counter()
+                translated = self._clean_output(res_raw)
+                clean_time_ms = (time.perf_counter() - t_clean_start) * 1000.0
+
+                if getattr(self, "_profile_inference", False):
+                    raw_stripped_len = len((res_raw or "").strip())
+                    metrics["family"] = family
+                    metrics["clean_time_ms"] = clean_time_ms
+                    metrics["raw_chars"] = len(res_raw or "")
+                    metrics["clean_chars"] = len(translated or "")
+                    metrics["stripped_chars"] = max(0, raw_stripped_len - len(translated or ""))
+                    self.last_inference_metrics = metrics
+                else:
+                    self.last_inference_metrics = None
 
                 return translated
 
@@ -632,7 +809,7 @@ class LocalLLMEngine:
             
             with self._lock:
                 target_model = model_name or getattr(state, "local_active_model", "")
-                if target_model and self._current_model_name and self._current_model_name.lower() != target_model.lower():
+                if target_model and self._current_model_name and not self._is_same_loaded_model(target_model):
                     self.load_model(target_model)
                 if self._model is None:
                     if not self.load_model(target_model):
