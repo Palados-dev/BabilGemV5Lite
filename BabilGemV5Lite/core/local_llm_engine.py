@@ -300,7 +300,11 @@ class LocalLLMEngine:
 
             layers = n_gpu_layers if n_gpu_layers is not None else getattr(state, "local_gpu_layers", -1)
             layers_info = "All (100% GPU Offload)" if layers in (-1, None) else f"{layers} Layers"
-            log_sys(f"[INFO] [LocalLLM] Loading {base_name} to Vulkan GPU (Layers: {layers_info}, n_ctx={n_ctx})...")
+            use_fa = True if flash_attn is None else bool(flash_attn)
+            log_sys(
+                f"[INFO] [LocalLLM] Loading {base_name} to Vulkan GPU "
+                f"(Layers: {layers_info}, n_ctx={n_ctx}, flash_attn={use_fa})..."
+            )
             state.local_vram_status = "loading"
 
             check_and_repair_gguf_eos(model_path)
@@ -308,28 +312,42 @@ class LocalLLMEngine:
                 "model_path": model_path,
                 "n_gpu_layers": layers,
                 "n_ctx": n_ctx,
+                "flash_attn": use_fa,
                 "verbose": False,
             }
-            if flash_attn is not None:
-                llama_kwargs["flash_attn"] = bool(flash_attn)
 
             t0 = time.time()
+            new_model = None
+            last_err = None
             try:
                 new_model = llama_mod.Llama(**llama_kwargs)
             except Exception as e:
+                last_err = e
                 if self._loaded_models:
                     log_sys(f"[WARN] [LocalLLM] Load failed with cached models active ({e}); purging cache and retrying...")
                     self.unload_model()
                     try:
                         new_model = llama_mod.Llama(**llama_kwargs)
+                        last_err = None
                     except Exception as retry_err:
-                        log_sys(f"[ERROR] [LocalLLM] Failed to load model {base_name}: {retry_err}")
-                        state.local_vram_status = "error"
-                        return False
-                else:
-                    log_sys(f"[ERROR] [LocalLLM] Failed to load model {base_name}: {e}")
-                    state.local_vram_status = "error"
-                    return False
+                        last_err = retry_err
+
+                if new_model is None and llama_kwargs.get("flash_attn"):
+                    log_sys(
+                        f"[WARN] [LocalLLM] Load with flash_attn=True failed for {base_name} ({last_err}); "
+                        "retrying with flash_attn=False..."
+                    )
+                    llama_kwargs["flash_attn"] = False
+                    try:
+                        new_model = llama_mod.Llama(**llama_kwargs)
+                        last_err = None
+                    except Exception as fa_err:
+                        last_err = fa_err
+
+            if new_model is None:
+                log_sys(f"[ERROR] [LocalLLM] Failed to load model {base_name}: {last_err}")
+                state.local_vram_status = "error"
+                return False
 
             eog_tokens = set()
             family = self.detect_model_family(base_name)
