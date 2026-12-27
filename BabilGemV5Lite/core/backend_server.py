@@ -61,6 +61,8 @@ class BackendServer:
         "models.scan",
         "models.delete",
         "models.load_active",
+        "quickmt.scan",
+        "quickmt.delete",
         "vram.purge_all",
         "vram.unload_local_llm",
         "vram.toggle_local_llm",
@@ -152,6 +154,7 @@ class BackendServer:
             return
 
         state.shutdown_event.clear()
+        state.target_word_block_paused = False
         _disable_opencv_opencl()
 
         self.bus.subscribe(self._on_bus_event)
@@ -326,11 +329,22 @@ class BackendServer:
         except Exception:
             pass
 
+        quickmt_catalog = {}
+        quickmt_installed = []
+        try:
+            from core.quickmt_engine import get_quickmt_catalog_payload, scan_quickmt_models
+            quickmt_catalog = get_quickmt_catalog_payload()
+            quickmt_installed = scan_quickmt_models()
+        except Exception:
+            pass
+
         return {
             "pid": os.getpid(),
             "config": config.build_config_dict(),
             "telemetry": self.app_proxy.build_telemetry_payload(),
             "supported_models": SUPPORTED_MODELS,
+            "quickmt_catalog": quickmt_catalog,
+            "quickmt_installed": quickmt_installed,
             "theme_presets": theme.THEME_PRESETS,
             "theme_tokens": list(theme.TOKEN_KEYS),
             "upscale_catalog": upscale_catalog,
@@ -434,6 +448,7 @@ class BackendServer:
             "keybind.start_capture": self._cmd_keybind_start_capture,
             "keybind.cancel_capture": self._cmd_keybind_cancel_capture,
             "input.toggle_lock": self._cmd_input_toggle_lock,
+            "input.set_target_word_pause": self._cmd_input_set_target_word_pause,
             "ocr.translate_now": self._cmd_ocr_translate_now,
             "ocr.hide_overlay": self._cmd_ocr_hide_overlay,
             "ocr.toggle_tier": self._cmd_ocr_toggle_tier,
@@ -446,7 +461,13 @@ class BackendServer:
             "models.download_start": self._cmd_models_download_start,
             "models.download_cancel": self._cmd_models_download_cancel,
             "models.delete": self._cmd_models_delete,
+            "models.remove_custom": self._cmd_models_remove_custom,
             "models.load_active": self._cmd_models_load_active,
+            "quickmt.catalog": self._cmd_quickmt_catalog,
+            "quickmt.scan": self._cmd_quickmt_scan,
+            "quickmt.download_start": self._cmd_quickmt_download_start,
+            "quickmt.download_cancel": self._cmd_quickmt_download_cancel,
+            "quickmt.delete": self._cmd_quickmt_delete,
             "lunahook.install": self._cmd_lunahook_install,
             "lunahook.list_processes": self._cmd_lunahook_list_processes,
             "lunahook.launch_and_attach": self._cmd_lunahook_launch_and_attach,
@@ -889,6 +910,15 @@ class BackendServer:
         locked = actions_service.toggle_input_lock()
         return {"input_locked": bool(locked)}
 
+    def _cmd_input_set_target_word_pause(self, params):
+        import core.input_sim as input_sim
+
+        paused = input_sim.set_target_word_block_paused(bool(params.get("paused", False)))
+        return {
+            "paused": paused,
+            "target_word_block_keyboard": bool(getattr(state, "target_word_block_keyboard", False)),
+        }
+
     def _cmd_ocr_translate_now(self, _params):
         import core.ocr_engine as ocr_eng
         ocr_eng.translate_now()
@@ -952,16 +982,40 @@ class BackendServer:
         from core.model_manager import scan_local_models, SUPPORTED_MODELS
         directory = params.get("directory") or getattr(state, "local_models_dir", "")
         found = scan_local_models(directory=directory)
-        return {"models": found, "supported": SUPPORTED_MODELS}
+        return {
+            "models": found,
+            "supported": SUPPORTED_MODELS,
+            "custom_models": list(getattr(state, "custom_local_models", [])),
+        }
 
     def _cmd_models_download_start(self, params):
-        from core.model_manager import ModelDownloadTask
+        from core.model_manager import (
+            ModelDownloadTask,
+            SUPPORTED_MODELS,
+            find_custom_model_url,
+            find_model_path,
+            is_builtin_model,
+            upsert_custom_local_model,
+        )
         model_key = str(params.get("model_key", "")).strip()
         if not model_key:
             raise ValueError("Missing 'model_key'.")
         dest_dir = params.get("destination_dir") or getattr(state, "local_models_dir", "")
-        custom_url = params.get("custom_url")
-        custom_filename = params.get("custom_filename")
+        custom_url = str(params.get("custom_url") or "").strip() or None
+        custom_filename = str(params.get("custom_filename") or "").strip() or None
+
+        is_custom = model_key not in SUPPORTED_MODELS and not is_builtin_model(custom_filename or model_key)
+        resolved_url = custom_url
+        if is_custom and not resolved_url:
+            resolved_url = find_custom_model_url(custom_filename or model_key) or None
+        resolved_filename = custom_filename or (
+            resolved_url.split("?")[0].split("/")[-1] if is_custom and resolved_url else model_key
+        )
+
+        if is_custom and resolved_url and resolved_filename.lower().endswith(".gguf"):
+            upsert_custom_local_model(resolved_filename, url=resolved_url)
+            config.save_config()
+            self.bus.emit("config.synced", config.build_config_dict())
 
         with self._download_lock:
             existing = self._download_tasks.get(model_key)
@@ -982,6 +1036,17 @@ class BackendServer:
             def _on_finished(key, success, message):
                 with self._download_lock:
                     self._download_tasks.pop(key, None)
+                if success and is_custom and resolved_filename.lower().endswith(".gguf"):
+                    actual_size = 0
+                    found_p = find_model_path(resolved_filename, directory=dest_dir)
+                    if found_p and os.path.isfile(found_p):
+                        try:
+                            actual_size = os.path.getsize(found_p)
+                        except OSError:
+                            actual_size = 0
+                    upsert_custom_local_model(resolved_filename, url=resolved_url or "", size_bytes=actual_size)
+                    config.save_config()
+                    self.bus.emit("config.synced", config.build_config_dict())
                 self.emit("model.download.finished", {
                     "model_key": key,
                     "success": bool(success),
@@ -991,8 +1056,8 @@ class BackendServer:
             task = ModelDownloadTask(
                 model_key=model_key,
                 destination_dir=dest_dir,
-                custom_url=custom_url,
-                custom_filename=custom_filename,
+                custom_url=resolved_url,
+                custom_filename=custom_filename or (resolved_filename if is_custom else None),
                 on_progress=_on_progress,
                 on_status=_on_status,
                 on_finished=_on_finished,
@@ -1019,6 +1084,20 @@ class BackendServer:
         self.app_proxy.emit_telemetry(force=True)
         return {"deleted": bool(ok), "message": msg}
 
+    def _cmd_models_remove_custom(self, params):
+        from core.model_manager import remove_custom_local_model
+        filename = str(params.get("filename", "")).strip()
+        if not filename:
+            raise ValueError("Missing 'filename'.")
+        removed = remove_custom_local_model(filename)
+        if removed:
+            config.save_config()
+            self.bus.emit("config.synced", config.build_config_dict())
+        return {
+            "removed": bool(removed),
+            "custom_models": list(getattr(state, "custom_local_models", [])),
+        }
+
     def _cmd_models_load_active(self, params):
         from core.local_llm_engine import get_local_engine
         model_name = str(params.get("model_name") or getattr(state, "local_active_model", "") or "")
@@ -1027,6 +1106,90 @@ class BackendServer:
         ok = bool(get_local_engine().load_model(model_name))
         self.app_proxy.emit_telemetry(force=True)
         return {"loaded": ok, "vram_status": getattr(state, "local_vram_status", "unloaded")}
+
+    def _cmd_quickmt_catalog(self, params):
+        from core.quickmt_engine import get_quickmt_catalog_payload, scan_quickmt_models
+        directory = params.get("directory") or getattr(state, "local_models_dir", "")
+        return {
+            "catalog": get_quickmt_catalog_payload(),
+            "installed": scan_quickmt_models(directory=directory),
+        }
+
+    def _cmd_quickmt_scan(self, params):
+        from core.quickmt_engine import get_quickmt_catalog_payload, scan_quickmt_models
+        directory = params.get("directory") or getattr(state, "local_models_dir", "")
+        return {
+            "models": scan_quickmt_models(directory=directory),
+            "catalog": get_quickmt_catalog_payload(),
+        }
+
+    def _cmd_quickmt_download_start(self, params):
+        from core.quickmt_engine import QuickMtDownloadTask, QUICKMT_CATALOG, extract_quickmt_pair_id
+        pair_id = extract_quickmt_pair_id(params.get("pair_id", ""))
+        if not pair_id or pair_id not in QUICKMT_CATALOG:
+            raise ValueError(f"Unsupported QuickMT pair '{pair_id}'.")
+        dest_dir = params.get("destination_dir") or getattr(state, "local_models_dir", "")
+        task_key = f"quickmt:{pair_id}"
+
+        with self._download_lock:
+            existing = self._download_tasks.get(task_key)
+            if existing is not None and existing.is_alive():
+                return {"started": False, "already_running": True, "pair_id": pair_id}
+
+            def _on_progress(pid, pct, speed_str, size_str):
+                self.emit("quickmt.download.progress", {
+                    "pair_id": pid,
+                    "percent": float(pct),
+                    "speed": speed_str,
+                    "size": size_str,
+                })
+
+            def _on_status(pid, status):
+                self.emit("quickmt.download.status", {"pair_id": pid, "status": status})
+
+            def _on_finished(pid, success, message):
+                with self._download_lock:
+                    self._download_tasks.pop(task_key, None)
+                self.emit("quickmt.download.finished", {
+                    "pair_id": pid,
+                    "success": bool(success),
+                    "message": str(message or ""),
+                })
+
+            task = QuickMtDownloadTask(
+                pair_id=pair_id,
+                destination_dir=dest_dir,
+                on_progress=_on_progress,
+                on_status=_on_status,
+                on_finished=_on_finished,
+            )
+            self._download_tasks[task_key] = task
+            task.start()
+
+        return {"started": True, "pair_id": pair_id}
+
+    def _cmd_quickmt_download_cancel(self, params):
+        from core.quickmt_engine import extract_quickmt_pair_id
+        pair_id = extract_quickmt_pair_id(params.get("pair_id", ""))
+        task_key = f"quickmt:{pair_id}"
+        with self._download_lock:
+            task = self._download_tasks.get(task_key)
+        if task is None:
+            return {"cancelled": False}
+        task.stop()
+        return {"cancelled": True, "pair_id": pair_id}
+
+    def _cmd_quickmt_delete(self, params):
+        from core.quickmt_engine import delete_quickmt_model, extract_quickmt_pair_id, scan_quickmt_models
+        pair_id = extract_quickmt_pair_id(params.get("pair_id", ""))
+        directory = params.get("directory") or getattr(state, "local_models_dir", "")
+        ok, msg = delete_quickmt_model(pair_id, directory=directory)
+        self.app_proxy.emit_telemetry(force=True)
+        return {
+            "deleted": bool(ok),
+            "message": msg,
+            "models": scan_quickmt_models(directory=directory),
+        }
 
     def _cmd_lunahook_install(self, _params):
         from core.lunahook_service import download_and_extract_lunahook, is_lunahook_installed
@@ -1197,6 +1360,7 @@ class BackendServer:
 
         self._stop_event.set()
         state.shutdown_event.set()
+        state.target_word_block_paused = False
         if "core.ocr_engine" in sys.modules:
             try:
                 sys.modules["core.ocr_engine"].wake_background_ocr(0.0)
@@ -1271,6 +1435,15 @@ class BackendServer:
                     inst = getattr(llm_mod.LocalLLMEngine, "_instance", None)
                     if inst is not None and inst.is_model_loaded():
                         inst.unload_model_fast()
+                except Exception:
+                    pass
+
+            if "core.quickmt_engine" in sys.modules:
+                try:
+                    qmt_mod = sys.modules["core.quickmt_engine"]
+                    q_inst = getattr(qmt_mod.QuickMtEngine, "_instance", None)
+                    if q_inst is not None:
+                        q_inst.unload_all_fast()
                 except Exception:
                     pass
 

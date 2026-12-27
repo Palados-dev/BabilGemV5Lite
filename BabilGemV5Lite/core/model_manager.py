@@ -96,10 +96,157 @@ SUPPORTED_MODELS = {
 }
 
 
+def format_model_size(size_bytes: int) -> str:
+    """Format byte size into human-readable GB or MB text."""
+    try:
+        sz = int(size_bytes or 0)
+    except (TypeError, ValueError):
+        sz = 0
+    if sz <= 0:
+        return ""
+    sz_gb = sz / (1024 * 1024 * 1024)
+    if sz_gb >= 1.0:
+        return f"{sz_gb:.2f} GB"
+    return f"{sz / (1024 * 1024):.0f} MB"
+
+
+def estimate_model_vram(size_bytes: int) -> str:
+    """Estimate approximate VRAM footprint from GGUF file size."""
+    try:
+        sz = int(size_bytes or 0)
+    except (TypeError, ValueError):
+        sz = 0
+    if sz <= 0:
+        return ""
+    gb = sz / (1024 * 1024 * 1024)
+    return f"~{max(0.6, gb * 1.25 + 0.3):.1f} GB"
+
+
+def derive_model_title(filename: str) -> str:
+    """Derive a readable display title from a GGUF filename."""
+    clean = os.path.basename(str(filename or "").strip())
+    if clean.lower().endswith(".gguf"):
+        clean = clean[:-5]
+    return clean.replace("_", " ").strip() or filename
+
+
+def is_builtin_model(filename: str) -> bool:
+    """Return True if filename matches one of the predefined SUPPORTED_MODELS entries."""
+    low = os.path.basename(str(filename or "").strip()).lower()
+    if not low:
+        return False
+    for key, meta in SUPPORTED_MODELS.items():
+        if key.lower() == low or str(meta.get("filename", "")).lower() == low:
+            return True
+    return False
+
+
+def sanitize_custom_local_models(raw_list) -> list:
+    """Sanitize persisted custom GGUF model metadata entries."""
+    if not isinstance(raw_list, list):
+        return []
+    out = []
+    seen = set()
+    for item in raw_list:
+        if not isinstance(item, dict):
+            continue
+        filename = os.path.basename(str(item.get("filename", "") or "").strip())
+        if not filename or not filename.lower().endswith(".gguf"):
+            continue
+        low = filename.lower()
+        if low in seen or is_builtin_model(filename):
+            continue
+        seen.add(low)
+        url = str(item.get("url", "") or "").strip()
+        try:
+            size_bytes = max(0, int(item.get("size_bytes", 0) or 0))
+        except (TypeError, ValueError):
+            size_bytes = 0
+        size_str = str(item.get("size_str", "") or "").strip() or format_model_size(size_bytes)
+        vram_req = str(item.get("vram_req", "") or "").strip() or estimate_model_vram(size_bytes)
+        title = str(item.get("title", "") or "").strip() or derive_model_title(filename)
+        out.append({
+            "filename": filename,
+            "title": title,
+            "url": url,
+            "size_str": size_str,
+            "size_bytes": size_bytes,
+            "vram_req": vram_req,
+        })
+    return out
+
+
+def upsert_custom_local_model(filename: str, url: str = "", size_bytes: int = 0, title: str = ""):
+    """Insert or update a remembered custom GGUF model entry in state.custom_local_models."""
+    clean_name = os.path.basename(str(filename or "").strip())
+    if not clean_name or not clean_name.lower().endswith(".gguf") or is_builtin_model(clean_name):
+        return None
+
+    clean_url = str(url or "").strip()
+    try:
+        sz = max(0, int(size_bytes or 0))
+    except (TypeError, ValueError):
+        sz = 0
+    clean_title = str(title or "").strip()
+
+    items = sanitize_custom_local_models(getattr(state, "custom_local_models", []))
+    target = None
+    for entry in items:
+        if entry["filename"].lower() == clean_name.lower():
+            target = entry
+            break
+
+    if target is None:
+        target = {
+            "filename": clean_name,
+            "title": clean_title or derive_model_title(clean_name),
+            "url": clean_url,
+            "size_bytes": sz,
+            "size_str": format_model_size(sz),
+            "vram_req": estimate_model_vram(sz),
+        }
+        items.append(target)
+    else:
+        if clean_title:
+            target["title"] = clean_title
+        if clean_url:
+            target["url"] = clean_url
+        if sz > 0:
+            target["size_bytes"] = sz
+            target["size_str"] = format_model_size(sz)
+            target["vram_req"] = estimate_model_vram(sz)
+
+    state.custom_local_models = items
+    return dict(target)
+
+
+def remove_custom_local_model(filename: str) -> bool:
+    """Remove a custom model entry by filename (case-insensitive) from state.custom_local_models."""
+    low = os.path.basename(str(filename or "").strip()).lower()
+    if not low:
+        return False
+    items = sanitize_custom_local_models(getattr(state, "custom_local_models", []))
+    remaining = [e for e in items if e["filename"].lower() != low]
+    removed = len(remaining) != len(items)
+    state.custom_local_models = remaining
+    return removed
+
+
+def find_custom_model_url(filename: str) -> str:
+    """Look up a remembered download URL for a custom GGUF model."""
+    low = os.path.basename(str(filename or "").strip()).lower()
+    if not low:
+        return ""
+    for entry in sanitize_custom_local_models(getattr(state, "custom_local_models", [])):
+        if entry["filename"].lower() == low and entry.get("url"):
+            return entry["url"]
+    return ""
+
+
 def scan_local_models(directory=None):
     """
     Recursively scans the directory for .gguf model files.
-    Returns list of dicts: [{'filename': ..., 'path': ..., 'size_str': ..., 'size_bytes': ...}]
+    Returns list of dicts: [{'filename': ..., 'path': ..., 'size_str': ..., 'size_bytes': ..., 'vram_req': ...}]
     """
     target_dir = directory or getattr(state, "local_models_dir", "")
     found = []
@@ -123,17 +270,16 @@ def scan_local_models(directory=None):
                     full_p = os.path.join(root, f)
                     try:
                         sz = os.path.getsize(full_p)
+                        f_key = f.lower()
                         if sz > 10 * 1024 * 1024: # Must be > 10MB to be a real model
-                            if f not in seen_files:
-                                seen_files.add(f)
-                                sz_gb = sz / (1024 * 1024 * 1024)
-                                sz_mb = sz / (1024 * 1024)
-                                sz_str = f"{sz_gb:.2f} GB" if sz_gb >= 1.0 else f"{sz_mb:.0f} MB"
+                            if f_key not in seen_files:
+                                seen_files.add(f_key)
                                 found.append({
                                     "filename": f,
                                     "path": full_p,
-                                    "size_str": sz_str,
-                                    "size_bytes": sz
+                                    "size_str": format_model_size(sz),
+                                    "size_bytes": sz,
+                                    "vram_req": estimate_model_vram(sz),
                                 })
                     except Exception:
                         pass
@@ -265,7 +411,7 @@ class ModelDownloadTask(threading.Thread):
 
     def run(self):
         meta = SUPPORTED_MODELS.get(self.model_key, {})
-        url = self.custom_url or meta.get("url")
+        url = self.custom_url or meta.get("url") or find_custom_model_url(self.custom_filename or self.model_key)
         filename = self.custom_filename or meta.get("filename")
         if not filename and url:
             filename = url.split("?")[0].split("/")[-1]

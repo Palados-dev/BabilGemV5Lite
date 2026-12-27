@@ -59,6 +59,8 @@ models/*.bin
 */models/*.bin
 models/*.pt
 */models/*.pt
+models/quickmt/
+*/models/quickmt/
 models/.cache/
 */models/.cache/
 

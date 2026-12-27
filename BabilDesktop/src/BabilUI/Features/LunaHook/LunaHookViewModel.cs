@@ -172,6 +172,7 @@ public sealed class LunaHookViewModel : ObservableObject, IDisposable
         Store.LunahookThreads.CollectionChanged += OnThreadsCollectionChanged;
         Store.LunahookDialogues.CollectionChanged += OnDialoguesCollectionChanged;
         Store.ScannedModels.CollectionChanged += OnScannedModelsChanged;
+        Store.QuickMtInstalledModels.CollectionChanged += OnScannedModelsChanged;
         Store.LunahookInstallProgress += OnLunahookInstallProgress;
         Store.KeybindCaptured += OnKeybindCaptured;
         Loc.Instance.PropertyChanged += OnLocalizationChanged;
@@ -958,6 +959,11 @@ public sealed class LunaHookViewModel : ObservableObject, IDisposable
         {
             DualEngineOptions.Add(new($"local_{m.Filename}", $"{m.Filename} ({m.SizeStr})"));
         }
+
+        foreach (QuickMtInstalledModelDto qm in Store.QuickMtInstalledModels)
+        {
+            DualEngineOptions.Add(new($"quickmt_{qm.PairId}", $"QuickMT: {qm.Title} (CPU / 0 VRAM)"));
+        }
     }
 
     private void RebuildStreamOptions()
@@ -1450,6 +1456,7 @@ public sealed class LunaHookViewModel : ObservableObject, IDisposable
         Store.LunahookThreads.CollectionChanged -= OnThreadsCollectionChanged;
         Store.LunahookDialogues.CollectionChanged -= OnDialoguesCollectionChanged;
         Store.ScannedModels.CollectionChanged -= OnScannedModelsChanged;
+        Store.QuickMtInstalledModels.CollectionChanged -= OnScannedModelsChanged;
         Store.LunahookInstallProgress -= OnLunahookInstallProgress;
         Store.KeybindCaptured -= OnKeybindCaptured;
         Loc.Instance.PropertyChanged -= OnLocalizationChanged;

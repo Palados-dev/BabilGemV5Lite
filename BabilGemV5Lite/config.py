@@ -194,6 +194,7 @@ def build_config_dict():
         "local_active_model": getattr(state, "local_active_model", "Hy-MT3-1.8B-Q4_K_M.gguf"),
         "local_gpu_layers": int(getattr(state, "local_gpu_layers", -1)),
         "auto_load_local_model": bool(getattr(state, "auto_load_local_model", False)),
+        "custom_local_models": list(getattr(state, "custom_local_models", [])),
         "box_overlay_enabled": bool(getattr(state, "box_overlay_enabled", True)),
         "box_overlay_mode": getattr(state, "box_overlay_mode", "bar_bottom"),
         "box_overlay_geom": list(getattr(state, "box_overlay_geom", [560, 760, 800, 160])),
@@ -431,6 +432,9 @@ def apply_config_patch(patch, save=True):
             val = dict(raw_val) if isinstance(raw_val, dict) else dict(getattr(state, key, {}))
         elif key == "saved_custom_themes":
             val = _sanitize_saved_custom_themes(raw_val) if isinstance(raw_val, list) else list(getattr(state, "saved_custom_themes", []))
+        elif key == "custom_local_models":
+            from core.model_manager import sanitize_custom_local_models
+            val = sanitize_custom_local_models(raw_val) if isinstance(raw_val, list) else list(getattr(state, "custom_local_models", []))
         elif key == "global_binds":
             if isinstance(raw_val, dict):
                 gb = dict(getattr(state, "global_binds", {}))
@@ -727,6 +731,8 @@ def load_config():
                 state.local_vram_status = "unloaded"
                 state.local_loaded_model_name = ""
                 state.auto_load_local_model = data.get("auto_load_local_model", False)
+                from core.model_manager import sanitize_custom_local_models
+                state.custom_local_models = sanitize_custom_local_models(data.get("custom_local_models", []))
 
                 state.box_overlay_enabled = bool(data.get("box_overlay_enabled", True))
                 raw_box_mode = str(data.get("box_overlay_mode", "bar_bottom")).strip().lower()

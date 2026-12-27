@@ -337,6 +337,252 @@
                     </StackPanel>
                 </Border>
 
+                <!-- QuickMT CPU Language-Pair Models (Collapsible Panel) -->
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="translation.quickmt">
+                    <StackPanel>
+                        <!-- Header Row -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                    <TextBlock Text="{Binding [card_quickmt_title], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource CardTitleTextStyle}"
+                                               VerticalAlignment="Center" />
+                                    <Border Background="{DynamicResource ThemeCyanDimBrush}"
+                                            CornerRadius="4"
+                                            Padding="6,1"
+                                            Margin="8,0,0,0">
+                                        <TextBlock Text="CPU / 0 VRAM"
+                                                   FontSize="10.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource ThemeCyanBrush}" />
+                                    </Border>
+                                    <Border Style="{StaticResource StatusBadgeStyle}"
+                                            Padding="6,1"
+                                            Margin="6,0,0,0">
+                                        <TextBlock Text="{Binding QuickMtInstalledCountBadge}"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource ThemeTextDimBrush}" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="{Binding [desc_quickmt_card], Source={x:Static loc:Loc.Instance}}"
+                                           Style="{StaticResource CaptionTextStyle}"
+                                           FontSize="11.5" />
+                            </StackPanel>
+
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Content="{Binding QuickMtToggleButtonText}"
+                                    Command="{Binding ToggleQuickMtPanelCommand}"
+                                    VerticalAlignment="Center" />
+                        </Grid>
+
+                        <!-- Collapsible QuickMT Management Panel -->
+                        <StackPanel Margin="0,14,0,0"
+                                    Visibility="{Binding IsQuickMtPanelOpen, Converter={StaticResource BoolToVis}}">
+                            <Border Background="{DynamicResource ThemeBorderBrush}" Height="1" Margin="0,0,0,12" />
+
+                            <!-- Valid-Only Language Pair Picker -->
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding [lbl_quickmt_from], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,5" />
+                                    <ComboBox Style="{StaticResource ModernComboBoxStyle}"
+                                              ItemsSource="{Binding QuickMtSourceOptions}"
+                                              DisplayMemberPath="Label"
+                                              SelectedValuePath="Code"
+                                              SelectedValue="{Binding QuickMtSourceLangCode, Mode=TwoWay}" />
+                                </StackPanel>
+
+                                <Button Grid.Column="1"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Content="⇄"
+                                        Padding="12,5"
+                                        Margin="10,20,10,0"
+                                        VerticalAlignment="Top"
+                                        ToolTip="{Binding [tt_quickmt_swap], Source={x:Static loc:Loc.Instance}}"
+                                        Command="{Binding SwapQuickMtLanguagesCommand}" />
+
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="{Binding [lbl_quickmt_to], Source={x:Static loc:Loc.Instance}}"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,5" />
+                                    <ComboBox Style="{StaticResource ModernComboBoxStyle}"
+                                              ItemsSource="{Binding QuickMtTargetOptions}"
+                                              DisplayMemberPath="Label"
+                                              SelectedValuePath="Code"
+                                              SelectedValue="{Binding QuickMtTargetLangCode, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="{Binding [lbl_quickmt_pair_hint], Source={x:Static loc:Loc.Instance}}"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       FontSize="11"
+                                       Margin="0,0,0,10" />
+
+                            <!-- Selected Pair Action Strip -->
+                            <Border Style="{StaticResource SubCardBorderStyle}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding SelectedQuickMtRepoId}"
+                                                       Style="{StaticResource MonoTextStyle}"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource ThemeTextBrush}"
+                                                       VerticalAlignment="Center" />
+                                            <Border Background="{DynamicResource ThemeAccentDimBrush}"
+                                                    CornerRadius="4"
+                                                    Padding="6,1"
+                                                    Margin="8,0,0,0">
+                                                <TextBlock Text="{Binding SelectedQuickMtSizeBadge}"
+                                                           FontSize="10.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource ThemeAccentHoverBrush}" />
+                                            </Border>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="{Binding QuickMtActionButtonText}"
+                                                    Command="{Binding DownloadOrCancelQuickMtCommand}"
+                                                    IsEnabled="{Binding CanDownloadSelectedQuickMt}"
+                                                    MinWidth="136">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSelectedQuickMtInstalled}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource ThemeGreenDimBrush}" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource ThemeGreenBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsSelectedQuickMtDownloading}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource ThemeYellowDimBrush}" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource ThemeYellowBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+
+                                            <Button Style="{StaticResource DangerButtonStyle}"
+                                                    Content="{Binding [btn_delete_model], Source={x:Static loc:Loc.Instance}}"
+                                                    Command="{Binding DeleteSelectedQuickMtCommand}"
+                                                    Margin="8,0,0,0"
+                                                    Visibility="{Binding IsSelectedQuickMtInstalled, Converter={StaticResource BoolToVis}}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <StackPanel Margin="0,8,0,0"
+                                                Visibility="{Binding IsSelectedQuickMtDownloading, Converter={StaticResource BoolToVis}}">
+                                        <ProgressBar Style="{StaticResource ModernProgressBarStyle}"
+                                                     Minimum="0"
+                                                     Maximum="100"
+                                                     Value="{Binding SelectedQuickMtDownloadPercent, Mode=OneWay}"
+                                                     Margin="0,0,0,4" />
+                                        <TextBlock Text="{Binding SelectedQuickMtDownloadStatus}"
+                                                   Style="{StaticResource MonoTextStyle}"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource ThemeCyanBrush}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Installed QuickMT Models List -->
+                            <TextBlock Text="{Binding [lbl_quickmt_installed_list], Source={x:Static loc:Loc.Instance}}"
+                                       Style="{StaticResource BodyTextStyle}"
+                                       FontWeight="SemiBold"
+                                       Margin="0,0,0,6" />
+
+                            <TextBlock Text="{Binding [lbl_quickmt_installed_empty], Source={x:Static loc:Loc.Instance}}"
+                                       FontSize="11.5">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionTextStyle}">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasQuickMtInstalledModels}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+
+                            <ItemsControl ItemsSource="{Binding QuickMtInstalledItems}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource SubCardBorderStyle}" Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Title}"
+                                                               FontSize="12.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource ThemeTextBrush}"
+                                                               VerticalAlignment="Center" />
+                                                    <Border Background="{DynamicResource ThemeAccentDimBrush}"
+                                                            CornerRadius="4"
+                                                            Padding="6,1"
+                                                            Margin="8,0,0,0">
+                                                        <TextBlock Text="{Binding SizeStr}"
+                                                                   FontSize="10.5"
+                                                                   Foreground="{DynamicResource ThemeAccentHoverBrush}" />
+                                                    </Border>
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="{Binding UseButtonText}"
+                                                            Command="{Binding UseCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            IsEnabled="{Binding CanUse}"
+                                                            Margin="0,0,6,0">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsActiveEngine}" Value="True">
+                                                                        <Setter Property="Background" Value="{DynamicResource ThemeGreenDimBrush}" />
+                                                                        <Setter Property="Foreground" Value="{DynamicResource ThemeGreenBrush}" />
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource ThemeGreenBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+
+                                                    <Button Style="{StaticResource DangerButtonStyle}"
+                                                            Content="{Binding [btn_delete_model], Source={x:Static loc:Loc.Instance}}"
+                                                            Command="{Binding DeleteCommand}"
+                                                            CommandParameter="{Binding}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- Catalog Downloads -->
                 <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="translation.model_downloads">
                     <StackPanel>
@@ -361,10 +607,27 @@
                                                                FontWeight="Bold"
                                                                Foreground="{DynamicResource ThemeTextBrush}"
                                                                VerticalAlignment="Center" />
-                                                    <Border Background="{DynamicResource ThemeAccentDimBrush}" CornerRadius="4" Padding="6,1" Margin="8,0,0,0">
+                                                    <Border Background="{DynamicResource ThemeYellowDimBrush}"
+                                                            CornerRadius="4"
+                                                            Padding="6,1"
+                                                            Margin="8,0,0,0"
+                                                            Visibility="{Binding IsCustom, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="{Binding [badge_custom_model], Source={x:Static loc:Loc.Instance}}"
+                                                                   FontSize="10.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource ThemeYellowBrush}" />
+                                                    </Border>
+                                                    <Border Background="{DynamicResource ThemeAccentDimBrush}"
+                                                            CornerRadius="4"
+                                                            Padding="6,1"
+                                                            Margin="8,0,0,0"
+                                                            Visibility="{Binding HasSizeBadge, Converter={StaticResource BoolToVis}}">
                                                         <TextBlock Text="{Binding SizeBadge}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeAccentHoverBrush}" />
                                                     </Border>
-                                                    <Border Style="{StaticResource StatusBadgeStyle}" Padding="6,1" Margin="6,0,0,0">
+                                                    <Border Style="{StaticResource StatusBadgeStyle}"
+                                                            Padding="6,1"
+                                                            Margin="6,0,0,0"
+                                                            Visibility="{Binding HasVramBadge, Converter={StaticResource BoolToVis}}">
                                                         <TextBlock Text="{Binding VramBadge}" FontSize="10.5" Foreground="{DynamicResource ThemeTextDimBrush}" />
                                                     </Border>
                                                 </StackPanel>
@@ -392,6 +655,7 @@
                                                         Command="{Binding DownloadOrCancelCommand}"
                                                         CommandParameter="{Binding}"
                                                         IsEnabled="{Binding CanDownload}"
+                                                        Visibility="{Binding ShowActionButton, Converter={StaticResource BoolToVis}}"
                                                         MinWidth="136">
                                                     <Button.Style>
                                                         <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
@@ -416,6 +680,21 @@
                                                         CommandParameter="{Binding}"
                                                         Margin="8,0,0,0"
                                                         Visibility="{Binding IsInstalled, Converter={StaticResource BoolToVis}}" />
+
+                                                <Button Style="{StaticResource GhostButtonStyle}"
+                                                        Padding="6,6"
+                                                        Margin="6,0,0,0"
+                                                        ToolTip="{Binding [tt_remove_custom_model], Source={x:Static loc:Loc.Instance}}"
+                                                        Command="{Binding RemoveFromListCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        Visibility="{Binding CanRemoveFromList, Converter={StaticResource BoolToVis}}">
+                                                    <Path Data="{StaticResource IconClose}"
+                                                          Stroke="{DynamicResource ThemeTextDimBrush}"
+                                                          StrokeThickness="1.8"
+                                                          Width="10"
+                                                          Height="10"
+                                                          Stretch="Uniform" />
+                                                </Button>
                                             </StackPanel>
                                         </Grid>
                                     </Border>

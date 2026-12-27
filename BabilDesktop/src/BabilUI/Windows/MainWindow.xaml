@@ -317,7 +317,8 @@
                         <!-- Sidebar Settings Search (Expanded Input / Collapsed Icon Button) -->
                         <Grid Grid.Row="0" Margin="0,0,0,8">
                             <!-- Expanded Search Input -->
-                            <Border Background="{DynamicResource ThemeInputBgBrush}"
+                            <Border x:Name="SidebarSearchBorder"
+                                    Background="{DynamicResource ThemeInputBgBrush}"
                                     BorderBrush="{DynamicResource ThemeBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="8"
@@ -377,6 +378,9 @@
                                                  FontSize="12"
                                                  Padding="0,2"
                                                  VerticalContentAlignment="Center"
+                                                 GotKeyboardFocus="OnSidebarSearchGotKeyboardFocus"
+                                                 LostKeyboardFocus="OnSidebarSearchLostKeyboardFocus"
+                                                 IsVisibleChanged="OnSidebarSearchIsVisibleChanged"
                                                  PreviewKeyDown="OnSidebarSearchPreviewKeyDown" />
                                     </Grid>
 
@@ -386,6 +390,7 @@
                                             Margin="4,0,0,0"
                                             ToolTip="{Binding [tt_sidebar_search_clear], Source={x:Static loc:Loc.Instance}}"
                                             Command="{Binding ClearSettingsSearchCommand}"
+                                            Click="OnSidebarSearchClearClick"
                                             Visibility="{Binding IsSearchingSettings, Converter={StaticResource BoolToVis}}">
                                         <Path Data="{StaticResource IconClose}"
                                               Stroke="{DynamicResource ThemeTextDimBrush}"

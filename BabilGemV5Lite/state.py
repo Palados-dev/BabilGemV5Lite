@@ -85,6 +85,7 @@ favorite_fonts = []
 
 word_learning_enabled = False
 target_word_block_keyboard = False
+target_word_block_paused = False
 target_word_excluded_keys = ["w", "a", "s", "d"]
 word_learning_interval = 5.0
 in_game_word_translate = False
@@ -313,4 +314,5 @@ local_active_model = "Hy-MT3-1.8B-Q4_K_M.gguf"
 local_gpu_layers = -1
 local_vram_status = "unloaded"        # "unloaded", "loading", "loaded", "error"
 local_loaded_model_name = ""
+custom_local_models = []              # Persisted user-added custom GGUF metadata dicts
 auto_load_local_model = False

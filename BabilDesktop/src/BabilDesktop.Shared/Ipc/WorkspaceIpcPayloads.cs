@@ -86,6 +86,30 @@ public sealed class ScannedModelDto
 
     [JsonPropertyName("size_bytes")]
     public long SizeBytes { get; set; }
+
+    [JsonPropertyName("vram_req")]
+    public string VramReq { get; set; } = string.Empty;
+}
+
+public sealed class CustomLocalModelDto
+{
+    [JsonPropertyName("filename")]
+    public string Filename { get; set; } = string.Empty;
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = string.Empty;
+
+    [JsonPropertyName("size_str")]
+    public string SizeStr { get; set; } = string.Empty;
+
+    [JsonPropertyName("size_bytes")]
+    public long SizeBytes { get; set; }
+
+    [JsonPropertyName("vram_req")]
+    public string VramReq { get; set; } = string.Empty;
 }
 
 public sealed class ModelDownloadProgressPayload
@@ -116,6 +140,111 @@ public sealed class ModelDownloadFinishedPayload
 {
     [JsonPropertyName("model_key")]
     public string ModelKey { get; set; } = string.Empty;
+
+    [JsonPropertyName("success")]
+    public bool Success { get; set; }
+
+    [JsonPropertyName("message")]
+    public string Message { get; set; } = string.Empty;
+}
+
+public sealed class QuickMtCatalogPairDto
+{
+    [JsonPropertyName("pair_id")]
+    public string PairId { get; set; } = string.Empty;
+
+    [JsonPropertyName("src")]
+    public string Src { get; set; } = string.Empty;
+
+    [JsonPropertyName("tgt")]
+    public string Tgt { get; set; } = string.Empty;
+
+    [JsonPropertyName("repo_id")]
+    public string RepoId { get; set; } = string.Empty;
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("approx_size_str")]
+    public string ApproxSizeStr { get; set; } = "~385 MB";
+}
+
+public sealed class QuickMtLanguageDto
+{
+    [JsonPropertyName("code")]
+    public string Code { get; set; } = string.Empty;
+
+    [JsonPropertyName("name_en")]
+    public string NameEn { get; set; } = string.Empty;
+
+    [JsonPropertyName("name_tr")]
+    public string NameTr { get; set; } = string.Empty;
+}
+
+public sealed class QuickMtCatalogPayload
+{
+    [JsonPropertyName("pairs")]
+    public List<QuickMtCatalogPairDto> Pairs { get; set; } = [];
+
+    [JsonPropertyName("languages")]
+    public List<QuickMtLanguageDto> Languages { get; set; } = [];
+}
+
+public sealed class QuickMtInstalledModelDto
+{
+    [JsonPropertyName("pair_id")]
+    public string PairId { get; set; } = string.Empty;
+
+    [JsonPropertyName("src")]
+    public string Src { get; set; } = string.Empty;
+
+    [JsonPropertyName("tgt")]
+    public string Tgt { get; set; } = string.Empty;
+
+    [JsonPropertyName("repo_id")]
+    public string RepoId { get; set; } = string.Empty;
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("path")]
+    public string Path { get; set; } = string.Empty;
+
+    [JsonPropertyName("size_str")]
+    public string SizeStr { get; set; } = string.Empty;
+
+    [JsonPropertyName("size_bytes")]
+    public long SizeBytes { get; set; }
+}
+
+public sealed class QuickMtDownloadProgressPayload
+{
+    [JsonPropertyName("pair_id")]
+    public string PairId { get; set; } = string.Empty;
+
+    [JsonPropertyName("percent")]
+    public double Percent { get; set; }
+
+    [JsonPropertyName("speed")]
+    public string Speed { get; set; } = string.Empty;
+
+    [JsonPropertyName("size")]
+    public string Size { get; set; } = string.Empty;
+}
+
+public sealed class QuickMtDownloadStatusPayload
+{
+    [JsonPropertyName("pair_id")]
+    public string PairId { get; set; } = string.Empty;
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+}
+
+public sealed class QuickMtDownloadFinishedPayload
+{
+    [JsonPropertyName("pair_id")]
+    public string PairId { get; set; } = string.Empty;
 
     [JsonPropertyName("success")]
     public bool Success { get; set; }
@@ -404,4 +533,77 @@ public static class TranslationLanguageCatalog
                 DescEn = "Advanced high-quality JA↔EN and multilingual local translation model (PLaMo 3 Translate 2B).",
             },
         };
+
+    public static readonly QuickMtCatalogPayload DefaultQuickMtCatalog = BuildDefaultQuickMtCatalog();
+
+    private static QuickMtCatalogPayload BuildDefaultQuickMtCatalog()
+    {
+        QuickMtLanguageDto[] languages =
+        [
+            new() { Code = "en", NameEn = "English", NameTr = "İngilizce" },
+            new() { Code = "tr", NameEn = "Turkish", NameTr = "Türkçe" },
+            new() { Code = "ja", NameEn = "Japanese", NameTr = "Japonca" },
+            new() { Code = "zh", NameEn = "Chinese", NameTr = "Çince" },
+            new() { Code = "ko", NameEn = "Korean", NameTr = "Korece" },
+            new() { Code = "de", NameEn = "German", NameTr = "Almanca" },
+            new() { Code = "fr", NameEn = "French", NameTr = "Fransızca" },
+            new() { Code = "es", NameEn = "Spanish", NameTr = "İspanyolca" },
+            new() { Code = "ru", NameEn = "Russian", NameTr = "Rusça" },
+            new() { Code = "it", NameEn = "Italian", NameTr = "İtalyanca" },
+            new() { Code = "pt", NameEn = "Portuguese", NameTr = "Portekizce" },
+            new() { Code = "ar", NameEn = "Arabic", NameTr = "Arapça" },
+            new() { Code = "bn", NameEn = "Bengali", NameTr = "Bengalce" },
+            new() { Code = "cs", NameEn = "Czech", NameTr = "Çekçe" },
+            new() { Code = "da", NameEn = "Danish", NameTr = "Danca" },
+            new() { Code = "el", NameEn = "Greek", NameTr = "Yunanca" },
+            new() { Code = "fa", NameEn = "Persian", NameTr = "Farsça" },
+            new() { Code = "he", NameEn = "Hebrew", NameTr = "İbranice" },
+            new() { Code = "hi", NameEn = "Hindi", NameTr = "Hintçe" },
+            new() { Code = "hu", NameEn = "Hungarian", NameTr = "Macarca" },
+            new() { Code = "id", NameEn = "Indonesian", NameTr = "Endonezce" },
+            new() { Code = "is", NameEn = "Icelandic", NameTr = "İzlandaca" },
+            new() { Code = "lv", NameEn = "Latvian", NameTr = "Letonca" },
+            new() { Code = "pl", NameEn = "Polish", NameTr = "Lehçe" },
+            new() { Code = "ro", NameEn = "Romanian", NameTr = "Rumence" },
+            new() { Code = "sv", NameEn = "Swedish", NameTr = "İsveççe" },
+            new() { Code = "th", NameEn = "Thai", NameTr = "Tayca" },
+            new() { Code = "uk", NameEn = "Ukrainian", NameTr = "Ukraynaca" },
+            new() { Code = "ur", NameEn = "Urdu", NameTr = "Urduca" },
+            new() { Code = "vi", NameEn = "Vietnamese", NameTr = "Vietnamca" },
+        ];
+
+        var pairs = new List<QuickMtCatalogPairDto>();
+        foreach (QuickMtLanguageDto lang in languages)
+        {
+            if (lang.Code == "en")
+            {
+                continue;
+            }
+
+            pairs.Add(new QuickMtCatalogPairDto
+            {
+                PairId = $"en-{lang.Code}",
+                Src = "en",
+                Tgt = lang.Code,
+                RepoId = $"quickmt/quickmt-en-{lang.Code}",
+                Title = $"English → {lang.NameEn}",
+                ApproxSizeStr = "~385 MB",
+            });
+            pairs.Add(new QuickMtCatalogPairDto
+            {
+                PairId = $"{lang.Code}-en",
+                Src = lang.Code,
+                Tgt = "en",
+                RepoId = $"quickmt/quickmt-{lang.Code}-en",
+                Title = $"{lang.NameEn} → English",
+                ApproxSizeStr = "~385 MB",
+            });
+        }
+
+        return new QuickMtCatalogPayload
+        {
+            Pairs = pairs,
+            Languages = languages.ToList(),
+        };
+    }
 }

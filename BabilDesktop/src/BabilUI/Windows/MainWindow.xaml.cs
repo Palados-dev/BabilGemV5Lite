@@ -29,6 +29,9 @@ public partial class MainWindow : Window
     private bool _shutdownCompleted;
     private bool _closingStarted;
     private bool _isRestartingBackend;
+    private bool _searchTargetWordPaused;
+
+    internal bool IsSearchTargetWordPaused => _searchTargetWordPaused;
 
     public MainWindow(AppStateStore store, BackendProcessHost? host = null)
     {
@@ -50,6 +53,9 @@ public partial class MainWindow : Window
         ThemeIconGenerator.ApplyToWindow(this, ThemeService.Instance.CurrentPalette);
         SourceInitialized += (_, _) => ThemeIconGenerator.ApplyToWindow(this, ThemeService.Instance.CurrentPalette);
         PreviewKeyDown += OnWindowPreviewKeyDown;
+        PreviewMouseDown += OnWindowPreviewMouseDown;
+        Deactivated += OnWindowDeactivated;
+        StateChanged += OnWindowStateChanged;
         _store.PropertyChanged += OnStorePropertyChanged;
         _store.ChromePathRequested += OnChromePathRequested;
         if (_host is not null)
@@ -97,11 +103,117 @@ public partial class MainWindow : Window
 
     private void OnSidebarSearchPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && ViewModel.IsSearchingSettings)
+        if (e.Key == Key.Escape)
         {
-            ViewModel.ClearSettingsSearch();
+            if (ViewModel.IsSearchingSettings)
+            {
+                ViewModel.ClearSettingsSearch();
+            }
+
+            Keyboard.ClearFocus();
+            SetSearchTargetWordPause(false);
             e.Handled = true;
         }
+    }
+
+    private void OnSidebarSearchGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (SidebarSearchBox.IsVisible)
+        {
+            SetSearchTargetWordPause(true);
+        }
+    }
+
+    private void OnSidebarSearchLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        SetSearchTargetWordPause(false);
+    }
+
+    private void OnSidebarSearchIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (!SidebarSearchBox.IsVisible)
+        {
+            if (SidebarSearchBox.IsKeyboardFocusWithin)
+            {
+                Keyboard.ClearFocus();
+            }
+
+            SetSearchTargetWordPause(false);
+        }
+    }
+
+    private void OnSidebarSearchClearClick(object sender, RoutedEventArgs e)
+    {
+        Keyboard.ClearFocus();
+        SetSearchTargetWordPause(false);
+    }
+
+    private void OnWindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (SidebarSearchBox.IsKeyboardFocusWithin && !IsDescendantOf(e.OriginalSource as DependencyObject, SidebarSearchBorder))
+        {
+            Keyboard.ClearFocus();
+            SetSearchTargetWordPause(false);
+        }
+    }
+
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        SetSearchTargetWordPause(false);
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            SetSearchTargetWordPause(false);
+        }
+    }
+
+    private void SetSearchTargetWordPause(bool paused)
+    {
+        if (_searchTargetWordPaused == paused)
+        {
+            return;
+        }
+
+        _searchTargetWordPaused = paused;
+        _ = SendSearchTargetWordPauseAsync(paused);
+    }
+
+    private async Task SendSearchTargetWordPauseAsync(bool paused)
+    {
+        if (_host is null || !_host.IsRunning)
+        {
+            return;
+        }
+
+        try
+        {
+            await _host.SendRequestAsync("input.set_target_word_pause", new { paused }).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Ignore transient IPC errors during focus transitions or shutdown.
+        }
+    }
+
+    private static bool IsDescendantOf(DependencyObject? source, DependencyObject ancestor)
+    {
+        DependencyObject? current = source;
+        while (current is not null)
+        {
+            if (ReferenceEquals(current, ancestor))
+            {
+                return true;
+            }
+
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+
+        return false;
     }
 
     private void OnWorkspaceListPreviewMouseDown(object sender, MouseButtonEventArgs e)
@@ -257,6 +369,11 @@ public partial class MainWindow : Window
             {
                 _store.ApplyReadySnapshot(readySnapshot);
                 _store.SetBackendState(isReady: true, isRecovering: false, recoveryFailed: false);
+                if (SidebarSearchBox.IsKeyboardFocusWithin && IsActive && SidebarSearchBox.IsVisible)
+                {
+                    _searchTargetWordPaused = true;
+                    _ = SendSearchTargetWordPauseAsync(true);
+                }
             });
 
             if (_overlayManager is not null && !_closingStarted && !_shutdownCompleted)
@@ -322,6 +439,7 @@ public partial class MainWindow : Window
 
             _closingStarted = true;
             _host.Exited -= OnBackendExited;
+            SetSearchTargetWordPause(false);
 
             // Hide window and close overlays immediately so closing feels instantaneous.
             try
@@ -349,6 +467,9 @@ public partial class MainWindow : Window
             {
                 _shutdownCompleted = true;
                 PreviewKeyDown -= OnWindowPreviewKeyDown;
+                PreviewMouseDown -= OnWindowPreviewMouseDown;
+                Deactivated -= OnWindowDeactivated;
+                StateChanged -= OnWindowStateChanged;
                 _store.PropertyChanged -= OnStorePropertyChanged;
                 _store.ChromePathRequested -= OnChromePathRequested;
                 ViewModel.Dispose();
@@ -359,7 +480,11 @@ public partial class MainWindow : Window
         }
 
         _shutdownCompleted = true;
+        SetSearchTargetWordPause(false);
         PreviewKeyDown -= OnWindowPreviewKeyDown;
+        PreviewMouseDown -= OnWindowPreviewMouseDown;
+        Deactivated -= OnWindowDeactivated;
+        StateChanged -= OnWindowStateChanged;
         if (_host is not null)
         {
             _host.Exited -= OnBackendExited;

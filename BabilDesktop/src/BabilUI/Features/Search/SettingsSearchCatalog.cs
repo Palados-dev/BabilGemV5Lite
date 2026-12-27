@@ -129,6 +129,24 @@ public static class SettingsSearchCatalog
                 "offline", "internetsiz", "model", "klasor", "folder", "purge", "unload", "bosalt",
             ]),
         new(
+            CardId: "translation.quickmt",
+            WorkspaceId: "translation",
+            TabIndex: 1,
+            IconResourceKey: "IconTranslate",
+            TitleKey: "card_quickmt_title",
+            WorkspaceTitleKey: "nav_translation_ai",
+            TabTitleKey: "tab_local_ai",
+            LabelKeys:
+            [
+                "desc_quickmt_card", "btn_quickmt_open_panel", "lbl_quickmt_from",
+                "lbl_quickmt_to", "lbl_quickmt_installed_list", "engine_desc_quickmt",
+            ],
+            ExtraKeywords:
+            [
+                "quickmt", "ctranslate2", "sentencepiece", "cpu", "0 vram", "offline", "internetsiz",
+                "nmt", "small", "kucuk model", "dil cifti", "language pair", "en-tr", "tr-en", "ja-en",
+            ]),
+        new(
             CardId: "translation.model_downloads",
             WorkspaceId: "translation",
             TabIndex: 1,

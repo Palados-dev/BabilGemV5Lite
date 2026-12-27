@@ -1332,7 +1332,13 @@ def google_js_translate(text, src_lang=None, target_lang=None):
             from core.local_llm_engine import unload_local_llm_if_unused
             unload_local_llm_if_unused(notify_ui=True, async_unload=True)
 
-    if engine.startswith("local_") or engine == "local_llm" or engine.endswith(".gguf"):
+    if engine.startswith("quickmt_"):
+        if google_proc is not None or google_ready or google_starting:
+            if not is_chrome_needed():
+                threading.Thread(target=stop_google, daemon=True).start()
+        from core.quickmt_engine import get_quickmt_engine
+        return get_quickmt_engine().translate(text, pair_id=engine[len("quickmt_"):])
+    elif engine.startswith("local_") or engine == "local_llm" or engine.endswith(".gguf"):
         if google_proc is not None or google_ready or google_starting:
             if not is_chrome_needed():
                 threading.Thread(target=stop_google, daemon=True).start()
@@ -1494,7 +1500,12 @@ def translate_batch(texts: list, src_lang=None, target_lang=None) -> list:
             from core.local_llm_engine import unload_local_llm_if_unused
             unload_local_llm_if_unused(notify_ui=True, async_unload=True)
 
-    if engine.startswith("local_") or engine == "local_llm" or engine.endswith(".gguf"):
+    if engine.startswith("quickmt_"):
+        if google_proc is not None:
+            stop_google()
+        from core.quickmt_engine import get_quickmt_engine
+        return get_quickmt_engine().translate_batch(texts, pair_id=engine[len("quickmt_"):])
+    elif engine.startswith("local_") or engine == "local_llm" or engine.endswith(".gguf"):
         if google_proc is not None:
             stop_google()
         from core.local_llm_engine import get_local_engine
@@ -1673,6 +1684,11 @@ def translate_lunahook_step(text: str, engine: str = "google_api", src_lang: str
 
     sl = src_lang or "auto"
     tl = target_lang or "tr"
+
+    # 0. QuickMT (CPU Offline CTranslate2 NMT, 0 VRAM)
+    if engine.startswith("quickmt_"):
+        from core.quickmt_engine import get_quickmt_engine
+        return get_quickmt_engine().translate(text, pair_id=engine[len("quickmt_"):])
 
     # 1. Local AI Models (Vulkan Offline GGUF)
     if engine.startswith("local_") or engine == "local_llm" or engine.endswith(".gguf"):

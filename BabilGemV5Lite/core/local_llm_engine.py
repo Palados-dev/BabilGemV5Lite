@@ -444,7 +444,7 @@ class LocalLLMEngine:
             return "qwen"
         elif "plamo" in name:
             return "plamo3"
-        return "hy_mt_1_8b"
+        return "generic"
 
     def _normalize_plamo_lang(self, lang_code: str) -> str:
         """Normalizes Babil language codes into ISO codes expected by PFML3."""
@@ -775,17 +775,45 @@ class LocalLLMEngine:
                         metrics["used_chat_template"] = True
 
                 else:
-                    # Fallback general prompt
-                    prompt = f"Translate the following text into {tl_full}. Output only translation:\n\n{clean_src}\n\nTranslation:"
-                    res_raw, metrics = self._execute_inference(
-                        "completion",
-                        prompt=prompt,
-                        max_tokens=512,
-                        temperature=0.1,
-                        stop=["\n\n"],
-                    )
-                    if metrics:
-                        metrics["used_chat_template"] = False
+                    # Generic fallback: prefer embedded chat_template when available, else plain completion.
+                    has_chat_template = bool((getattr(self._model, "metadata", None) or {}).get("tokenizer.chat_template"))
+                    if has_chat_template and hasattr(self._model, "create_chat_completion"):
+                        tag_rule = (
+                            "Keep all numbers and bracket tags like [1], [2] intact and in their positions. "
+                            if _has_numbered_bracket_tags(clean_src)
+                            else ""
+                        )
+                        messages = [
+                            {
+                                "role": "system",
+                                "content": (
+                                    f"You are a professional translator. Translate the text into {tl_full}. "
+                                    f"{tag_rule}"
+                                    f"Output ONLY the direct translation without notes or explanations."
+                                ),
+                            },
+                            {"role": "user", "content": clean_src},
+                        ]
+                        res_raw, metrics = self._execute_inference(
+                            "chat",
+                            messages=messages,
+                            max_tokens=512,
+                            temperature=0.1,
+                            top_p=0.9,
+                        )
+                        if metrics:
+                            metrics["used_chat_template"] = True
+                    else:
+                        prompt = f"Translate the following text into {tl_full}. Output ONLY the direct translation without notes:\n\n{clean_src}\n\nTranslation:"
+                        res_raw, metrics = self._execute_inference(
+                            "completion",
+                            prompt=prompt,
+                            max_tokens=512,
+                            temperature=0.1,
+                            stop=["\n\n"],
+                        )
+                        if metrics:
+                            metrics["used_chat_template"] = False
 
                 t_clean_start = time.perf_counter()
                 translated = self._clean_output(res_raw)
@@ -849,8 +877,9 @@ class LocalLLMEngine:
                         return [f"[Yerel AI Hatası: '{target_model}' modeli yüklenemedi]" for _ in texts]
 
             family = self.detect_model_family()
-            # PLaMo 3 PFML3 translates a single input block per completion, so skip numbered-line batching
-            if family != "plamo3":
+            has_chat_template = bool((getattr(self._model, "metadata", None) or {}).get("tokenizer.chat_template"))
+            # Skip numbered-line batching for PLaMo 3 or generic models lacking a chat template.
+            if family != "plamo3" and (family != "generic" or (has_chat_template and hasattr(self._model, "create_chat_completion"))):
                 try:
                     if family in ("hy_mt_1_8b", "hy_mt_7b"):
                         user_prompt = _build_hy_mt_user_prompt(formatted_batch, sl, tl, tl_full, is_batch=True)

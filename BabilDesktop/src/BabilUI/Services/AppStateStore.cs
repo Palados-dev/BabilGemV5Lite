@@ -168,6 +168,8 @@ public sealed class AppStateStore : ObservableObject, IDisposable
 
     private IReadOnlyDictionary<string, SupportedModelDto> _supportedModels =
         TranslationLanguageCatalog.DefaultSupportedModels;
+    private IReadOnlyList<CustomLocalModelDto> _customLocalModels = [];
+    private QuickMtCatalogPayload _quickMtCatalog = TranslationLanguageCatalog.DefaultQuickMtCatalog;
 
     public AppStateStore(BackendProcessHost? host = null)
     {
@@ -187,6 +189,9 @@ public sealed class AppStateStore : ObservableObject, IDisposable
     public event EventHandler<ModelDownloadProgressPayload>? ModelDownloadProgress;
     public event EventHandler<ModelDownloadStatusPayload>? ModelDownloadStatus;
     public event EventHandler<ModelDownloadFinishedPayload>? ModelDownloadFinished;
+    public event EventHandler<QuickMtDownloadProgressPayload>? QuickMtDownloadProgress;
+    public event EventHandler<QuickMtDownloadStatusPayload>? QuickMtDownloadStatus;
+    public event EventHandler<QuickMtDownloadFinishedPayload>? QuickMtDownloadFinished;
     public event EventHandler? ChromePathRequested;
     public event EventHandler<KeybindCapturedPayload>? KeybindCaptured;
     public event EventHandler<int>? LunahookInstallProgress;
@@ -199,8 +204,19 @@ public sealed class AppStateStore : ObservableObject, IDisposable
     public ObservableCollection<LunaHookDialoguePayload> LunahookDialogues { get; } = [];
     public ObservableCollection<ProfileDto> Profiles { get; } = [];
     public ObservableCollection<ScannedModelDto> ScannedModels { get; } = [];
+    public ObservableCollection<QuickMtInstalledModelDto> QuickMtInstalledModels { get; } = [];
     public IReadOnlyDictionary<string, JsonElement> RawConfig => _rawConfig;
     public IReadOnlyDictionary<string, SupportedModelDto> SupportedModels => _supportedModels;
+    public QuickMtCatalogPayload QuickMtCatalog
+    {
+        get => _quickMtCatalog;
+        private set => SetProperty(ref _quickMtCatalog, value);
+    }
+    public IReadOnlyList<CustomLocalModelDto> CustomLocalModels
+    {
+        get => _customLocalModels;
+        private set => SetProperty(ref _customLocalModels, value);
+    }
 
     public ProfileDto? ActiveProfile =>
         Profiles.FirstOrDefault(p => string.Equals(p.Id, _activeProfileId, StringComparison.Ordinal))
@@ -1116,6 +1132,23 @@ public sealed class AppStateStore : ObservableObject, IDisposable
             }
         }
 
+        if (root.TryGetProperty("quickmt_catalog", out JsonElement qmCatElem) &&
+            qmCatElem.ValueKind == JsonValueKind.Object)
+        {
+            QuickMtCatalogPayload? qmCat = qmCatElem.Deserialize<QuickMtCatalogPayload>(IpcJson.Options);
+            if (qmCat is { Pairs.Count: > 0, Languages.Count: > 0 })
+            {
+                QuickMtCatalog = qmCat;
+            }
+        }
+
+        if (root.TryGetProperty("quickmt_installed", out JsonElement qmInstElem) &&
+            qmInstElem.ValueKind == JsonValueKind.Array)
+        {
+            List<QuickMtInstalledModelDto>? qmList = qmInstElem.Deserialize<List<QuickMtInstalledModelDto>>(IpcJson.Options);
+            ApplyQuickMtInstalledModels(qmList ?? []);
+        }
+
         if (root.TryGetProperty("version", out JsonElement verElem) &&
             verElem.ValueKind == JsonValueKind.Object &&
             verElem.TryGetProperty("version", out JsonElement verStr) &&
@@ -1291,6 +1324,22 @@ public sealed class AppStateStore : ObservableObject, IDisposable
         foreach (ScannedModelDto m in models)
         {
             ScannedModels.Add(m);
+        }
+    }
+
+    public void ApplyCustomLocalModels(IEnumerable<CustomLocalModelDto> models)
+    {
+        List<CustomLocalModelDto> list = models.ToList();
+        _rawConfig["custom_local_models"] = JsonSerializer.SerializeToElement(list, IpcJson.Options);
+        CustomLocalModels = list;
+    }
+
+    public void ApplyQuickMtInstalledModels(IEnumerable<QuickMtInstalledModelDto> models)
+    {
+        QuickMtInstalledModels.Clear();
+        foreach (QuickMtInstalledModelDto m in models)
+        {
+            QuickMtInstalledModels.Add(m);
         }
     }
 
@@ -1714,6 +1763,10 @@ public sealed class AppStateStore : ObservableObject, IDisposable
         AutoLoadLocalModel = GetBool("auto_load_local_model", _autoLoadLocalModel);
         LocalModelsDir = GetStringOr("local_models_dir", _localModelsDir, allowEmpty: true);
         LocalActiveModel = GetStringOr("local_active_model", _localActiveModel);
+        if (_rawConfig.TryGetValue("custom_local_models", out JsonElement customElem) && customElem.ValueKind == JsonValueKind.Array)
+        {
+            CustomLocalModels = customElem.Deserialize<List<CustomLocalModelDto>>(IpcJson.Options) ?? [];
+        }
         LunahookDualTranslateEnabled = GetBool("lunahook_dual_translate_enabled", _lunahookDualTranslateEnabled);
         LunahookStage1Engine = GetStringOr("lunahook_stage1_engine", _lunahookStage1Engine);
         LunahookStage2Engine = GetStringOr("lunahook_stage2_engine", _lunahookStage2Engine);
@@ -2124,6 +2177,8 @@ public sealed class AppStateStore : ObservableObject, IDisposable
         "google" or "google2" => "Google Chrome JS",
         "yandex_chrome" => "Yandex Chrome JS",
         null or "" => "Google Quick",
+        _ when engine.StartsWith("quickmt_", StringComparison.OrdinalIgnoreCase) =>
+            $"QuickMT ({engine["quickmt_".Length..].Replace("-", " → ").ToUpperInvariant()})",
         _ when engine.StartsWith("local_", StringComparison.OrdinalIgnoreCase) => engine[6..],
         _ => engine
     };
@@ -2243,6 +2298,36 @@ public sealed class AppStateStore : ObservableObject, IDisposable
                     if (f is not null)
                     {
                         ApplyModelDownloadFinished(f);
+                    }
+
+                    break;
+                }
+                case "quickmt.download.progress":
+                {
+                    QuickMtDownloadProgressPayload? p = data.Deserialize<QuickMtDownloadProgressPayload>(IpcJson.Options);
+                    if (p is not null)
+                    {
+                        QuickMtDownloadProgress?.Invoke(this, p);
+                    }
+
+                    break;
+                }
+                case "quickmt.download.status":
+                {
+                    QuickMtDownloadStatusPayload? s = data.Deserialize<QuickMtDownloadStatusPayload>(IpcJson.Options);
+                    if (s is not null)
+                    {
+                        QuickMtDownloadStatus?.Invoke(this, s);
+                    }
+
+                    break;
+                }
+                case "quickmt.download.finished":
+                {
+                    QuickMtDownloadFinishedPayload? f = data.Deserialize<QuickMtDownloadFinishedPayload>(IpcJson.Options);
+                    if (f is not null)
+                    {
+                        QuickMtDownloadFinished?.Invoke(this, f);
                     }
 
                     break;

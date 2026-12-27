@@ -460,6 +460,7 @@ def _do_word_translate(word, req_seq=None):
 
         active_str = str(active_eng).strip().lower()
         is_local_engine = (
+            active_str.startswith("quickmt_") or
             active_str.startswith("local_") or
             active_str == "local_llm" or
             active_str.endswith(".gguf")
@@ -819,6 +820,53 @@ _EXTRA_BLOCK_KEYS = {"left", "right", "up", "down", "ctrl", "left ctrl", "right 
 _blocked_keys_down = set()
 _held_keys = set()
 
+
+def _is_ui_foreground_window() -> bool:
+    """Return True when the registered UI process owns the foreground window (or no UI PID is set)."""
+    ui_pid = int(getattr(state, "ui_process_pid", 0) or 0)
+    if ui_pid <= 0:
+        return True
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return False
+        fg_pid = wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(fg_pid))
+        return int(fg_pid.value) == ui_pid
+    except Exception:
+        return False
+
+
+def is_target_word_block_paused() -> bool:
+    """Return whether Target Word blocking is paused for UI input, auto-clearing if UI lost foreground."""
+    if not getattr(state, "target_word_block_paused", False):
+        return False
+    if not _is_ui_foreground_window():
+        state.target_word_block_paused = False
+        return False
+    return True
+
+
+def set_target_word_block_paused(paused: bool) -> bool:
+    """Temporarily suspend or resume Target Word keyboard blocking without changing persisted settings."""
+    global _tail_absorb_remaining, _tail_absorb_until
+    is_paused = bool(paused)
+    state.target_word_block_paused = is_paused
+    if is_paused:
+        _cancel_pending_target_word()
+        state.typing_buffer = ""
+        _tail_absorb_remaining = ""
+        _tail_absorb_until = 0.0
+        blocked = list(_blocked_keys_down)
+        _blocked_keys_down.clear()
+        for key in blocked:
+            try:
+                keyboard.release(key)
+            except Exception:
+                pass
+    return is_paused
+
 def typing_tracker_loop():
     cached_excluded_raw = None
     cached_excluded_set = set()
@@ -855,6 +903,8 @@ def typing_tracker_loop():
             
             # From here on, it is a KEY_DOWN event.
             if state.input_locked:
+                return True
+            if is_target_word_block_paused():
                 return True
             if not (getattr(state, "word_learning_enabled", False) or getattr(state, "in_game_word_translate", False)):
                 return True

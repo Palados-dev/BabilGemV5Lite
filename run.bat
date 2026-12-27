@@ -228,7 +228,7 @@ if not exist "%PY_DIR%\.deps_done" (
     )
 
     echo [3d/5] Verifying installed Python modules and DirectML provider...
-    "%PY%" -c "import onnxruntime as ort; provs = ort.get_available_providers(); print('  -> ONNX Providers:', provs); assert 'DmlExecutionProvider' in provs, f'DmlExecutionProvider missing: {provs}'; import win32gui, rapidocr_onnxruntime, cv2, llama_cpp, dxcam, PIL; print('  -> Core modules verified OK')"
+    "%PY%" -c "import onnxruntime as ort; provs = ort.get_available_providers(); print('  -> ONNX Providers:', provs); assert 'DmlExecutionProvider' in provs, f'DmlExecutionProvider missing: {provs}'; import win32gui, rapidocr_onnxruntime, cv2, llama_cpp, dxcam, PIL, ctranslate2, sentencepiece; print('  -> Core modules verified OK')"
     if %ERRORLEVEL% NEQ 0 (
         echo [ERROR] Python dependency or DirectML verification failed!
         pause

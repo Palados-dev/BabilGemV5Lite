@@ -181,6 +181,7 @@ import state
 from core.text_utils import group_text_lines, apply_smart_bg_filter
 from core.translation import google_js_translate, start_google, format_bracket_batch, parse_bracket_batch, translate_batch
 from core.local_llm_engine import is_local_engine_code
+from core.quickmt_engine import is_quickmt_engine_code
 from core.logger import log_sys, log_ocr, log_trans
 
 from core.window_utils import is_vn_active
@@ -189,7 +190,7 @@ def perform_ocr(img_np):
     with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
         return ocr.ocr(img_np, cls=False)
 
-_TRANSLATION_ERROR_PREFIXES = ("[Sistem]", "[System]", "[Local AI Error", "[Yerel AI Hatası")
+_TRANSLATION_ERROR_PREFIXES = ("[Sistem]", "[System]", "[Local AI Error", "[Yerel AI Hatası", "[QuickMT Error")
 
 
 def _is_valid_translation_text(val):
@@ -199,7 +200,8 @@ def _is_valid_translation_text(val):
 
 def _translate_text_groups(group_texts, nl_replacement=" "):
     """Translates OCR text groups via single-query or local/remote batch pipeline."""
-    is_local = is_local_engine_code(getattr(state, "translation_engine", ""))
+    active_eng = getattr(state, "translation_engine", "")
+    is_local = is_local_engine_code(active_eng) or is_quickmt_engine_code(active_eng)
 
     if len(group_texts) == 1:
         full_query = group_texts[0].strip()

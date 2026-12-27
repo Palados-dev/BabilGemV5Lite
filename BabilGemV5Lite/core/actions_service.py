@@ -625,10 +625,10 @@ def apply_configured_keybindings(app_ref=None):
     state._program_hotkeys = {}
 
     def not_locked():
-        return not state.input_locked
+        return not state.input_locked and not input_sim.is_target_word_block_paused()
 
     def can_prof():
-        return not state.input_locked
+        return not state.input_locked and not input_sim.is_target_word_block_paused()
 
     def run_in_thread(func, *args):
         threading.Thread(target=func, args=args, daemon=True).start()
@@ -789,7 +789,10 @@ def apply_configured_keybindings(app_ref=None):
         hk = state.global_binds.get("take_screenshot")
         if hk:
             import core.screenshot
-            add_safe_hotkey(hk, lambda: run_in_thread(core.screenshot.take_dual_screenshot))
+            add_safe_hotkey(
+                hk,
+                lambda: not input_sim.is_target_word_block_paused() and run_in_thread(core.screenshot.take_dual_screenshot),
+            )
 
         hk = state.global_binds.get("toggle_anime4k_theater")
         if hk:

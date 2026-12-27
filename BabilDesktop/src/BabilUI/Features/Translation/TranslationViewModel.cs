@@ -17,7 +17,7 @@ using Microsoft.Win32;
 namespace BabilUI.Features.Translation;
 
 /// <summary>
-/// Row ViewModel for a predefined HuggingFace GGUF model download card.
+/// Row ViewModel for a built-in, custom URL, or discovered local GGUF model card.
 /// </summary>
 public sealed class LocalModelCardItem : ObservableObject
 {
@@ -27,25 +27,65 @@ public sealed class LocalModelCardItem : ObservableObject
     private string _statusText = string.Empty;
     private string _description = string.Empty;
     private string _actionButtonText = string.Empty;
+    private string _sizeBadge = string.Empty;
+    private string _vramBadge = string.Empty;
 
     public LocalModelCardItem(
         SupportedModelDto metadata,
         AsyncRelayCommand<LocalModelCardItem> downloadOrCancelCommand,
-        AsyncRelayCommand<LocalModelCardItem> deleteCommand)
+        AsyncRelayCommand<LocalModelCardItem> deleteCommand,
+        AsyncRelayCommand<LocalModelCardItem>? removeFromListCommand = null,
+        bool isCustom = false,
+        bool hasDownloadUrl = true,
+        bool canRemoveFromList = false)
     {
         Metadata = metadata;
         DownloadOrCancelCommand = downloadOrCancelCommand;
         DeleteCommand = deleteCommand;
+        RemoveFromListCommand = removeFromListCommand;
+        IsCustom = isCustom;
+        HasDownloadUrl = hasDownloadUrl;
+        CanRemoveFromList = canRemoveFromList;
+        _sizeBadge = metadata.SizeStr ?? string.Empty;
+        _vramBadge = string.IsNullOrWhiteSpace(metadata.VramReq) ? string.Empty : $"VRAM: {metadata.VramReq}";
         RefreshLocalization();
     }
 
     public SupportedModelDto Metadata { get; }
     public AsyncRelayCommand<LocalModelCardItem> DownloadOrCancelCommand { get; }
     public AsyncRelayCommand<LocalModelCardItem> DeleteCommand { get; }
+    public AsyncRelayCommand<LocalModelCardItem>? RemoveFromListCommand { get; }
+    public bool IsCustom { get; }
+    public bool HasDownloadUrl { get; }
+    public bool CanRemoveFromList { get; }
 
     public string Title => Metadata.Title;
-    public string SizeBadge => Metadata.SizeStr;
-    public string VramBadge => $"VRAM: {Metadata.VramReq}";
+    public string SizeBadge
+    {
+        get => _sizeBadge;
+        private set
+        {
+            if (SetProperty(ref _sizeBadge, value))
+            {
+                OnPropertyChanged(nameof(HasSizeBadge));
+            }
+        }
+    }
+
+    public string VramBadge
+    {
+        get => _vramBadge;
+        private set
+        {
+            if (SetProperty(ref _vramBadge, value))
+            {
+                OnPropertyChanged(nameof(HasVramBadge));
+            }
+        }
+    }
+
+    public bool HasSizeBadge => !string.IsNullOrWhiteSpace(_sizeBadge);
+    public bool HasVramBadge => !string.IsNullOrWhiteSpace(_vramBadge);
     public string Filename => Metadata.Filename;
     public string Key => Metadata.Key;
 
@@ -64,6 +104,7 @@ public sealed class LocalModelCardItem : ObservableObject
             {
                 RefreshLocalization();
                 OnPropertyChanged(nameof(CanDownload));
+                OnPropertyChanged(nameof(ShowActionButton));
             }
         }
     }
@@ -77,11 +118,13 @@ public sealed class LocalModelCardItem : ObservableObject
             {
                 RefreshLocalization();
                 OnPropertyChanged(nameof(CanDownload));
+                OnPropertyChanged(nameof(ShowActionButton));
             }
         }
     }
 
-    public bool CanDownload => !IsInstalled || IsDownloading;
+    public bool CanDownload => (!IsInstalled && HasDownloadUrl) || IsDownloading;
+    public bool ShowActionButton => IsInstalled || HasDownloadUrl || IsDownloading;
 
     public double DownloadPercent
     {
@@ -101,6 +144,21 @@ public sealed class LocalModelCardItem : ObservableObject
         private set => SetProperty(ref _actionButtonText, value);
     }
 
+    public void UpdateSizeInfo(string? sizeStr, string? vramReq)
+    {
+        if (!string.IsNullOrWhiteSpace(sizeStr))
+        {
+            SizeBadge = sizeStr;
+        }
+
+        if (!string.IsNullOrWhiteSpace(vramReq))
+        {
+            VramBadge = vramReq.StartsWith("VRAM:", StringComparison.OrdinalIgnoreCase)
+                ? vramReq
+                : $"VRAM: {vramReq}";
+        }
+    }
+
     public void RefreshLocalization()
     {
         Description = !string.IsNullOrWhiteSpace(Metadata.DescKey)
@@ -113,12 +171,64 @@ public sealed class LocalModelCardItem : ObservableObject
         }
         else if (IsInstalled)
         {
-            ActionButtonText = Loc.Instance.Format("btn_downloaded_model", ("size", Metadata.SizeStr));
+            ActionButtonText = Loc.Instance.Format("btn_downloaded_model", ("size", SizeBadge));
+        }
+        else if (string.IsNullOrWhiteSpace(SizeBadge))
+        {
+            ActionButtonText = Loc.Instance["btn_download_model_no_size"];
         }
         else
         {
-            ActionButtonText = Loc.Instance.Format("btn_download_model", ("size", Metadata.SizeStr));
+            ActionButtonText = Loc.Instance.Format("btn_download_model", ("size", SizeBadge));
         }
+    }
+}
+
+/// <summary>
+/// Row ViewModel for an installed QuickMT CTranslate2 language-pair model.
+/// </summary>
+public sealed class QuickMtInstalledItem : ObservableObject
+{
+    private bool _isActiveEngine;
+
+    public QuickMtInstalledItem(
+        QuickMtInstalledModelDto model,
+        RelayCommand<QuickMtInstalledItem> useCommand,
+        AsyncRelayCommand<QuickMtInstalledItem> deleteCommand)
+    {
+        Model = model;
+        UseCommand = useCommand;
+        DeleteCommand = deleteCommand;
+    }
+
+    public QuickMtInstalledModelDto Model { get; }
+    public RelayCommand<QuickMtInstalledItem> UseCommand { get; }
+    public AsyncRelayCommand<QuickMtInstalledItem> DeleteCommand { get; }
+
+    public string PairId => Model.PairId;
+    public string Title => Model.Title;
+    public string RepoId => Model.RepoId;
+    public string SizeStr => Model.SizeStr;
+
+    public bool IsActiveEngine
+    {
+        get => _isActiveEngine;
+        set
+        {
+            if (SetProperty(ref _isActiveEngine, value))
+            {
+                OnPropertyChanged(nameof(UseButtonText));
+                OnPropertyChanged(nameof(CanUse));
+            }
+        }
+    }
+
+    public bool CanUse => !IsActiveEngine;
+    public string UseButtonText => Loc.Instance[IsActiveEngine ? "lbl_quickmt_active" : "btn_quickmt_use"];
+
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(UseButtonText));
     }
 }
 
@@ -130,6 +240,9 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
     private readonly BackendProcessHost? _host;
     private readonly DispatcherTimer _quickDebounceTimer;
     private readonly DispatcherTimer _copiedResetTimer;
+    private readonly DispatcherTimer _folderWatchDebounceTimer;
+    private FileSystemWatcher? _modelsWatcher;
+    private string _watchedModelsDir = string.Empty;
     private OverlayManager? _overlayManager;
 
     private bool _isSyncing;
@@ -164,6 +277,13 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
     private double _customDownloadPercent;
     private string _customDownloadStatus = string.Empty;
 
+    private bool _isQuickMtSyncing;
+    private bool _isQuickMtPanelOpen;
+    private string _quickMtSourceLangCode = "en";
+    private string _quickMtTargetLangCode = "tr";
+    private readonly Dictionary<string, (double Percent, string Status)> _quickMtActiveDownloads =
+        new(StringComparer.OrdinalIgnoreCase);
+
     private string _quickSourceLangCode = "auto";
     private string _quickTargetLangCode = "tr";
     private string _quickSourceText = string.Empty;
@@ -196,6 +316,13 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
             QuickStatusText = Loc.Instance["quick_trans_ready"];
         };
 
+        _folderWatchDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
+        _folderWatchDebounceTimer.Tick += (_, _) =>
+        {
+            _folderWatchDebounceTimer.Stop();
+            _ = ScanModelsAsync();
+        };
+
         SelectChromeExeCommand = new AsyncRelayCommand(SelectChromeExeAsync);
         ClearChromeCacheCommand = new AsyncRelayCommand(ClearChromeCacheAsync);
         SwapMainLanguagesCommand = new RelayCommand(SwapMainLanguages);
@@ -206,7 +333,16 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
         DeleteActiveModelCommand = new AsyncRelayCommand(DeleteActiveModelAsync);
         DownloadOrCancelCatalogModelCommand = new AsyncRelayCommand<LocalModelCardItem>(DownloadOrCancelCatalogModelAsync);
         DeleteCatalogModelCommand = new AsyncRelayCommand<LocalModelCardItem>(DeleteCatalogModelAsync);
+        RemoveCustomCatalogModelCommand = new AsyncRelayCommand<LocalModelCardItem>(RemoveCustomCatalogModelAsync);
         DownloadOrCancelCustomUrlCommand = new AsyncRelayCommand(DownloadOrCancelCustomUrlAsync);
+
+        ToggleQuickMtPanelCommand = new RelayCommand(ToggleQuickMtPanel);
+        SwapQuickMtLanguagesCommand = new RelayCommand(SwapQuickMtLanguages);
+        DownloadOrCancelQuickMtCommand = new AsyncRelayCommand(DownloadOrCancelQuickMtAsync);
+        DeleteSelectedQuickMtCommand = new AsyncRelayCommand(DeleteSelectedQuickMtAsync);
+        DeleteQuickMtItemCommand = new AsyncRelayCommand<QuickMtInstalledItem>(DeleteQuickMtItemAsync);
+        UseQuickMtItemCommand = new RelayCommand<QuickMtInstalledItem>(UseQuickMtItem);
+        ScanQuickMtModelsCommand = new AsyncRelayCommand(ScanQuickMtModelsAsync);
 
         RunQuickTranslateCommand = new AsyncRelayCommand(RunQuickTranslateAsync);
         QuickSwapCommand = new RelayCommand(SwapQuickLanguages);
@@ -221,9 +357,15 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
         Store.ModelDownloadProgress += OnModelDownloadProgress;
         Store.ModelDownloadStatus += OnModelDownloadStatus;
         Store.ModelDownloadFinished += OnModelDownloadFinished;
+        Store.QuickMtDownloadProgress += OnQuickMtDownloadProgress;
+        Store.QuickMtDownloadStatus += OnQuickMtDownloadStatus;
+        Store.QuickMtDownloadFinished += OnQuickMtDownloadFinished;
         ((INotifyCollectionChanged)Store.ScannedModels).CollectionChanged += OnScannedModelsChanged;
+        ((INotifyCollectionChanged)Store.QuickMtInstalledModels).CollectionChanged += OnQuickMtInstalledChanged;
         Loc.Instance.PropertyChanged += OnLocalizationChanged;
 
+        RebuildQuickMtOptions();
+        RebuildQuickMtInstalledItems();
         RebuildCatalogCards();
         SyncFromStore();
 
@@ -231,6 +373,7 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
         {
             _hasScannedOnReady = true;
             _ = ScanModelsAsync();
+            _ = ScanQuickMtModelsAsync();
         }
     }
 
@@ -242,6 +385,9 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
     public ObservableCollection<SelectOption> EngineOptions { get; } = [];
     public ObservableCollection<SelectOption> LocalModelChoices { get; } = [];
     public ObservableCollection<LocalModelCardItem> CatalogModels { get; } = [];
+    public ObservableCollection<SelectOption> QuickMtSourceOptions { get; } = [];
+    public ObservableCollection<SelectOption> QuickMtTargetOptions { get; } = [];
+    public ObservableCollection<QuickMtInstalledItem> QuickMtInstalledItems { get; } = [];
 
     public AsyncRelayCommand SelectChromeExeCommand { get; }
     public AsyncRelayCommand ClearChromeCacheCommand { get; }
@@ -253,7 +399,16 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand DeleteActiveModelCommand { get; }
     public AsyncRelayCommand<LocalModelCardItem> DownloadOrCancelCatalogModelCommand { get; }
     public AsyncRelayCommand<LocalModelCardItem> DeleteCatalogModelCommand { get; }
+    public AsyncRelayCommand<LocalModelCardItem> RemoveCustomCatalogModelCommand { get; }
     public AsyncRelayCommand DownloadOrCancelCustomUrlCommand { get; }
+
+    public RelayCommand ToggleQuickMtPanelCommand { get; }
+    public RelayCommand SwapQuickMtLanguagesCommand { get; }
+    public AsyncRelayCommand DownloadOrCancelQuickMtCommand { get; }
+    public AsyncRelayCommand DeleteSelectedQuickMtCommand { get; }
+    public AsyncRelayCommand<QuickMtInstalledItem> DeleteQuickMtItemCommand { get; }
+    public RelayCommand<QuickMtInstalledItem> UseQuickMtItemCommand { get; }
+    public AsyncRelayCommand ScanQuickMtModelsCommand { get; }
 
     public AsyncRelayCommand RunQuickTranslateCommand { get; }
     public RelayCommand QuickSwapCommand { get; }
@@ -453,6 +608,112 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
     public string CustomDownloadButtonText =>
         Loc.Instance[IsCustomDownloading ? "btn_cancel_download" : "btn_custom_download"];
 
+    public bool IsQuickMtPanelOpen
+    {
+        get => _isQuickMtPanelOpen;
+        set
+        {
+            if (SetProperty(ref _isQuickMtPanelOpen, value))
+            {
+                OnPropertyChanged(nameof(QuickMtToggleButtonText));
+                if (value && _host is { IsRunning: true })
+                {
+                    _ = ScanQuickMtModelsAsync();
+                }
+            }
+        }
+    }
+
+    public string QuickMtToggleButtonText =>
+        Loc.Instance[IsQuickMtPanelOpen ? "btn_quickmt_close_panel" : "btn_quickmt_open_panel"];
+
+    public string QuickMtSourceLangCode
+    {
+        get => _quickMtSourceLangCode;
+        set
+        {
+            string norm = (value ?? string.Empty).Trim().ToLowerInvariant();
+            if (SetProperty(ref _quickMtSourceLangCode, norm) && !_isQuickMtSyncing)
+            {
+                RebuildQuickMtTargetOptions();
+                NotifyQuickMtSelectionState();
+            }
+        }
+    }
+
+    public string QuickMtTargetLangCode
+    {
+        get => _quickMtTargetLangCode;
+        set
+        {
+            string norm = (value ?? string.Empty).Trim().ToLowerInvariant();
+            if (SetProperty(ref _quickMtTargetLangCode, norm) && !_isQuickMtSyncing)
+            {
+                NotifyQuickMtSelectionState();
+            }
+        }
+    }
+
+    public string SelectedQuickMtPairId =>
+        !string.IsNullOrWhiteSpace(_quickMtSourceLangCode) && !string.IsNullOrWhiteSpace(_quickMtTargetLangCode)
+            ? $"{_quickMtSourceLangCode}-{_quickMtTargetLangCode}"
+            : string.Empty;
+
+    public QuickMtCatalogPairDto? SelectedQuickMtPair =>
+        Store.QuickMtCatalog.Pairs.FirstOrDefault(p =>
+            string.Equals(p.PairId, SelectedQuickMtPairId, StringComparison.OrdinalIgnoreCase));
+
+    public string SelectedQuickMtRepoId => SelectedQuickMtPair?.RepoId ?? string.Empty;
+    public string SelectedQuickMtSizeBadge
+    {
+        get
+        {
+            QuickMtInstalledModelDto? inst = Store.QuickMtInstalledModels.FirstOrDefault(m =>
+                string.Equals(m.PairId, SelectedQuickMtPairId, StringComparison.OrdinalIgnoreCase));
+            return inst is not null && !string.IsNullOrWhiteSpace(inst.SizeStr)
+                ? inst.SizeStr
+                : (SelectedQuickMtPair?.ApproxSizeStr ?? "~385 MB");
+        }
+    }
+
+    public bool IsSelectedQuickMtInstalled =>
+        Store.QuickMtInstalledModels.Any(m =>
+            string.Equals(m.PairId, SelectedQuickMtPairId, StringComparison.OrdinalIgnoreCase));
+
+    public bool IsSelectedQuickMtDownloading =>
+        _quickMtActiveDownloads.ContainsKey(SelectedQuickMtPairId);
+
+    public bool CanDownloadSelectedQuickMt =>
+        SelectedQuickMtPair is not null && (!IsSelectedQuickMtInstalled || IsSelectedQuickMtDownloading);
+
+    public double SelectedQuickMtDownloadPercent =>
+        _quickMtActiveDownloads.TryGetValue(SelectedQuickMtPairId, out var st) ? st.Percent : 0;
+
+    public string SelectedQuickMtDownloadStatus =>
+        _quickMtActiveDownloads.TryGetValue(SelectedQuickMtPairId, out var st) ? st.Status : string.Empty;
+
+    public string QuickMtActionButtonText
+    {
+        get
+        {
+            if (IsSelectedQuickMtDownloading)
+            {
+                return Loc.Instance["btn_cancel_download"];
+            }
+
+            if (IsSelectedQuickMtInstalled)
+            {
+                return Loc.Instance.Format("btn_downloaded_model", ("size", SelectedQuickMtSizeBadge));
+            }
+
+            return Loc.Instance.Format("btn_download_model", ("size", SelectedQuickMtSizeBadge));
+        }
+    }
+
+    public bool HasQuickMtInstalledModels => QuickMtInstalledItems.Count > 0;
+    public string QuickMtInstalledCountBadge =>
+        Loc.Instance.Format("lbl_quickmt_count_badge", ("count", QuickMtInstalledItems.Count));
+
     public string QuickSourceLangCode
     {
         get => _quickSourceLangCode;
@@ -598,9 +859,12 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
                 : Loc.Instance.Format("lbl_chrome_path", ("path", Store.ChromePath));
 
             ModelsDirectoryDisplay = string.IsNullOrWhiteSpace(Store.LocalModelsDir) ? "models" : Store.LocalModelsDir;
+            ConfigureModelsWatcher(Store.LocalModelsDir);
             RefreshEngineDescription();
             RefreshVramStatus();
-            RefreshCatalogInstalledStates();
+            RebuildQuickMtOptions();
+            RebuildQuickMtInstalledItems();
+            RebuildCatalogCards();
             UpdateQuickCharCount();
             QuickEngineDisplay = Loc.Instance.Format("quick_trans_engine_info", ("engine", AppStateStore.FormatEngineName(Store.ActiveEngine)));
             if (string.IsNullOrWhiteSpace(QuickStatusText))
@@ -630,6 +894,11 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
             string title = Store.SupportedModels.TryGetValue(m.Filename, out SupportedModelDto? meta) ? meta.Title : m.Filename;
             EngineOptions.Add(new($"local_{m.Filename}", $"{title} (Vulkan / Offline)"));
         }
+
+        foreach (QuickMtInstalledModelDto qm in Store.QuickMtInstalledModels)
+        {
+            EngineOptions.Add(new($"quickmt_{qm.PairId}", $"QuickMT: {qm.Title} (CPU / 0 VRAM)"));
+        }
     }
 
     private void RebuildLocalModelChoices()
@@ -657,27 +926,231 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasScannedModels));
     }
 
-    private void RebuildCatalogCards()
+    private static string DeriveModelTitle(string filename)
     {
-        CatalogModels.Clear();
-        foreach (SupportedModelDto meta in Store.SupportedModels.Values)
+        string clean = Path.GetFileName(filename ?? string.Empty);
+        if (clean.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase))
         {
-            CatalogModels.Add(new LocalModelCardItem(meta, DownloadOrCancelCatalogModelCommand, DeleteCatalogModelCommand));
+            clean = clean[..^5];
         }
 
-        RefreshCatalogInstalledStates();
+        return clean.Replace('_', ' ').Trim();
+    }
+
+    private void RebuildCatalogCards()
+    {
+        // Preserve in-flight download state across dynamic list refreshes.
+        var activeStates = CatalogModels
+            .Where(c => c.IsDownloading)
+            .ToDictionary(
+                c => c.Filename,
+                c => (c.IsDownloading, c.DownloadPercent, c.StatusText),
+                StringComparer.OrdinalIgnoreCase);
+
+        var installedByName = new Dictionary<string, ScannedModelDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (ScannedModelDto sm in Store.ScannedModels)
+        {
+            if (!string.IsNullOrWhiteSpace(sm.Filename) && !installedByName.ContainsKey(sm.Filename))
+            {
+                installedByName[sm.Filename] = sm;
+            }
+        }
+
+        var seenFilenames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        CatalogModels.Clear();
+
+        void AddCard(LocalModelCardItem card)
+        {
+            if (!seenFilenames.Add(card.Filename))
+            {
+                return;
+            }
+
+            if (installedByName.TryGetValue(card.Filename, out ScannedModelDto? scanned))
+            {
+                card.UpdateSizeInfo(scanned.SizeStr, scanned.VramReq);
+                card.IsInstalled = true;
+            }
+
+            if (activeStates.TryGetValue(card.Filename, out var dlState))
+            {
+                card.IsDownloading = dlState.IsDownloading;
+                card.DownloadPercent = dlState.DownloadPercent;
+                card.StatusText = dlState.StatusText;
+            }
+
+            card.RefreshLocalization();
+            CatalogModels.Add(card);
+        }
+
+        // 1. Built-in Hugging Face catalog models.
+        foreach (SupportedModelDto meta in Store.SupportedModels.Values)
+        {
+            AddCard(new LocalModelCardItem(
+                meta,
+                DownloadOrCancelCatalogModelCommand,
+                DeleteCatalogModelCommand,
+                RemoveCustomCatalogModelCommand,
+                isCustom: false,
+                hasDownloadUrl: !string.IsNullOrWhiteSpace(meta.Url),
+                canRemoveFromList: false));
+        }
+
+        // 2. Persisted custom models (remember URL even after deletion from disk).
+        foreach (CustomLocalModelDto cm in Store.CustomLocalModels)
+        {
+            if (string.IsNullOrWhiteSpace(cm.Filename) || seenFilenames.Contains(cm.Filename))
+            {
+                continue;
+            }
+
+            bool hasUrl = !string.IsNullOrWhiteSpace(cm.Url);
+            var dto = new SupportedModelDto
+            {
+                Key = cm.Filename,
+                Title = string.IsNullOrWhiteSpace(cm.Title) ? DeriveModelTitle(cm.Filename) : cm.Title,
+                Family = "Custom",
+                SizeStr = cm.SizeStr ?? string.Empty,
+                SizeBytes = cm.SizeBytes,
+                VramReq = cm.VramReq ?? string.Empty,
+                Filename = cm.Filename,
+                Url = cm.Url ?? string.Empty,
+                DescKey = hasUrl ? "desc_custom_url_model" : "desc_custom_local_model",
+            };
+            AddCard(new LocalModelCardItem(
+                dto,
+                DownloadOrCancelCatalogModelCommand,
+                DeleteCatalogModelCommand,
+                RemoveCustomCatalogModelCommand,
+                isCustom: true,
+                hasDownloadUrl: hasUrl,
+                canRemoveFromList: true));
+        }
+
+        // 3. Any additional .gguf files dropped into the connected models folder.
+        foreach (ScannedModelDto sm in Store.ScannedModels)
+        {
+            if (string.IsNullOrWhiteSpace(sm.Filename) || seenFilenames.Contains(sm.Filename))
+            {
+                continue;
+            }
+
+            var dto = new SupportedModelDto
+            {
+                Key = sm.Filename,
+                Title = DeriveModelTitle(sm.Filename),
+                Family = "Custom",
+                SizeStr = sm.SizeStr ?? string.Empty,
+                SizeBytes = sm.SizeBytes,
+                VramReq = sm.VramReq ?? string.Empty,
+                Filename = sm.Filename,
+                Url = string.Empty,
+                DescKey = "desc_custom_local_model",
+            };
+            AddCard(new LocalModelCardItem(
+                dto,
+                DownloadOrCancelCatalogModelCommand,
+                DeleteCatalogModelCommand,
+                RemoveCustomCatalogModelCommand,
+                isCustom: true,
+                hasDownloadUrl: false,
+                canRemoveFromList: false));
+        }
     }
 
     private void RefreshCatalogInstalledStates()
     {
-        var installedSet = new HashSet<string>(
-            Store.ScannedModels.Select(m => m.Filename),
-            StringComparer.OrdinalIgnoreCase);
+        var installedByName = new Dictionary<string, ScannedModelDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (ScannedModelDto sm in Store.ScannedModels)
+        {
+            if (!string.IsNullOrWhiteSpace(sm.Filename) && !installedByName.ContainsKey(sm.Filename))
+            {
+                installedByName[sm.Filename] = sm;
+            }
+        }
 
         foreach (LocalModelCardItem card in CatalogModels)
         {
-            card.IsInstalled = installedSet.Contains(card.Filename);
+            if (installedByName.TryGetValue(card.Filename, out ScannedModelDto? scanned))
+            {
+                card.UpdateSizeInfo(scanned.SizeStr, scanned.VramReq);
+                card.IsInstalled = true;
+            }
+            else
+            {
+                card.IsInstalled = false;
+            }
+
             card.RefreshLocalization();
+        }
+    }
+
+    private void ConfigureModelsWatcher(string? directory)
+    {
+        string normalized = (directory ?? string.Empty).Trim();
+        if (string.Equals(_watchedModelsDir, normalized, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        DisposeModelsWatcher();
+        _watchedModelsDir = normalized;
+
+        if (string.IsNullOrWhiteSpace(normalized) || !Directory.Exists(normalized))
+        {
+            return;
+        }
+
+        try
+        {
+            var watcher = new FileSystemWatcher(normalized, "*.gguf")
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite,
+                EnableRaisingEvents = true,
+            };
+            watcher.Created += OnModelsFolderChanged;
+            watcher.Deleted += OnModelsFolderChanged;
+            watcher.Renamed += OnModelsFolderChanged;
+            _modelsWatcher = watcher;
+        }
+        catch
+        {
+            // Ignore watcher errors on unsupported or transient directories.
+        }
+    }
+
+    private void OnModelsFolderChanged(object sender, FileSystemEventArgs e)
+    {
+        DispatchUi(() =>
+        {
+            _folderWatchDebounceTimer.Stop();
+            _folderWatchDebounceTimer.Start();
+        });
+    }
+
+    private void DisposeModelsWatcher()
+    {
+        if (_modelsWatcher is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _modelsWatcher.EnableRaisingEvents = false;
+            _modelsWatcher.Created -= OnModelsFolderChanged;
+            _modelsWatcher.Deleted -= OnModelsFolderChanged;
+            _modelsWatcher.Renamed -= OnModelsFolderChanged;
+            _modelsWatcher.Dispose();
+        }
+        catch
+        {
+            // Ignore teardown errors.
+        }
+        finally
+        {
+            _modelsWatcher = null;
         }
     }
 
@@ -723,6 +1196,8 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
             "ts_yandex" => Loc.Instance["engine_desc_ts_yandex"],
             "google" or "google2" => Loc.Instance["engine_desc_google_chrome"],
             "yandex_chrome" => Loc.Instance["engine_desc_yandex_chrome"],
+            _ when code.StartsWith("quickmt_", StringComparison.OrdinalIgnoreCase) =>
+                $"{Loc.Instance["engine_desc_quickmt"]} [{code["quickmt_".Length..].ToUpperInvariant()}]",
             _ when code == "local_llm" || code.StartsWith("local_", StringComparison.OrdinalIgnoreCase) =>
                 $"{Loc.Instance["engine_desc_local_llm"]} [{Store.LocalActiveModel}]",
             _ => Loc.Instance["engine_desc_google_api"],
@@ -914,10 +1389,19 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
                 directory = string.IsNullOrWhiteSpace(overrideDir) ? Store.LocalModelsDir : overrideDir
             }, timeoutMs: 10000);
 
-            if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("models", out JsonElement modelsElem))
+            if (data.ValueKind == JsonValueKind.Object)
             {
-                List<ScannedModelDto>? list = modelsElem.Deserialize<List<ScannedModelDto>>(IpcJson.Options);
-                Store.ApplyScannedModels(list ?? []);
+                if (data.TryGetProperty("custom_models", out JsonElement customElem) && customElem.ValueKind == JsonValueKind.Array)
+                {
+                    List<CustomLocalModelDto>? customList = customElem.Deserialize<List<CustomLocalModelDto>>(IpcJson.Options);
+                    Store.ApplyCustomLocalModels(customList ?? []);
+                }
+
+                if (data.TryGetProperty("models", out JsonElement modelsElem))
+                {
+                    List<ScannedModelDto>? list = modelsElem.Deserialize<List<ScannedModelDto>>(IpcJson.Options);
+                    Store.ApplyScannedModels(list ?? []);
+                }
             }
         }
         catch
@@ -1022,23 +1506,94 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (!item.HasDownloadUrl)
+        {
+            return;
+        }
+
         item.IsDownloading = true;
         item.DownloadPercent = 0;
         item.StatusText = Loc.Instance["lbl_connecting"];
 
         try
         {
-            await _host.SendRequestAsync("models.download_start", new
-            {
-                model_key = item.Key,
-                destination_dir = Store.LocalModelsDir
-            });
+            object payload = item.IsCustom
+                ? new
+                {
+                    model_key = item.Key,
+                    destination_dir = Store.LocalModelsDir,
+                    custom_url = item.Metadata.Url,
+                    custom_filename = item.Filename,
+                }
+                : new
+                {
+                    model_key = item.Key,
+                    destination_dir = Store.LocalModelsDir,
+                };
+            await _host.SendRequestAsync("models.download_start", payload);
         }
         catch (Exception ex)
         {
             item.IsDownloading = false;
             item.StatusText = ex.Message;
         }
+    }
+
+    private async Task RemoveCustomCatalogModelAsync(LocalModelCardItem? item)
+    {
+        if (item is null || !item.CanRemoveFromList)
+        {
+            return;
+        }
+
+        if (item.IsDownloading && _host is { IsRunning: true })
+        {
+            try
+            {
+                await _host.SendRequestAsync("models.download_cancel", new { model_key = item.Key });
+            }
+            catch
+            {
+                // Ignore transient cancel failure.
+            }
+
+            item.IsDownloading = false;
+        }
+
+        if (_host is { IsRunning: true })
+        {
+            try
+            {
+                JsonElement d = await _host.SendRequestAsync("models.remove_custom", new { filename = item.Filename });
+                if (d.ValueKind == JsonValueKind.Object && d.TryGetProperty("custom_models", out JsonElement listElem) && listElem.ValueKind == JsonValueKind.Array)
+                {
+                    List<CustomLocalModelDto>? updated = listElem.Deserialize<List<CustomLocalModelDto>>(IpcJson.Options);
+                    Store.ApplyCustomLocalModels(updated ?? []);
+                }
+                else
+                {
+                    RemoveCustomModelLocal(item.Filename);
+                }
+            }
+            catch
+            {
+                // Ignore transient remove failure.
+            }
+        }
+        else
+        {
+            RemoveCustomModelLocal(item.Filename);
+        }
+
+        RebuildCatalogCards();
+    }
+
+    private void RemoveCustomModelLocal(string filename)
+    {
+        List<CustomLocalModelDto> remaining = Store.CustomLocalModels
+            .Where(m => !string.Equals(m.Filename, filename, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        Store.ApplyCustomLocalModels(remaining);
     }
 
     private async Task DownloadOrCancelCustomUrlAsync()
@@ -1210,31 +1765,34 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
 
     private void OnModelDownloadProgress(object? sender, ModelDownloadProgressPayload e)
     {
-        LocalModelCardItem? card = CatalogModels.FirstOrDefault(c => string.Equals(c.Key, e.ModelKey, StringComparison.Ordinal));
+        string text = string.IsNullOrWhiteSpace(e.Speed) ? e.Size : $"{e.Size} ({e.Speed})";
+        LocalModelCardItem? card = CatalogModels.FirstOrDefault(c =>
+            string.Equals(c.Key, e.ModelKey, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c.Filename, e.ModelKey, StringComparison.OrdinalIgnoreCase));
         if (card is not null)
         {
             card.DownloadPercent = e.Percent;
-            card.StatusText = string.IsNullOrWhiteSpace(e.Speed) ? e.Size : $"{e.Size} ({e.Speed})";
-            return;
+            card.StatusText = text;
         }
 
-        if (string.Equals(_activeCustomDownloadKey, e.ModelKey, StringComparison.Ordinal))
+        if (string.Equals(_activeCustomDownloadKey, e.ModelKey, StringComparison.OrdinalIgnoreCase))
         {
             CustomDownloadPercent = e.Percent;
-            CustomDownloadStatus = string.IsNullOrWhiteSpace(e.Speed) ? e.Size : $"{e.Size} ({e.Speed})";
+            CustomDownloadStatus = text;
         }
     }
 
     private void OnModelDownloadStatus(object? sender, ModelDownloadStatusPayload e)
     {
-        LocalModelCardItem? card = CatalogModels.FirstOrDefault(c => string.Equals(c.Key, e.ModelKey, StringComparison.Ordinal));
+        LocalModelCardItem? card = CatalogModels.FirstOrDefault(c =>
+            string.Equals(c.Key, e.ModelKey, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c.Filename, e.ModelKey, StringComparison.OrdinalIgnoreCase));
         if (card is not null)
         {
             card.StatusText = e.Status;
-            return;
         }
 
-        if (string.Equals(_activeCustomDownloadKey, e.ModelKey, StringComparison.Ordinal))
+        if (string.Equals(_activeCustomDownloadKey, e.ModelKey, StringComparison.OrdinalIgnoreCase))
         {
             CustomDownloadStatus = e.Status;
         }
@@ -1242,23 +1800,27 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
 
     private void OnModelDownloadFinished(object? sender, ModelDownloadFinishedPayload e)
     {
-        LocalModelCardItem? card = CatalogModels.FirstOrDefault(c => string.Equals(c.Key, e.ModelKey, StringComparison.Ordinal));
+        string text = e.Success
+            ? Loc.Instance["lbl_completed_check"]
+            : Loc.Instance.Format("lbl_error_with_msg", ("msg", e.Message));
+
+        LocalModelCardItem? card = CatalogModels.FirstOrDefault(c =>
+            string.Equals(c.Key, e.ModelKey, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c.Filename, e.ModelKey, StringComparison.OrdinalIgnoreCase));
         if (card is not null)
         {
             card.IsDownloading = false;
-            card.StatusText = e.Success
-                ? Loc.Instance["lbl_completed_check"]
-                : Loc.Instance.Format("lbl_error_with_msg", ("msg", e.Message));
+            card.StatusText = text;
         }
-        else if (string.Equals(_activeCustomDownloadKey, e.ModelKey, StringComparison.Ordinal))
+
+        if (string.Equals(_activeCustomDownloadKey, e.ModelKey, StringComparison.OrdinalIgnoreCase))
         {
             IsCustomDownloading = false;
-            CustomDownloadStatus = e.Success
-                ? Loc.Instance["lbl_completed_check"]
-                : Loc.Instance.Format("lbl_error_with_msg", ("msg", e.Message));
+            CustomDownloadStatus = text;
             if (e.Success)
             {
                 CustomDownloadUrl = string.Empty;
+                _activeCustomDownloadKey = null;
             }
         }
 
@@ -1279,7 +1841,7 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
                 _ = ScanModelsAsync();
             }
 
-            if (e.PropertyName is nameof(AppStateStore.ActiveEngine) or nameof(AppStateStore.VramStatus) or nameof(AppStateStore.LoadedModelName) or nameof(AppStateStore.LocalActiveModel))
+            if (e.PropertyName is nameof(AppStateStore.ActiveEngine) or nameof(AppStateStore.VramStatus) or nameof(AppStateStore.LoadedModelName) or nameof(AppStateStore.LocalActiveModel) or nameof(AppStateStore.CustomLocalModels) or nameof(AppStateStore.LocalModelsDir))
             {
                 SyncFromStore();
             }
@@ -1306,12 +1868,353 @@ public sealed class TranslationViewModel : ObservableObject, IDisposable
     {
         _quickDebounceTimer.Stop();
         _copiedResetTimer.Stop();
+        _folderWatchDebounceTimer.Stop();
+        DisposeModelsWatcher();
         Store.PropertyChanged -= OnStorePropertyChanged;
         Store.ConfigSynced -= OnStoreConfigSynced;
         Store.ModelDownloadProgress -= OnModelDownloadProgress;
         Store.ModelDownloadStatus -= OnModelDownloadStatus;
         Store.ModelDownloadFinished -= OnModelDownloadFinished;
+        Store.QuickMtDownloadProgress -= OnQuickMtDownloadProgress;
+        Store.QuickMtDownloadStatus -= OnQuickMtDownloadStatus;
+        Store.QuickMtDownloadFinished -= OnQuickMtDownloadFinished;
         ((INotifyCollectionChanged)Store.ScannedModels).CollectionChanged -= OnScannedModelsChanged;
+        ((INotifyCollectionChanged)Store.QuickMtInstalledModels).CollectionChanged -= OnQuickMtInstalledChanged;
         Loc.Instance.PropertyChanged -= OnLocalizationChanged;
     }
+
+    private void ToggleQuickMtPanel() => IsQuickMtPanelOpen = !IsQuickMtPanelOpen;
+
+    private string FormatQuickMtLanguageLabel(string code)
+    {
+        QuickMtLanguageDto? meta = Store.QuickMtCatalog.Languages.FirstOrDefault(l =>
+            string.Equals(l.Code, code, StringComparison.OrdinalIgnoreCase));
+        if (meta is null)
+        {
+            return code.ToUpperInvariant();
+        }
+
+        string name = string.Equals(Loc.Instance.CurrentLanguage, "tr", StringComparison.OrdinalIgnoreCase)
+            ? meta.NameTr
+            : meta.NameEn;
+        return $"{name} ({meta.Code.ToUpperInvariant()})";
+    }
+
+    private void RebuildQuickMtOptions()
+    {
+        _isQuickMtSyncing = true;
+        try
+        {
+            var availableSources = Store.QuickMtCatalog.Pairs
+                .Select(p => p.Src)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            QuickMtSourceOptions.Clear();
+            foreach (string code in availableSources)
+            {
+                QuickMtSourceOptions.Add(new(code, FormatQuickMtLanguageLabel(code)));
+            }
+
+            if (!availableSources.Any(c => string.Equals(c, _quickMtSourceLangCode, StringComparison.OrdinalIgnoreCase)))
+            {
+                _quickMtSourceLangCode = availableSources.FirstOrDefault() ?? "en";
+                OnPropertyChanged(nameof(QuickMtSourceLangCode));
+            }
+
+            RebuildQuickMtTargetOptionsCore();
+        }
+        finally
+        {
+            _isQuickMtSyncing = false;
+        }
+
+        NotifyQuickMtSelectionState();
+    }
+
+    private void RebuildQuickMtTargetOptions()
+    {
+        _isQuickMtSyncing = true;
+        try
+        {
+            RebuildQuickMtTargetOptionsCore();
+        }
+        finally
+        {
+            _isQuickMtSyncing = false;
+        }
+    }
+
+    private void RebuildQuickMtTargetOptionsCore()
+    {
+        var validTargets = Store.QuickMtCatalog.Pairs
+            .Where(p => string.Equals(p.Src, _quickMtSourceLangCode, StringComparison.OrdinalIgnoreCase))
+            .Select(p => p.Tgt)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        QuickMtTargetOptions.Clear();
+        foreach (string code in validTargets)
+        {
+            QuickMtTargetOptions.Add(new(code, FormatQuickMtLanguageLabel(code)));
+        }
+
+        if (!validTargets.Any(c => string.Equals(c, _quickMtTargetLangCode, StringComparison.OrdinalIgnoreCase)))
+        {
+            string preferred = validTargets.FirstOrDefault(c => string.Equals(c, "tr", StringComparison.OrdinalIgnoreCase))
+                ?? validTargets.FirstOrDefault()
+                ?? string.Empty;
+            _quickMtTargetLangCode = preferred;
+            OnPropertyChanged(nameof(QuickMtTargetLangCode));
+        }
+    }
+
+    private void SwapQuickMtLanguages()
+    {
+        string reversePairId = $"{_quickMtTargetLangCode}-{_quickMtSourceLangCode}";
+        bool reverseExists = Store.QuickMtCatalog.Pairs.Any(p =>
+            string.Equals(p.PairId, reversePairId, StringComparison.OrdinalIgnoreCase));
+        if (!reverseExists)
+        {
+            return;
+        }
+
+        string oldSrc = _quickMtSourceLangCode;
+        string oldTgt = _quickMtTargetLangCode;
+        _isQuickMtSyncing = true;
+        try
+        {
+            _quickMtSourceLangCode = oldTgt;
+            OnPropertyChanged(nameof(QuickMtSourceLangCode));
+            RebuildQuickMtTargetOptionsCore();
+            _quickMtTargetLangCode = oldSrc;
+            OnPropertyChanged(nameof(QuickMtTargetLangCode));
+        }
+        finally
+        {
+            _isQuickMtSyncing = false;
+        }
+
+        NotifyQuickMtSelectionState();
+    }
+
+    private void RebuildQuickMtInstalledItems()
+    {
+        QuickMtInstalledItems.Clear();
+        string activeEngine = Store.ActiveEngine ?? string.Empty;
+        foreach (QuickMtInstalledModelDto model in Store.QuickMtInstalledModels)
+        {
+            var item = new QuickMtInstalledItem(model, UseQuickMtItemCommand, DeleteQuickMtItemCommand)
+            {
+                IsActiveEngine = string.Equals(activeEngine, $"quickmt_{model.PairId}", StringComparison.OrdinalIgnoreCase),
+            };
+            QuickMtInstalledItems.Add(item);
+        }
+
+        OnPropertyChanged(nameof(HasQuickMtInstalledModels));
+        OnPropertyChanged(nameof(QuickMtInstalledCountBadge));
+        OnPropertyChanged(nameof(QuickMtToggleButtonText));
+        NotifyQuickMtSelectionState();
+    }
+
+    private void NotifyQuickMtSelectionState()
+    {
+        OnPropertyChanged(nameof(SelectedQuickMtPairId));
+        OnPropertyChanged(nameof(SelectedQuickMtPair));
+        OnPropertyChanged(nameof(SelectedQuickMtRepoId));
+        OnPropertyChanged(nameof(SelectedQuickMtSizeBadge));
+        OnPropertyChanged(nameof(IsSelectedQuickMtInstalled));
+        OnPropertyChanged(nameof(IsSelectedQuickMtDownloading));
+        OnPropertyChanged(nameof(CanDownloadSelectedQuickMt));
+        OnPropertyChanged(nameof(SelectedQuickMtDownloadPercent));
+        OnPropertyChanged(nameof(SelectedQuickMtDownloadStatus));
+        OnPropertyChanged(nameof(QuickMtActionButtonText));
+        OnPropertyChanged(nameof(QuickMtToggleButtonText));
+    }
+
+    private async Task ScanQuickMtModelsAsync()
+    {
+        if (_host is null || !_host.IsRunning)
+        {
+            return;
+        }
+
+        try
+        {
+            JsonElement data = await _host.SendRequestAsync("quickmt.scan", new
+            {
+                directory = Store.LocalModelsDir,
+            }, timeoutMs: 10000);
+            if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("models", out JsonElement listElem))
+            {
+                List<QuickMtInstalledModelDto>? list = listElem.Deserialize<List<QuickMtInstalledModelDto>>(IpcJson.Options);
+                Store.ApplyQuickMtInstalledModels(list ?? []);
+            }
+        }
+        catch
+        {
+            // Ignore transient QuickMT scan error.
+        }
+    }
+
+    private async Task DownloadOrCancelQuickMtAsync()
+    {
+        string pairId = SelectedQuickMtPairId;
+        if (string.IsNullOrWhiteSpace(pairId) || _host is null || !_host.IsRunning)
+        {
+            return;
+        }
+
+        if (_quickMtActiveDownloads.ContainsKey(pairId))
+        {
+            await _host.SendRequestAsync("quickmt.download_cancel", new { pair_id = pairId });
+            _quickMtActiveDownloads.Remove(pairId);
+            NotifyQuickMtSelectionState();
+            return;
+        }
+
+        if (IsSelectedQuickMtInstalled || SelectedQuickMtPair is null)
+        {
+            return;
+        }
+
+        _quickMtActiveDownloads[pairId] = (0, Loc.Instance["lbl_connecting"]);
+        NotifyQuickMtSelectionState();
+
+        try
+        {
+            await _host.SendRequestAsync("quickmt.download_start", new
+            {
+                pair_id = pairId,
+                destination_dir = Store.LocalModelsDir,
+            });
+        }
+        catch (Exception ex)
+        {
+            _quickMtActiveDownloads.Remove(pairId);
+            NotifyQuickMtSelectionState();
+            _overlayManager?.ShowToast(ex.Message, 3.0);
+        }
+    }
+
+    private Task DeleteSelectedQuickMtAsync()
+    {
+        QuickMtInstalledItem? item = QuickMtInstalledItems.FirstOrDefault(i =>
+            string.Equals(i.PairId, SelectedQuickMtPairId, StringComparison.OrdinalIgnoreCase));
+        return item is not null ? DeleteQuickMtItemAsync(item) : Task.CompletedTask;
+    }
+
+    private async Task DeleteQuickMtItemAsync(QuickMtInstalledItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        var dlg = new ModelDeleteConfirmDialog(
+            $"quickmt-{item.PairId}",
+            item.Model.Path,
+            item.SizeStr);
+        if (Application.Current?.MainWindow is { IsVisible: true } owner)
+        {
+            dlg.Owner = owner;
+        }
+
+        if (dlg.ShowDialog() != true)
+        {
+            return;
+        }
+
+        if (_host is { IsRunning: true })
+        {
+            try
+            {
+                JsonElement d = await _host.SendRequestAsync("quickmt.delete", new
+                {
+                    pair_id = item.PairId,
+                    directory = Store.LocalModelsDir,
+                });
+                if (d.ValueKind == JsonValueKind.Object && d.TryGetProperty("models", out JsonElement listElem))
+                {
+                    List<QuickMtInstalledModelDto>? list = listElem.Deserialize<List<QuickMtInstalledModelDto>>(IpcJson.Options);
+                    Store.ApplyQuickMtInstalledModels(list ?? []);
+                }
+                else
+                {
+                    await ScanQuickMtModelsAsync();
+                }
+
+                if (string.Equals(Store.ActiveEngine, $"quickmt_{item.PairId}", StringComparison.OrdinalIgnoreCase))
+                {
+                    Store.ApplyLocalConfigPatch(new Dictionary<string, object?> { ["translation_engine"] = "google_api" });
+                }
+
+                _overlayManager?.ShowToast($"QuickMT ({item.PairId.ToUpperInvariant()}) ✓", 2.0);
+            }
+            catch
+            {
+                // Ignore transient QuickMT delete error.
+            }
+        }
+    }
+
+    private void UseQuickMtItem(QuickMtInstalledItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        string code = $"quickmt_{item.PairId}";
+        SelectedEngineCode = code;
+        RebuildQuickMtInstalledItems();
+    }
+
+    private void OnQuickMtInstalledChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+        DispatchUi(() =>
+        {
+            RebuildQuickMtInstalledItems();
+            SyncFromStore();
+        });
+
+    private void OnQuickMtDownloadProgress(object? sender, QuickMtDownloadProgressPayload e) =>
+        DispatchUi(() =>
+        {
+            string status = string.IsNullOrWhiteSpace(e.Speed) ? e.Size : $"{e.Size} ({e.Speed})";
+            _quickMtActiveDownloads[e.PairId] = (Math.Clamp(e.Percent, 0, 100), status);
+            if (string.Equals(SelectedQuickMtPairId, e.PairId, StringComparison.OrdinalIgnoreCase))
+            {
+                NotifyQuickMtSelectionState();
+            }
+        });
+
+    private void OnQuickMtDownloadStatus(object? sender, QuickMtDownloadStatusPayload e) =>
+        DispatchUi(() =>
+        {
+            double pct = _quickMtActiveDownloads.TryGetValue(e.PairId, out var cur) ? cur.Percent : 0;
+            _quickMtActiveDownloads[e.PairId] = (pct, e.Status);
+            if (string.Equals(SelectedQuickMtPairId, e.PairId, StringComparison.OrdinalIgnoreCase))
+            {
+                NotifyQuickMtSelectionState();
+            }
+        });
+
+    private void OnQuickMtDownloadFinished(object? sender, QuickMtDownloadFinishedPayload e) =>
+        DispatchUi(() =>
+        {
+            _quickMtActiveDownloads.Remove(e.PairId);
+            NotifyQuickMtSelectionState();
+            if (e.Success)
+            {
+                _ = ScanQuickMtModelsAsync();
+                _overlayManager?.ShowToast($"QuickMT ({e.PairId.ToUpperInvariant()}) ✓", 2.5);
+            }
+            else if (!string.IsNullOrWhiteSpace(e.Message) &&
+                     !e.Message.Contains("stopped by user", StringComparison.OrdinalIgnoreCase))
+            {
+                _overlayManager?.ShowToast(
+                    Loc.Instance.Format("lbl_error_with_msg", ("msg", e.Message)),
+                    3.5);
+            }
+        });
 }
