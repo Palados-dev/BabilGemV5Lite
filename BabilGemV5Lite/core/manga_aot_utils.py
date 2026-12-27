@@ -111,9 +111,9 @@ def load_manga_aot():
             aot_path = ensure_aot_model()
             with getattr(state, "onnx_lock", __import__("contextlib").nullcontext()):
                 model = MangaAotONNX(aot_path)
-            if model.enabled:
-                state.manga_aot = model
-                log_sys("[INFO] [AOT-GAN] Model ready.")
+                if model.enabled:
+                    state.manga_aot = model
+                    log_sys("[INFO] [AOT-GAN] Model ready.")
         except Exception as e:
             log_sys(f"[ERROR] [AOT-GAN] Failed to load model: {e}")
         finally:

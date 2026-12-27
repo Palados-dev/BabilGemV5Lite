@@ -2,7 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="clr-namespace:BabilUI.Controls"
-             xmlns:loc="clr-namespace:BabilUI.Localization">
+             xmlns:loc="clr-namespace:BabilUI.Localization"
+             xmlns:search="clr-namespace:BabilUI.Features.Search">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
@@ -59,7 +60,7 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Left Card: Engines & Chrome -->
-                <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}">
+                <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="translation.engines">
                     <StackPanel>
                         <TextBlock Text="{Binding [card_chrome], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -168,7 +169,7 @@
                 </Border>
 
                 <!-- Right Card: Languages -->
-                <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" VerticalAlignment="Top">
+                <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" VerticalAlignment="Top" search:SearchCard.Id="translation.languages">
                     <StackPanel>
                         <TextBlock Text="{Binding [card_lang_settings], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -223,7 +224,7 @@
                 </StackPanel.Style>
 
                 <!-- Folder & Active Model Control -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="translation.local_ai">
                     <StackPanel>
                         <TextBlock Text="{Binding [card_local_ai], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -337,7 +338,7 @@
                 </Border>
 
                 <!-- Catalog Downloads -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="translation.model_downloads">
                     <StackPanel>
                         <TextBlock Text="{Binding [lbl_available_downloads], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -425,7 +426,7 @@
                 </Border>
 
                 <!-- Custom Direct URL Downloader -->
-                <Border Style="{StaticResource CardBorderStyle}">
+                <Border Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="translation.custom_download">
                     <StackPanel>
                         <TextBlock Text="{Binding [lbl_custom_download_title], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -465,9 +466,9 @@
             </StackPanel>
 
             <!-- TAB 2: Quick Translate -->
-            <Border>
-                <Border.Style>
-                    <Style TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+            <Grid>
+                <Grid.Style>
+                    <Style TargetType="Grid">
                         <Setter Property="Visibility" Value="Collapsed" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding NavItem.SelectedTabIndex}" Value="2">
@@ -475,7 +476,9 @@
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
-                </Border.Style>
+                </Grid.Style>
+
+                <Border Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="translation.quick_translate">
 
                 <StackPanel>
                     <TextBlock Text="{Binding [card_quick_translate], Source={x:Static loc:Loc.Instance}}"
@@ -586,7 +589,8 @@
                         </StackPanel>
                     </Grid>
                 </StackPanel>
-            </Border>
+                </Border>
+            </Grid>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -372,50 +372,65 @@ class LocalLLMEngine:
             log_sys(f"[SUCCESS] [LocalLLM] {base_name} successfully loaded ({elapsed:.2f}s, {len(self._loaded_models)}/{self._max_loaded_models} slots).")
             return True
 
+    def _unload_models_locked(self, run_gc=True):
+        """Release cached local LLM handles while caller holds self._lock."""
+        had_models = bool(self._loaded_models) or (getattr(self, "_model", None) is not None)
+        names = [v.get("name", "") for v in self._loaded_models.values() if v.get("name")]
+        if not names and self._current_model_name:
+            names = [self._current_model_name]
+
+        models_to_close = []
+        seen_ids = set()
+        for entry in self._loaded_models.values():
+            m_obj = entry.get("model") if isinstance(entry, dict) else None
+            if m_obj is not None and id(m_obj) not in seen_ids:
+                seen_ids.add(id(m_obj))
+                models_to_close.append(m_obj)
+        if self._model is not None and id(self._model) not in seen_ids:
+            seen_ids.add(id(self._model))
+            models_to_close.append(self._model)
+
+        self._loaded_models.clear()
+        self._model = None
+        self._current_model_path = ""
+        self._current_model_name = ""
+        self._extra_eog_tokens = set()
+        self._cache.clear()
+
+        for m_obj in models_to_close:
+            if hasattr(m_obj, "close"):
+                try:
+                    m_obj.close()
+                except Exception:
+                    pass
+        models_to_close.clear()
+
+        if had_models:
+            if run_gc:
+                gc.collect()
+            state.local_vram_status = "unloaded"
+            state.local_loaded_model_name = ""
+            log_sys(f"[INFO] [LocalLLM] {', '.join(names)} purged from VRAM. GPU memory released.")
+        else:
+            state.local_vram_status = "unloaded"
+            state.local_loaded_model_name = ""
+
     def unload_model(self):
         """
         Explicitly closes and unloads all cached local models from VRAM and forces garbage collection.
         """
         with self._lock:
-            had_models = bool(self._loaded_models) or (getattr(self, "_model", None) is not None)
-            names = [v.get("name", "") for v in self._loaded_models.values() if v.get("name")]
-            if not names and self._current_model_name:
-                names = [self._current_model_name]
+            self._unload_models_locked(run_gc=True)
 
-            models_to_close = []
-            seen_ids = set()
-            for entry in self._loaded_models.values():
-                m_obj = entry.get("model") if isinstance(entry, dict) else None
-                if m_obj is not None and id(m_obj) not in seen_ids:
-                    seen_ids.add(id(m_obj))
-                    models_to_close.append(m_obj)
-            if self._model is not None and id(self._model) not in seen_ids:
-                seen_ids.add(id(self._model))
-                models_to_close.append(self._model)
-
-            self._loaded_models.clear()
-            self._model = None
-            self._current_model_path = ""
-            self._current_model_name = ""
-            self._extra_eog_tokens = set()
-            self._cache.clear()
-
-            for m_obj in models_to_close:
-                if hasattr(m_obj, "close"):
-                    try:
-                        m_obj.close()
-                    except Exception:
-                        pass
-            models_to_close.clear()
-
-            if had_models:
-                gc.collect()
-                state.local_vram_status = "unloaded"
-                state.local_loaded_model_name = ""
-                log_sys(f"[INFO] [LocalLLM] {', '.join(names)} purged from VRAM. GPU memory released.")
-            else:
-                state.local_vram_status = "unloaded"
-                state.local_loaded_model_name = ""
+    def unload_model_fast(self):
+        """Non-blocking shutdown teardown skipping GC and active lock waits."""
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            self._unload_models_locked(run_gc=False)
+            return True
+        finally:
+            self._lock.release()
 
     def detect_model_family(self, model_name=None):
         name = (model_name or self._current_model_name or getattr(state, "local_active_model", "")).lower()

@@ -170,6 +170,8 @@ def _new_init(self, path_or_bytes, sess_options=None, providers=None, provider_o
         sess_options = ort.SessionOptions()
     sess_options.add_session_config_entry('session.intra_op.allow_spinning', '0')
     sess_options.add_session_config_entry('session.inter_op.allow_spinning', '0')
+    # DirectML requires sequential execution and disabled mem pattern to prevent 0xC0000005 crashes.
+    sess_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     sess_options.enable_mem_pattern = False
     sess_options.enable_cpu_mem_arena = False
     _original_init(self, path_or_bytes, sess_options, providers, provider_options, **kwargs)
@@ -695,8 +697,8 @@ def perform_inpaint(frame, current_mask):
 
         for x1, y1, x2, y2 in merged_rects:
             if (x2 - x1) >= 5 and (y2 - y1) >= 5:
-                crop_img = cleaned[y1:y2, x1:x2]
-                crop_mask = dilated_full_mask[y1:y2, x1:x2]
+                crop_img = np.ascontiguousarray(cleaned[y1:y2, x1:x2])
+                crop_mask = np.ascontiguousarray(dilated_full_mask[y1:y2, x1:x2])
 
                 if cv2.countNonZero(crop_mask) == 0:
                     continue
@@ -706,7 +708,11 @@ def perform_inpaint(frame, current_mask):
         return cleaned
     except Exception as e:
         log_sys(f"[ERROR] [CV2 Inpaint] Cropped inpaint failed: {e}")
-        return inpaint_cv2_anti_poison(frame, dilated_full_mask, radius=4)
+        return inpaint_cv2_anti_poison(
+            np.ascontiguousarray(frame),
+            np.ascontiguousarray(dilated_full_mask),
+            radius=4,
+        )
 
 
 def create_text_mask(img, text_groups, is_only_dots=False):
@@ -2339,6 +2345,56 @@ def release_ocr_and_inpaint_vram():
     log_sys("[INFO] [LunaHook] OCR and Inpaint models successfully purged from VRAM.")
 
 
+def release_ocr_and_inpaint_vram_fast():
+    """Non-blocking shutdown teardown that releases ONNX references without waiting on active locks or GC."""
+    global _ocr_instance, _current_rapidocr_lang, _current_ocr_tier
+    lock = getattr(state, "onnx_lock", None)
+    acquired = False
+    if lock is not None:
+        acquired = lock.acquire(blocking=False)
+        if not acquired:
+            return False
+    try:
+        inst = _ocr_instance
+        if inst is not None:
+            for comp_name in ("text_det", "text_rec", "text_cls"):
+                comp = getattr(inst, comp_name, None)
+                if comp is None:
+                    continue
+                for holder_name in ("infer", "session"):
+                    holder = getattr(comp, holder_name, None)
+                    if holder is not None and hasattr(holder, "session"):
+                        try:
+                            holder.session = None
+                        except Exception:
+                            pass
+                if hasattr(comp, "session"):
+                    try:
+                        comp.session = None
+                    except Exception:
+                        pass
+        _ocr_instance = None
+        _current_rapidocr_lang = None
+        _current_ocr_tier = None
+
+        for attr, loading_attr in (("manga_aot", "manga_aot_loading"), ("lama_inpaint", "lama_loading")):
+            model_obj = getattr(state, attr, None)
+            if model_obj is not None:
+                try:
+                    if hasattr(model_obj, "sess"):
+                        model_obj.sess = None
+                    if hasattr(model_obj, "enabled"):
+                        model_obj.enabled = False
+                except Exception:
+                    pass
+                setattr(state, attr, None)
+            setattr(state, loading_attr, False)
+        return True
+    finally:
+        if acquired and lock is not None:
+            lock.release()
+
+
 def render_text_to_luna_box(translated_text, seq_id=None):
     """
     Renders pure text into the C# BabilBoxOverlay (or injected test double)
@@ -3016,17 +3072,18 @@ def wake_background_ocr(delay=0.0):
 
 
 def _bg_worker_sleep(seconds):
-    """Sleeps up to seconds while allowing early wakeup for fresh OCR word scans."""
-    if seconds <= 0:
+    """Sleeps up to seconds while allowing early wakeup for fresh OCR word scans or shutdown."""
+    if seconds <= 0 or state.shutdown_event.is_set():
         return
     _bg_worker_wake_event.wait(timeout=seconds)
     _bg_worker_wake_event.clear()
 
 
 def background_worker_loop():
-    while True:
+    while not state.shutdown_event.is_set():
         if state.input_locked:
-            time.sleep(0.5)
+            if state.shutdown_event.wait(0.5):
+                break
             continue
             
         is_luna_connected = bool(
@@ -3035,11 +3092,13 @@ def background_worker_loop():
         )
         # Skip background OCR while LunaHook is actively connected.
         if is_luna_connected:
-            time.sleep(0.5)
+            if state.shutdown_event.wait(0.5):
+                break
             continue
             
         if (getattr(state, "live_subtitle_mode", False) or getattr(state, "live_inpaint_mode", False)) and getattr(state, "live_subtitle_paused", False):
-            time.sleep(0.2)
+            if state.shutdown_event.wait(0.2):
+                break
             continue
             
         ocr_region = state.profiles.get(state.current_profile_id, {}).get("region")
@@ -3052,7 +3111,8 @@ def background_worker_loop():
             is_active = is_vn_active(ocr_region)
             
         if not is_active:
-            time.sleep(1.0)
+            if state.shutdown_event.wait(1.0):
+                break
             continue
             
         word_learning_ocr = (
@@ -3061,11 +3121,16 @@ def background_worker_loop():
         ) and not is_luna_connected
         if ocr_region and (state.auto_mode or getattr(state, "live_subtitle_mode", False) or getattr(state, "live_inpaint_mode", False) or word_learning_ocr):
             try:
+                if state.shutdown_event.is_set():
+                    break
                 img = capture_screen(region=ocr_region, force_mss=False, hide_overlays=False)
                 if img is None:
-                    time.sleep(0.2)
+                    if state.shutdown_event.wait(0.2):
+                        break
                     continue
 
+                if state.shutdown_event.is_set():
+                    break
                 # OCR on pristine raw screen
                 t0 = time.time()
                 res = perform_ocr(img)
@@ -3076,9 +3141,9 @@ def background_worker_loop():
                     res[0] = apply_smart_bg_filter(res[0])
 
                 # Retry once with DXGI when MSS captures stale desktop behind a fullscreen game.
-                if not (res and res[0]) and get_last_capture_backend() == "mss" and is_foreground_fullscreen():
+                if not state.shutdown_event.is_set() and not (res and res[0]) and get_last_capture_backend() == "mss" and is_foreground_fullscreen():
                     img_dxgi = capture_screen(region=ocr_region, prefer_dxgi=True, hide_overlays=False)
-                    if img_dxgi is not None:
+                    if img_dxgi is not None and not state.shutdown_event.is_set():
                         res_dxgi = perform_ocr(img_dxgi)
                         if res_dxgi and res_dxgi[0]:
                             res_dxgi[0] = apply_smart_bg_filter(res_dxgi[0])
@@ -3087,6 +3152,9 @@ def background_worker_loop():
                             res = res_dxgi
                             mark_foreground_needs_dxgi()
                             log_sys("[INFO] [Capture] Fullscreen capture switched to DXGI for active game.")
+
+                if state.shutdown_event.is_set():
+                    break
 
                 raw_boxes = res[0] if res and res[0] else []
                 current_text = ""
@@ -3104,7 +3172,8 @@ def background_worker_loop():
                     if getattr(state, "live_subtitle_mode", False) or getattr(state, "live_inpaint_mode", False):
                         # ─── Live Subtitle Mode Logic ───
                         if getattr(state, "live_subtitle_paused", False):
-                            time.sleep(getattr(state, "live_ocr_interval", 0.1))
+                            if state.shutdown_event.wait(getattr(state, "live_ocr_interval", 0.1)):
+                                break
                             continue
                             
                         import re

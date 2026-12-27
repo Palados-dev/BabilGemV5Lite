@@ -150,7 +150,8 @@ class LogBatcher:
             self._wake_event.clear()
             if self._stop_event.is_set():
                 break
-            time.sleep(self.FLUSH_INTERVAL_SEC)
+            if self._stop_event.wait(timeout=self.FLUSH_INTERVAL_SEC):
+                break
             self.flush()
 
     def flush(self):

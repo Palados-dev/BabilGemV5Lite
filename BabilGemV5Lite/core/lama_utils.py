@@ -290,9 +290,9 @@ def load_lama():
                     dummy_img = np.zeros((1, 3, 512, 512), dtype=np.float32)
                     dummy_mask = np.zeros((1, 1, 512, 512), dtype=np.float32)
                     model.sess.run(None, {"image": dummy_img, "mask": dummy_mask})
-            if model.enabled:
-                state.lama_inpaint = model
-                log_sys("[INFO] [LaMa] DirectML model ready.")
+                if model.enabled:
+                    state.lama_inpaint = model
+                    log_sys("[INFO] [LaMa] DirectML model ready.")
         except Exception as e:
             log_sys(f"[ERROR] [LaMa] Failed to load model: {e}")
         finally:

@@ -68,6 +68,8 @@ class LaMaONNX:
         sess_options.inter_op_num_threads = 1
         sess_options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         sess_options.add_session_config_entry("session.inter_op.allow_spinning", "0")
+        # DirectML requires sequential execution and disabled mem pattern to prevent 0xC0000005 crashes.
+        sess_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         sess_options.enable_mem_pattern = False
         sess_options.enable_cpu_mem_arena = False
 
@@ -90,7 +92,11 @@ class LaMaONNX:
                 mask_inp = cv2.cvtColor(mask_inp, cv2.COLOR_BGR2GRAY)
 
             from core.text_mask import inpaint_cv2_anti_poison
-            return inpaint_cv2_anti_poison(img_inp, mask_inp, radius=5)
+            return inpaint_cv2_anti_poison(
+                np.ascontiguousarray(img_inp),
+                np.ascontiguousarray(mask_inp),
+                radius=5,
+            )
         except Exception:
             return image
 

@@ -16,6 +16,72 @@ google_ready = False
 google_starting = False
 current_google_js_lang = None
 current_google_js_target_lang = None
+_shutdown_completed = False
+_browser_launched_in_session = False
+
+
+def _iter_matching_processes(name_substrings):
+    """Yield (proc, name_lower, cmdline_str), reading cmdline only for processes matching name_substrings."""
+    try:
+        import psutil
+    except Exception:
+        return
+    targets = tuple(s.lower() for s in name_substrings)
+    for proc in psutil.process_iter(['pid', 'name']):
+        try:
+            p_name = (proc.info.get('name') or '').lower()
+            if not any(t in p_name for t in targets):
+                continue
+            cmdline_parts = proc.cmdline() or []
+            yield proc, p_name, " ".join(cmdline_parts)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            pass
+        except Exception:
+            pass
+
+
+def _cleanup_orphan_browser_processes(force=True, port=None, profile_folder=None, skip_pids=None):
+    """Run a single filtered process scan to terminate orphaned Babil Chrome/Node processes."""
+    skip = set(skip_pids or ())
+    skip.add(os.getpid())
+    port_flag = f"--remote-debugging-port={port}" if port is not None else None
+    port_str = str(port) if port is not None else None
+
+    for proc, p_name, cmdline in _iter_matching_processes(('chrome', 'node')):
+        try:
+            if proc.pid in skip:
+                continue
+            is_match = False
+            if 'chrome' in p_name:
+                if port is not None:
+                    is_match = (port_flag in cmdline) or (bool(profile_folder) and profile_folder in cmdline)
+                else:
+                    is_match = (
+                        "BabelChrome" in cmdline
+                        or "--remote-debugging-port=9222" in cmdline
+                        or "--remote-debugging-port=9223" in cmdline
+                    )
+            elif 'node' in p_name:
+                is_js = "GoogleTranslate.js" in cmdline or "YandexTranslate.js" in cmdline
+                if is_js:
+                    is_match = (port_str in cmdline) if port_str is not None else True
+
+            if not is_match:
+                continue
+
+            try:
+                if force:
+                    proc.kill()
+                else:
+                    proc.terminate()
+                    proc.wait(timeout=0.4)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
 import queue
 _node_stdout_queue = queue.Queue()
@@ -257,31 +323,23 @@ class BrowserService:
     def _kill_orphan_node_processes(self):
         """Cleanly terminates any orphan node.exe processes connected to this service's CDP port."""
         try:
-            import psutil
             my_pid = os.getpid()
             port_str = str(self.port)
             current_node_pid = self.node_proc.pid if self.node_proc and hasattr(self.node_proc, "pid") else None
 
-            for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
-                try:
-                    p_pid = proc.info.get('pid')
-                    if p_pid == my_pid or (current_node_pid and p_pid == current_node_pid):
-                        continue
-                    p_name = (proc.info.get('name') or '').lower()
-                    if 'node' in p_name:
-                        cmdline_parts = proc.info.get('cmdline') or []
-                        cmdline = " ".join(cmdline_parts)
-                        if port_str in cmdline and ("GoogleTranslate.js" in cmdline or "YandexTranslate.js" in cmdline):
-                            try:
-                                proc.terminate()
-                                proc.wait(timeout=0.4)
-                            except Exception:
-                                try:
-                                    proc.kill()
-                                except Exception:
-                                    pass
-                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-                    pass
+            for proc, _p_name, cmdline in _iter_matching_processes(('node',)):
+                p_pid = proc.pid
+                if p_pid == my_pid or (current_node_pid and p_pid == current_node_pid):
+                    continue
+                if port_str in cmdline and ("GoogleTranslate.js" in cmdline or "YandexTranslate.js" in cmdline):
+                    try:
+                        proc.terminate()
+                        proc.wait(timeout=0.4)
+                    except Exception:
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
         except Exception as e:
             log_sys(f"[WARN] [{self.name}:BrowserJS] Error cleaning orphan node processes: {e}")
 
@@ -317,6 +375,9 @@ class BrowserService:
             self._start_internal(engine=engine, src_lang=src_lang, target_lang=target_lang)
 
     def _start_internal(self, engine: str = "google", src_lang: str = "ja", target_lang: str = "en"):
+        global _shutdown_completed, _browser_launched_in_session
+        _shutdown_completed = False
+        _browser_launched_in_session = True
         with self.lock:
             if self.is_running() and self.running_engine == engine:
                 if src_lang != self.current_sl or target_lang != self.current_tl:
@@ -620,7 +681,7 @@ class BrowserService:
                 log_sys(f"[ERROR] [{self.name}:BrowserJS] Translation error: {e}")
                 return translate_fast_api(text, src_lang=src_lang, target_lang=target_lang)
 
-    def stop(self, force=False):
+    def stop(self, force=False, scan_orphans=True):
         self.ready = False
         self.starting = False
         self.running_engine = None
@@ -636,13 +697,12 @@ class BrowserService:
                         pass
                 self.node_proc.terminate()
                 try:
-                    self.node_proc.wait(timeout=0.6)
+                    self.node_proc.wait(timeout=0.3 if force else 0.6)
                 except Exception:
                     self.node_proc.kill()
             except Exception:
                 pass
             self.node_proc = None
-        self._kill_orphan_node_processes()
 
         if self.chrome_proc:
             try:
@@ -669,28 +729,12 @@ class BrowserService:
                 pass
             self.chrome_proc = None
 
-        try:
-            import psutil
-            for proc in psutil.process_iter(['name', 'cmdline']):
-                try:
-                    p_name = (proc.info.get('name') or '').lower()
-                    cmdline = " ".join(proc.info.get('cmdline') or [])
-                    if 'chrome' in p_name and (f"--remote-debugging-port={self.port}" in cmdline or self.profile_folder in cmdline):
-                        try:
-                            if force:
-                                proc.kill()
-                            else:
-                                proc.terminate()
-                                proc.wait(timeout=0.4)
-                        except Exception:
-                            try:
-                                proc.kill()
-                            except Exception:
-                                pass
-                except Exception:
-                    pass
-        except Exception:
-            pass
+        if scan_orphans:
+            _cleanup_orphan_browser_processes(
+                force=force,
+                port=self.port,
+                profile_folder=self.profile_folder,
+            )
         _sync_global_flags()
 
 
@@ -722,44 +766,18 @@ def get_browser_service_status():
 
 def terminate_babil_browser_services():
     """Terminates dedicated Babil Chrome and Node.js subprocesses without affecting external browser instances."""
-    global google_proc, chrome_proc
-    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    global google_proc, chrome_proc, _shutdown_completed
 
     if 'browser_service_s1' in globals():
-        browser_service_s1.stop(force=True)
+        browser_service_s1.stop(force=True, scan_orphans=False)
     if 'browser_service_s2' in globals():
-        browser_service_s2.stop(force=True)
+        browser_service_s2.stop(force=True, scan_orphans=False)
 
     google_proc = None
     chrome_proc = None
-
-    try:
-        import psutil
-        for proc in psutil.process_iter(['name', 'cmdline']):
-            try:
-                p_name = (proc.info.get('name') or '').lower()
-                cmdline_parts = proc.info.get('cmdline') or []
-                cmdline = " ".join(cmdline_parts)
-
-                if 'chrome' in p_name:
-                    if "BabelChrome" in cmdline or "--remote-debugging-port=9222" in cmdline or "--remote-debugging-port=9223" in cmdline:
-                        try:
-                            proc.terminate()
-                            proc.wait(timeout=0.4)
-                        except Exception:
-                            proc.kill()
-                elif 'node' in p_name:
-                    if "GoogleTranslate.js" in cmdline or "YandexTranslate.js" in cmdline:
-                        try:
-                            proc.terminate()
-                            proc.wait(timeout=0.4)
-                        except Exception:
-                            proc.kill()
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-                pass
-    except Exception:
-        pass
+    _cleanup_orphan_browser_processes(force=True)
     _sync_global_flags()
+    _shutdown_completed = True
 
 def is_chrome_needed():
     if getattr(state, "translation_engine", "") in ("google", "yandex_chrome"):
@@ -774,6 +792,8 @@ def is_chrome_needed():
 _chrome_lifecycle_lock = threading.Lock()
 
 def start_google(target_engine=None, eager_s2=True):
+    global _shutdown_completed
+    _shutdown_completed = False
     with _chrome_lifecycle_lock:
         dual = getattr(state, "lunahook_dual_translate_enabled", False)
         if dual:
@@ -1569,17 +1589,19 @@ def translate_batch(texts: list, src_lang=None, target_lang=None) -> list:
         
     return out_list
 
-def stop_google(force=False):
-    global google_ready, google_starting, running_chrome_mode
+def stop_google(force=False, skip_maintenance=False):
+    global google_ready, google_starting, running_chrome_mode, _shutdown_completed
     with _chrome_lifecycle_lock:
         if force:
-            browser_service_s1.stop(force=True)
-            browser_service_s2.stop(force=True)
-            terminate_babil_browser_services()
+            browser_service_s1.stop(force=True, scan_orphans=False)
+            browser_service_s2.stop(force=True, scan_orphans=False)
+            _cleanup_orphan_browser_processes(force=True)
+            _shutdown_completed = True
         else:
             if not is_chrome_needed():
-                browser_service_s1.stop()
-                browser_service_s2.stop()
+                browser_service_s1.stop(scan_orphans=False)
+                browser_service_s2.stop(scan_orphans=False)
+                _cleanup_orphan_browser_processes(force=False)
             else:
                 dual = getattr(state, "lunahook_dual_translate_enabled", False)
                 if dual:
@@ -1595,27 +1617,28 @@ def stop_google(force=False):
                         browser_service_s1.stop()
 
         _sync_global_flags()
-    try:
-        from config import get_writable_dir
-        maintain_babil_chrome_profile(os.path.join(get_writable_dir(), "BabelChrome"))
-        maintain_babil_chrome_profile(os.path.join(get_writable_dir(), "BabelChrome_S2"))
-    except Exception:
-        pass
+    if not skip_maintenance and not state.shutdown_event.is_set():
+        try:
+            from config import get_writable_dir
+            maintain_babil_chrome_profile(os.path.join(get_writable_dir(), "BabelChrome"))
+            maintain_babil_chrome_profile(os.path.join(get_writable_dir(), "BabelChrome_S2"))
+        except Exception:
+            pass
     log_sys("[INFO] [BrowserJS] Browser translation services terminated & RAM freed.")
 
 @atexit.register
 def shutdown_engines():
+    if _shutdown_completed:
+        return
     terminate_babil_browser_services()
-    try:
-        from core.local_llm_engine import get_local_engine
-        get_local_engine().unload_model()
-    except Exception:
-        pass
-    try:
-        from config import get_writable_dir
-        maintain_babil_chrome_profile(os.path.join(get_writable_dir(), "BabelChrome"))
-    except Exception:
-        pass
+    if "core.local_llm_engine" in sys.modules:
+        try:
+            from core.local_llm_engine import LocalLLMEngine
+            inst = getattr(LocalLLMEngine, "_instance", None)
+            if inst is not None and inst.is_model_loaded():
+                inst.unload_model_fast()
+        except Exception:
+            pass
 
 def set_chrome_daemon_mode(enabled: bool):
     state.chrome_daemon_mode = enabled

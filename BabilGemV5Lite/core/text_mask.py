@@ -1,5 +1,15 @@
+import threading
+
 import cv2
 import numpy as np
+
+# Disable OpenCV OpenCL globally to avoid ICD conflicts with DirectML/Vulkan.
+try:
+    cv2.ocl.setUseOpenCL(False)
+except Exception:
+    pass
+
+_cv2_inpaint_lock = threading.Lock()
 
 
 def compute_outward_feather_alpha(mask, kernel_size=3):
@@ -7,13 +17,13 @@ def compute_outward_feather_alpha(mask, kernel_size=3):
     Computes a float32 [0.0, 1.0] alpha mask that guarantees 1.0 everywhere inside
     the mask and feathers strictly outward by 1px to prevent original outline bleed-back.
     """
-    if mask is None or not isinstance(mask, np.ndarray) or mask.size == 0:
+    if mask is None or not isinstance(mask, np.ndarray) or mask.size == 0 or mask.ndim not in (2, 3):
         return np.zeros((0, 0), dtype=np.float32)
 
     mask_2d = mask[:, :, 0] if mask.ndim == 3 else mask
     k = max(3, int(kernel_size) | 1)
     mask_bin = mask_2d > 0
-    mask_u8 = np.where(mask_bin, np.uint8(255), np.uint8(0))
+    mask_u8 = np.ascontiguousarray(np.where(mask_bin, np.uint8(255), np.uint8(0)), dtype=np.uint8)
     k_cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (k, k))
     dilated = cv2.dilate(mask_u8, k_cross, iterations=1)
     feathered = cv2.GaussianBlur(dilated, (k, k), 0).astype(np.float32) / 255.0
@@ -22,19 +32,23 @@ def compute_outward_feather_alpha(mask, kernel_size=3):
 
 
 def _normalize_rgb(img):
-    """Normalizes 2D grayscale, 3D RGB, or 4D RGBA uint8 arrays to 3-channel RGB."""
-    if img.ndim == 2:
-        rgb = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB)
-    elif img.shape[2] == 4:
-        rgb = img[:, :, :3]
-    elif img.shape[2] == 3:
-        rgb = img
-    else:
-        rgb = cv2.cvtColor(img[:, :, 0], cv2.COLOR_GRAY2RGB)
+    """Normalizes 2D grayscale, 3D RGB, or 4D RGBA arrays to C-contiguous 3-channel uint8 RGB."""
+    if img is None or not isinstance(img, np.ndarray) or img.size == 0 or img.ndim not in (2, 3):
+        return np.zeros((0, 0, 3), dtype=np.uint8)
 
-    if rgb.dtype != np.uint8:
-        rgb = np.clip(rgb, 0, 255).astype(np.uint8)
-    return rgb
+    src_u8 = img if img.dtype == np.uint8 else np.clip(img, 0, 255).astype(np.uint8)
+    if src_u8.ndim == 2:
+        rgb = cv2.cvtColor(np.ascontiguousarray(src_u8, dtype=np.uint8), cv2.COLOR_GRAY2RGB)
+    elif src_u8.shape[2] == 4:
+        rgb = np.ascontiguousarray(src_u8[:, :, :3], dtype=np.uint8)
+    elif src_u8.shape[2] == 3:
+        rgb = np.ascontiguousarray(src_u8, dtype=np.uint8)
+    elif src_u8.shape[2] >= 1:
+        rgb = cv2.cvtColor(np.ascontiguousarray(src_u8[:, :, 0], dtype=np.uint8), cv2.COLOR_GRAY2RGB)
+    else:
+        return np.zeros((0, 0, 3), dtype=np.uint8)
+
+    return np.ascontiguousarray(rgb, dtype=np.uint8)
 
 
 def _geodesic_keep_connected(seed, cand):
@@ -163,6 +177,9 @@ def _extract_complex_mask_roi(rgb, gray, grad, pts, k3_rect, k3_cross):
     Extracts a tight stroke-hugging mask on complex/textured backgrounds using local median
     background estimation and foreground polarity gating to preserve underlying artwork.
     """
+    if rgb is None or rgb.size == 0 or rgb.ndim != 3:
+        return 0, 0, 0, 0, None
+
     img_h, img_w = rgb.shape[:2]
     bx, by, bw, bh = cv2.boundingRect(pts)
     pad_c = 4
@@ -174,9 +191,9 @@ def _extract_complex_mask_roi(rgb, gray, grad, pts, k3_rect, k3_cross):
     if ch < 4 or cw < 4:
         return cx1, cy1, cx2, cy2, None
 
-    c_rgb = rgb[cy1:cy2, cx1:cx2]
+    c_rgb = np.ascontiguousarray(rgb[cy1:cy2, cx1:cx2], dtype=np.uint8)
     c_gray = gray[cy1:cy2, cx1:cx2].astype(np.float32)
-    c_grad = grad[cy1:cy2, cx1:cx2]
+    c_grad = np.ascontiguousarray(grad[cy1:cy2, cx1:cx2], dtype=np.uint8)
 
     mk = max(9, min(15, int(round(bh * 0.45)) | 1))
     loc_bg = cv2.medianBlur(c_rgb, mk).astype(np.float32)
@@ -192,7 +209,7 @@ def _extract_complex_mask_roi(rgb, gray, grad, pts, k3_rect, k3_cross):
     strong_pos = int(((signed_lum >= 22.0) & (poly > 0)).sum())
     strong_neg = int(((signed_lum <= -22.0) & (poly > 0)).sum())
 
-    g_vals = c_grad[poly > 0]
+    g_vals = np.ascontiguousarray(c_grad[poly > 0], dtype=np.uint8)
     if g_vals.size > 0:
         otsu, _ = cv2.threshold(g_vals, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         g_th = max(28, min(60, int(otsu * 0.72)))
@@ -221,7 +238,7 @@ def _extract_complex_mask_roi(rgb, gray, grad, pts, k3_rect, k3_cross):
     if cv2.countNonZero(seed) == 0:
         return cx1, cy1, cx2, cy2, None
 
-    m_box = _geodesic_keep_connected(seed, halo)
+    m_box = np.ascontiguousarray(_geodesic_keep_connected(seed, halo), dtype=np.uint8)
 
     # Fill only tiny enclosed counter holes (<= 5x5) to avoid smearing background faces/eyes
     cnts, hier = cv2.findContours(m_box, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
@@ -259,7 +276,7 @@ def _extract_geodesic_mask_roi(
     iterative boundary ring scrubbing inside a search ROI.
     """
     sh, sw = sy2 - sy1, sx2 - sx1
-    if sh < 4 or sw < 4:
+    if rgb is None or rgb.size == 0 or sh < 4 or sw < 4:
         return None
 
     if bg_estimate is None:
@@ -270,14 +287,14 @@ def _extract_geodesic_mask_roi(
         bg_hat, sigma_bg, col_bg_diff, bg_is_complex = bg_estimate
 
     roi_rgb = rgb[sy1:sy2, sx1:sx2].astype(np.float32)
-    roi_grad = grad[sy1:sy2, sx1:sx2]
+    roi_grad = np.ascontiguousarray(grad[sy1:sy2, sx1:sx2], dtype=np.uint8)
     roi_gray = gray[sy1:sy2, sx1:sx2].astype(np.float32)
     bg_gray = 0.299 * bg_hat[:, :, 0] + 0.587 * bg_hat[:, :, 1] + 0.114 * bg_hat[:, :, 2]
 
     color_dist = np.linalg.norm(roi_rgb - bg_hat, axis=2)
     col_uncertainty = np.clip(col_bg_diff * 0.5, 0.0, 50.0)[None, :]
 
-    core_grad_vals = roi_grad[core_poly > 0]
+    core_grad_vals = np.ascontiguousarray(roi_grad[core_poly > 0], dtype=np.uint8)
     if core_grad_vals.size > 0:
         otsu, _ = cv2.threshold(core_grad_vals, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         seed_grad_th = max(24, min(60, int(otsu * 0.60)))
@@ -338,12 +355,12 @@ def _extract_geodesic_mask_roi(
             | (roi_grad >= halo_grad_th)
         )
 
-    halo_raw = (halo_cond & (seed_zone > 0) & (search_poly > 0)).astype(np.uint8) * 255
-    anchored = _geodesic_keep_connected(seed_mask, halo_raw)
+    halo_raw = np.ascontiguousarray((halo_cond & (seed_zone > 0) & (search_poly > 0)).astype(np.uint8) * 255, dtype=np.uint8)
+    anchored = np.ascontiguousarray(_geodesic_keep_connected(seed_mask, halo_raw), dtype=np.uint8)
 
     # Fill enclosed glyph counter loops (e.g. o, e, a, d, p) without flooding open background bays
     cnts, hier = cv2.findContours(anchored, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
-    filled = anchored.copy()
+    filled = np.ascontiguousarray(anchored.copy(), dtype=np.uint8)
     if hier is not None and len(cnts) > 0:
         line_ref = max(bh, 10)
         for idx, c in enumerate(cnts):
@@ -443,7 +460,10 @@ def _scan_adjacent_punctuation(
             mk = max(9, min(15, int(round(line_h * 0.45)) | 1))
             mb_x1 = max(0, seg_x1 - 8)
             mb_x2 = min(img_w, seg_x2 + 8)
-            loc_bg = cv2.medianBlur(rgb[sy1:sy2, mb_x1:mb_x2], mk).astype(np.float32)
+            mb_slice = np.ascontiguousarray(rgb[sy1:sy2, mb_x1:mb_x2], dtype=np.uint8)
+            if mb_slice.size == 0:
+                continue
+            loc_bg = cv2.medianBlur(mb_slice, mk).astype(np.float32)
             loc_core = loc_bg[sub_y0:sub_y1, (seg_x1 - mb_x1):(seg_x2 - mb_x1)]
             seg_dist = np.linalg.norm(seg_rgb - loc_core, axis=2)
             dist_th = 28.0
@@ -547,6 +567,7 @@ def _scan_adjacent_punctuation(
         if strip_mask is None or cv2.countNonZero(strip_mask) == 0:
             continue
 
+        strip_mask = np.ascontiguousarray(strip_mask, dtype=np.uint8)
         m_sh = m_sy2 - m_sy1
         # Reject background edges that span continuously through both top and bottom of the ROI
         num_cc, labels, stats, _ = cv2.connectedComponentsWithStats(strip_mask, connectivity=8)
@@ -558,9 +579,8 @@ def _scan_adjacent_punctuation(
                 valid_strip[labels == lbl] = 255
 
         if cv2.countNonZero(valid_strip) > 0:
-            final_mask[m_sy1:m_sy2, roi_x1:roi_x2] = cv2.bitwise_or(
-                final_mask[m_sy1:m_sy2, roi_x1:roi_x2], valid_strip
-            )
+            roi_dst = np.ascontiguousarray(final_mask[m_sy1:m_sy2, roi_x1:roi_x2], dtype=np.uint8)
+            final_mask[m_sy1:m_sy2, roi_x1:roi_x2] = cv2.bitwise_or(roi_dst, valid_strip)
 
 
 def _bridge_dots_row(
@@ -633,27 +653,30 @@ def build_text_mask(img, text_groups, is_only_dots=False):
     Builds a tight, anti-poisoning text mask across strokes, outlines, drop shadows,
     and adjacent punctuation without bloating non-text background pixels.
     """
-    if img is None or not isinstance(img, np.ndarray) or img.size == 0:
+    if img is None or not isinstance(img, np.ndarray) or img.size == 0 or img.ndim not in (2, 3):
         if isinstance(img, np.ndarray) and img.ndim >= 2:
             return np.zeros(img.shape[:2], dtype=np.uint8)
         return np.zeros((0, 0), dtype=np.uint8)
 
     img_h, img_w = img.shape[:2]
-    if not text_groups:
+    if img_h < 1 or img_w < 1 or not text_groups:
         return np.zeros((img_h, img_w), dtype=np.uint8)
 
     rgb = _normalize_rgb(img)
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    blurred = cv2.GaussianBlur(rgb, (3, 3), 0.7)
+    if rgb.size == 0:
+        return np.zeros((img_h, img_w), dtype=np.uint8)
+    gray = np.ascontiguousarray(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), dtype=np.uint8)
+    blurred = np.ascontiguousarray(cv2.GaussianBlur(rgb, (3, 3), 0.7), dtype=np.uint8)
 
     k3_rect = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
     k3_ell = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     k3_cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
 
-    grad_0 = cv2.morphologyEx(blurred[:, :, 0], cv2.MORPH_GRADIENT, k3_rect)
-    grad_1 = cv2.morphologyEx(blurred[:, :, 1], cv2.MORPH_GRADIENT, k3_rect)
-    grad_2 = cv2.morphologyEx(blurred[:, :, 2], cv2.MORPH_GRADIENT, k3_rect)
-    grad = np.maximum(np.maximum(grad_0, grad_1), grad_2)
+    ch0, ch1, ch2 = cv2.split(blurred)
+    grad_0 = cv2.morphologyEx(ch0, cv2.MORPH_GRADIENT, k3_rect)
+    grad_1 = cv2.morphologyEx(ch1, cv2.MORPH_GRADIENT, k3_rect)
+    grad_2 = cv2.morphologyEx(ch2, cv2.MORPH_GRADIENT, k3_rect)
+    grad = np.ascontiguousarray(np.maximum(np.maximum(grad_0, grad_1), grad_2), dtype=np.uint8)
 
     # Pre-collect valid boxes and build global occupancy map to exclude neighbor lines from bg sampling
     parsed_groups = []
@@ -783,6 +806,22 @@ def build_text_mask(img, text_groups, is_only_dots=False):
     return final_mask
 
 
+def _fallback_box_fill(work_img, work_mask, radius):
+    """Fills masked pixels via weighted neighborhood box filter if cv2.inpaint raises cv2.error."""
+    k = max(3, min(31, (int(radius) * 2 + 1) | 1))
+    valid_f = np.ascontiguousarray((work_mask == 0), dtype=np.float32)
+    w_sum = cv2.boxFilter(valid_f, -1, (k, k), normalize=True, borderType=cv2.BORDER_REPLICATE)
+    img_f = work_img.astype(np.float32)
+    weighted = np.ascontiguousarray(img_f * valid_f[:, :, None], dtype=np.float32)
+    num = cv2.boxFilter(weighted, -1, (k, k), normalize=True, borderType=cv2.BORDER_REPLICATE)
+    blurred = cv2.GaussianBlur(work_img, (k, k), 0).astype(np.float32)
+    has_ref = (w_sum > 1e-4)[:, :, None]
+    fill = np.where(has_ref, num / np.maximum(w_sum[:, :, None], 1e-4), blurred)
+    mask_bool = (work_mask > 0)[:, :, None]
+    out = np.where(mask_bool, fill, img_f)
+    return np.ascontiguousarray(np.clip(out, 0, 255), dtype=np.uint8)
+
+
 def inpaint_cv2_anti_poison(crop_img, crop_mask, radius=4, max_scrub_iters=5):
     """
     CV2-only anti-poisoning Telea inpainter.
@@ -791,32 +830,62 @@ def inpaint_cv2_anti_poison(crop_img, crop_mask, radius=4, max_scrub_iters=5):
     tiny enclosed pockets before cv2.INPAINT_TELEA, then applies an outward 3x3
     feather blend to preserve crisp background pixels.
     """
-    if crop_img is None or crop_mask is None or crop_img.size == 0 or crop_mask.size == 0:
+    if (
+        crop_img is None
+        or crop_mask is None
+        or not isinstance(crop_img, np.ndarray)
+        or not isinstance(crop_mask, np.ndarray)
+        or crop_img.size == 0
+        or crop_mask.size == 0
+        or crop_img.ndim not in (2, 3)
+        or crop_mask.ndim not in (2, 3)
+    ):
+        return crop_img
+
+    h, w = crop_img.shape[:2]
+    if h < 1 or w < 1:
         return crop_img
 
     orig_ndim = crop_img.ndim
     orig_channels = 1 if orig_ndim == 2 else crop_img.shape[2]
+    if orig_ndim == 3 and orig_channels < 1:
+        return crop_img
+
+    src_u8 = crop_img if crop_img.dtype == np.uint8 else np.clip(crop_img, 0, 255).astype(np.uint8)
     alpha_channel = None
     if orig_ndim == 2:
-        work_img = cv2.cvtColor(crop_img, cv2.COLOR_GRAY2BGR)
-    elif orig_channels == 1:
-        work_img = cv2.cvtColor(crop_img[:, :, 0], cv2.COLOR_GRAY2BGR)
+        work_img = cv2.cvtColor(np.ascontiguousarray(src_u8, dtype=np.uint8), cv2.COLOR_GRAY2BGR)
     elif orig_channels == 4:
-        alpha_channel = crop_img[:, :, 3]
-        work_img = crop_img[:, :, :3]
+        alpha_channel = np.ascontiguousarray(src_u8[:, :, 3], dtype=np.uint8)
+        work_img = np.ascontiguousarray(src_u8[:, :, :3], dtype=np.uint8)
+    elif orig_channels == 3:
+        work_img = np.ascontiguousarray(src_u8, dtype=np.uint8)
+    elif orig_channels > 4:
+        work_img = np.ascontiguousarray(src_u8[:, :, :3], dtype=np.uint8)
     else:
-        work_img = crop_img
+        work_img = cv2.cvtColor(np.ascontiguousarray(src_u8[:, :, 0], dtype=np.uint8), cv2.COLOR_GRAY2BGR)
+    work_img = np.ascontiguousarray(work_img, dtype=np.uint8)
 
     mask_2d = crop_mask[:, :, 0] if crop_mask.ndim == 3 else crop_mask
-    work_mask = np.where(mask_2d > 0, np.uint8(255), np.uint8(0))
+    if mask_2d.shape[:2] != (h, w):
+        if mask_2d.shape[0] < 1 or mask_2d.shape[1] < 1:
+            return crop_img
+        mask_u8_raw = mask_2d if mask_2d.dtype == np.uint8 else np.where(mask_2d > 0, np.uint8(255), np.uint8(0))
+        mask_2d = cv2.resize(
+            np.ascontiguousarray(mask_u8_raw, dtype=np.uint8),
+            (w, h),
+            interpolation=cv2.INTER_NEAREST,
+        )
+
+    work_mask = np.ascontiguousarray(np.where(mask_2d > 0, np.uint8(255), np.uint8(0)), dtype=np.uint8)
     if cv2.countNonZero(work_mask) == 0:
         return crop_img
 
-    # Mean luminance is channel-order-invariant across RGB and BGR frames
-    gray = work_img.astype(np.float32).mean(axis=2)
+    # Mean luminance is channel-order-invariant across RGB and BGR frames.
+    gray = np.ascontiguousarray(work_img.astype(np.float32).mean(axis=2), dtype=np.float32)
     k3_ell = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     k3_cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
-    # Cap rim expansion within 5px of original mask to prevent textured background flooding
+    # Cap rim expansion within 5px of original mask to prevent textured background flooding.
     k_cap = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
     max_zone = cv2.dilate(work_mask, k_cap, iterations=1)
 
@@ -828,11 +897,12 @@ def inpaint_cv2_anti_poison(crop_img, crop_mask, radius=4, max_scrub_iters=5):
         if cv2.countNonZero(ring) == 0:
             break
 
-        valid_f = ((work_mask == 0) & (ring == 0)).astype(np.float32)
+        valid_f = np.ascontiguousarray((work_mask == 0) & (ring == 0), dtype=np.float32)
+        gray_valid = np.ascontiguousarray(gray * valid_f, dtype=np.float32)
         w_sum = cv2.boxFilter(valid_f, -1, (11, 11), normalize=True, borderType=cv2.BORDER_REPLICATE)
         has_ref = w_sum > 0.08
         ref_gray = (
-            cv2.boxFilter(gray * valid_f, -1, (11, 11), normalize=True, borderType=cv2.BORDER_REPLICATE)
+            cv2.boxFilter(gray_valid, -1, (11, 11), normalize=True, borderType=cv2.BORDER_REPLICATE)
             / np.maximum(w_sum, 1e-5)
         )
 
@@ -847,23 +917,25 @@ def inpaint_cv2_anti_poison(crop_img, crop_mask, radius=4, max_scrub_iters=5):
             break
         work_mask[poison] = 255
 
-    # Final 1px 4-connected AA-fringe check catches soft outer transitions around dark outlines
+    # Final 1px 4-connected AA-fringe check catches soft outer transitions around dark outlines.
     ring_aa = cv2.bitwise_and(
         cv2.subtract(cv2.dilate(work_mask, k3_cross, iterations=1), work_mask),
         max_zone,
     )
     if cv2.countNonZero(ring_aa) > 0:
-        valid_f = ((work_mask == 0) & (ring_aa == 0)).astype(np.float32)
+        valid_f = np.ascontiguousarray((work_mask == 0) & (ring_aa == 0), dtype=np.float32)
+        gray_valid = np.ascontiguousarray(gray * valid_f, dtype=np.float32)
         w_sum = cv2.boxFilter(valid_f, -1, (9, 9), normalize=True, borderType=cv2.BORDER_REPLICATE)
         has_ref = w_sum > 0.08
         ref_gray = (
-            cv2.boxFilter(gray * valid_f, -1, (9, 9), normalize=True, borderType=cv2.BORDER_REPLICATE)
+            cv2.boxFilter(gray_valid, -1, (9, 9), normalize=True, borderType=cv2.BORDER_REPLICATE)
             / np.maximum(w_sum, 1e-5)
         )
         aa_fringe = (ring_aa > 0) & has_ref & ((gray - ref_gray) <= -10.0) & (gray < ref_gray * 0.85)
         work_mask[aa_fringe] = 255
 
-    # Plug tiny enclosed pockets (<= 10x10) trapped inside the mask where outline specks can seed Telea
+    # Plug tiny enclosed pockets (<= 10x10) trapped inside the mask where outline specks can seed Telea.
+    work_mask = np.ascontiguousarray(work_mask, dtype=np.uint8)
     cnts, hier = cv2.findContours(work_mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     if hier is not None and len(cnts) > 0:
         for idx, c in enumerate(cnts):
@@ -872,13 +944,33 @@ def inpaint_cv2_anti_poison(crop_img, crop_mask, radius=4, max_scrub_iters=5):
                 if hw <= 10 and hh <= 10:
                     cv2.drawContours(work_mask, [c], -1, 255, -1)
 
-    inpainted = cv2.inpaint(work_img, work_mask, max(1, int(radius)), cv2.INPAINT_TELEA)
+    # Pad with replicated border and zero-masked ring to prevent 1px OOB (OpenCV #31514) and 100%-masked crashes.
+    safe_radius = max(1, min(15, int(radius)))
+    pad = max(2, min(safe_radius, 4))
+    padded_img = np.ascontiguousarray(
+        cv2.copyMakeBorder(work_img, pad, pad, pad, pad, cv2.BORDER_REPLICATE),
+        dtype=np.uint8,
+    )
+    padded_mask = np.ascontiguousarray(
+        cv2.copyMakeBorder(work_mask, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0),
+        dtype=np.uint8,
+    )
+    try:
+        with _cv2_inpaint_lock:
+            inpainted_padded = cv2.inpaint(padded_img, padded_mask, safe_radius, cv2.INPAINT_TELEA)
+        inpainted = np.ascontiguousarray(inpainted_padded[pad:pad + h, pad:pad + w], dtype=np.uint8)
+    except cv2.error:
+        inpainted = _fallback_box_fill(work_img, work_mask, safe_radius)
+
     alpha = compute_outward_feather_alpha(work_mask, kernel_size=3)[:, :, None]
-    blended = np.clip(
-        inpainted.astype(np.float32) * alpha + work_img.astype(np.float32) * (1.0 - alpha),
-        0,
-        255,
-    ).astype(np.uint8)
+    blended = np.ascontiguousarray(
+        np.clip(
+            inpainted.astype(np.float32) * alpha + work_img.astype(np.float32) * (1.0 - alpha),
+            0,
+            255,
+        ),
+        dtype=np.uint8,
+    )
 
     if orig_ndim == 2:
         return cv2.cvtColor(blended, cv2.COLOR_BGR2GRAY)

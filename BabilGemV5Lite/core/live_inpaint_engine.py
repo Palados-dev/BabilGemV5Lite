@@ -263,8 +263,8 @@ def process_live_inpaint_frame(frame, ocr_data):
         
     # 3. Create tight mask & perform anti-poisoning Telea Inpainting
     mask = create_tight_text_mask(frame, flat_boxes, pad=5)
-    crop_img = frame[c_y1:c_y2, c_x1:c_x2]
-    crop_mask = mask[c_y1:c_y2, c_x1:c_x2]
+    crop_img = np.ascontiguousarray(frame[c_y1:c_y2, c_x1:c_x2])
+    crop_mask = np.ascontiguousarray(mask[c_y1:c_y2, c_x1:c_x2])
 
     from core.text_mask import inpaint_cv2_anti_poison
     cleaned_crop = inpaint_cv2_anti_poison(crop_img, crop_mask, radius=4)

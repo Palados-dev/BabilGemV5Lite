@@ -16,6 +16,8 @@ public sealed class AppStateStore : ObservableObject, IDisposable
     private readonly Dictionary<string, JsonElement> _rawConfig = new(StringComparer.Ordinal);
 
     private bool _isBackendReady;
+    private bool _isBackendRecovering;
+    private bool _backendRecoveryFailed;
     private string _bootStageText = string.Empty;
     private string _bootDetail = string.Empty;
     private int _bootPercent = 5;
@@ -208,6 +210,40 @@ public sealed class AppStateStore : ObservableObject, IDisposable
     {
         get => _isBackendReady;
         private set => SetProperty(ref _isBackendReady, value);
+    }
+
+    public bool IsBackendRecovering
+    {
+        get => _isBackendRecovering;
+        private set => SetProperty(ref _isBackendRecovering, value);
+    }
+
+    public bool BackendRecoveryFailed
+    {
+        get => _backendRecoveryFailed;
+        private set => SetProperty(ref _backendRecoveryFailed, value);
+    }
+
+    /// <summary>
+    /// Updates backend connection and crash-recovery flags from the process supervisor.
+    /// </summary>
+    public void SetBackendState(bool isReady, bool isRecovering = false, bool recoveryFailed = false)
+    {
+        void Apply()
+        {
+            IsBackendReady = isReady;
+            IsBackendRecovering = isRecovering;
+            BackendRecoveryFailed = recoveryFailed;
+        }
+
+        System.Windows.Threading.Dispatcher? dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.HasShutdownStarted && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(Apply);
+            return;
+        }
+
+        Apply();
     }
 
     public string BootStageText
@@ -1110,6 +1146,8 @@ public sealed class AppStateStore : ObservableObject, IDisposable
         }
 
         IsBackendReady = true;
+        IsBackendRecovering = false;
+        BackendRecoveryFailed = false;
     }
 
     public void ApplyConfigDictionary(JsonElement cfg)
@@ -1174,6 +1212,77 @@ public sealed class AppStateStore : ObservableObject, IDisposable
         RebuildProfilesFromRawConfig();
         RefreshKeybindDisplayFromRawConfig();
         ConfigSynced?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Immediately applies a newly selected capture region for either the active profile
+    /// or LunaHook inpaint so Dashboard and LunaHook views update without profile switching.
+    /// </summary>
+    public void ApplyRegionUpdated(
+        string purpose,
+        string? profileId,
+        int[] region,
+        JsonElement? profilesElement = null)
+    {
+        if (region is not { Length: 4 })
+        {
+            return;
+        }
+
+        int[] copy = (int[])region.Clone();
+        JsonElement? clonedProfiles = profilesElement is { ValueKind: JsonValueKind.Object } pe
+            ? pe.Clone()
+            : null;
+
+        void Apply()
+        {
+            string normPurpose = string.IsNullOrWhiteSpace(purpose)
+                ? "profile"
+                : purpose.Trim().ToLowerInvariant();
+
+            if (normPurpose == "lunahook_inpaint")
+            {
+                _rawConfig["lunahook_inpaint_region"] = JsonSerializer.SerializeToElement(copy, IpcJson.Options);
+                LunahookInpaintRegion = copy;
+                ConfigSynced?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            if (clonedProfiles.HasValue)
+            {
+                _rawConfig["profiles"] = clonedProfiles.Value;
+                RebuildProfilesFromRawConfig();
+            }
+            else
+            {
+                string targetId = string.IsNullOrWhiteSpace(profileId) ? ActiveProfileId : profileId;
+                ProfileDto? target = Profiles.FirstOrDefault(p => string.Equals(p.Id, targetId, StringComparison.Ordinal))
+                    ?? ActiveProfile;
+                if (target is not null)
+                {
+                    target.Region = copy;
+                    var map = new Dictionary<string, ProfileDto>(StringComparer.Ordinal);
+                    foreach (ProfileDto p in Profiles)
+                    {
+                        map[p.Id] = p;
+                    }
+
+                    _rawConfig["profiles"] = JsonSerializer.SerializeToElement(map, IpcJson.Options);
+                }
+            }
+
+            RefreshKeybindDisplayFromRawConfig();
+            ConfigSynced?.Invoke(this, EventArgs.Empty);
+        }
+
+        System.Windows.Threading.Dispatcher? dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.HasShutdownStarted && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(Apply);
+            return;
+        }
+
+        Apply();
     }
 
     public void ApplyScannedModels(IEnumerable<ScannedModelDto> models)

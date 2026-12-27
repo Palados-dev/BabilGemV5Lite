@@ -131,6 +131,7 @@ public sealed class TokenSwatchItem : ObservableObject
 public sealed class AppearanceViewModel : ObservableObject, IDisposable
 {
     private readonly BackendProcessHost? _host;
+    private readonly Func<Task<bool>>? _restartBackendAction;
     private OverlayManager? _overlayManager;
     private bool _isSyncing;
 
@@ -157,11 +158,13 @@ public sealed class AppearanceViewModel : ObservableObject, IDisposable
     public AppearanceViewModel(
         WorkspaceNavItem navItem,
         AppStateStore store,
-        BackendProcessHost? host = null)
+        BackendProcessHost? host = null,
+        Func<Task<bool>>? restartBackendAction = null)
     {
         NavItem = navItem ?? throw new ArgumentNullException(nameof(navItem));
         Store = store ?? throw new ArgumentNullException(nameof(store));
         _host = host;
+        _restartBackendAction = restartBackendAction;
 
         SelectDarkBranchCommand = new RelayCommand(() => SwitchBranch("dark"));
         SelectLightBranchCommand = new RelayCommand(() => SwitchBranch("light"));
@@ -176,6 +179,7 @@ public sealed class AppearanceViewModel : ObservableObject, IDisposable
         FactoryResetThemeCommand = new AsyncRelayCommand(FactoryResetThemeAsync);
         TestToastCommand = new RelayCommand(TriggerTestToast);
         PurgeAllVramCommand = new AsyncRelayCommand(PurgeAllVramAsync);
+        RestartBackendCommand = new AsyncRelayCommand(RestartBackendAsync);
 
         Store.ConfigSynced += OnStoreConfigSynced;
         Store.PropertyChanged += OnStorePropertyChanged;
@@ -207,6 +211,8 @@ public sealed class AppearanceViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand FactoryResetThemeCommand { get; }
     public RelayCommand TestToastCommand { get; }
     public AsyncRelayCommand PurgeAllVramCommand { get; }
+    public AsyncRelayCommand RestartBackendCommand { get; }
+    public bool CanRestartBackend => _restartBackendAction is not null || _host is not null;
 
     public bool IsDarkBranch
     {
@@ -272,8 +278,23 @@ public sealed class AppearanceViewModel : ObservableObject, IDisposable
 
     public string NotificationDelayDisplay => $"{_notificationDelay:0.0} s";
 
-    public string BackendStatusText =>
-        Loc.Instance[Store.IsBackendReady ? "shell_status_backend_ready" : "shell_status_backend_connecting"];
+    public string BackendStatusText
+    {
+        get
+        {
+            if (Store.IsBackendRecovering)
+            {
+                return Loc.Instance["shell_status_backend_restarting"];
+            }
+
+            if (Store.BackendRecoveryFailed)
+            {
+                return Loc.Instance["shell_status_backend_error"];
+            }
+
+            return Loc.Instance[Store.IsBackendReady ? "shell_status_backend_ready" : "shell_status_backend_connecting"];
+        }
+    }
 
     public string GradientStartHex
     {
@@ -688,6 +709,14 @@ public sealed class AppearanceViewModel : ObservableObject, IDisposable
         }
     }
 
+    private async Task RestartBackendAsync()
+    {
+        if (_restartBackendAction is not null)
+        {
+            await _restartBackendAction().ConfigureAwait(false);
+        }
+    }
+
     public void RefreshAll()
     {
         _isSyncing = true;
@@ -841,7 +870,10 @@ public sealed class AppearanceViewModel : ObservableObject, IDisposable
 
     private void OnStorePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(AppStateStore.IsBackendReady) or nameof(AppStateStore.VersionText))
+        if (e.PropertyName is nameof(AppStateStore.IsBackendReady)
+            or nameof(AppStateStore.IsBackendRecovering)
+            or nameof(AppStateStore.BackendRecoveryFailed)
+            or nameof(AppStateStore.VersionText))
         {
             DispatchUi(() => OnPropertyChanged(nameof(BackendStatusText)));
         }

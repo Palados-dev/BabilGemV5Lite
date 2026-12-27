@@ -33,6 +33,15 @@ import state
 import theme
 
 
+def _disable_opencv_opencl():
+    """Disable OpenCV OpenCL globally to avoid ICD conflicts with DirectML/Vulkan."""
+    try:
+        import cv2
+        cv2.ocl.setUseOpenCL(False)
+    except Exception:
+        pass
+
+
 def _json_default(obj):
     if isinstance(obj, set):
         return sorted(obj)
@@ -142,6 +151,9 @@ class BackendServer:
         if self._booted:
             return
 
+        state.shutdown_event.clear()
+        _disable_opencv_opencl()
+
         self.bus.subscribe(self._on_bus_event)
         set_log_sink(self.log_batcher.push)
         self.log_batcher.start()
@@ -168,6 +180,7 @@ class BackendServer:
             import core.input_sim as input_sim
             import core.ocr_engine as ocr_engine
 
+            input_sim.install_managed_keyboard_hook_tracker()
             self._register_lunahook_callbacks()
             threading.Thread(target=input_sim.mouse_listener, name="BabilMouseListener", daemon=True).start()
             threading.Thread(target=input_sim.typing_tracker_loop, name="BabilTypingTracker", daemon=True).start()
@@ -565,8 +578,9 @@ class BackendServer:
             elif eng == "manga_aot":
                 def _load_aot():
                     try:
-                        state.lama_inpaint = None
+                        import core.lama_utils as lama_utils
                         import core.manga_aot_utils as manga_aot_utils
+                        lama_utils.unload_lama()
                         manga_aot_utils.load_manga_aot()
                         self.app_proxy.emit_telemetry(force=True)
                     except Exception:
@@ -575,8 +589,9 @@ class BackendServer:
             elif eng == "lama":
                 def _load_lama():
                     try:
-                        state.manga_aot = None
+                        import core.manga_aot_utils as manga_aot_utils
                         import core.lama_utils as lama_utils
+                        manga_aot_utils.unload_manga_aot()
                         lama_utils.load_lama()
                         self.app_proxy.emit_telemetry(force=True)
                     except Exception:
@@ -840,8 +855,15 @@ class BackendServer:
         except Exception:
             pass
         config.save_config()
+        self.bus.emit("config.synced", config.build_config_dict())
         self.app_proxy.emit_telemetry(force=True)
-        return {"purpose": purpose, "region": clean_rect, "profiles": state.profiles}
+        return {
+            "purpose": purpose,
+            "region": clean_rect,
+            "profiles": state.profiles,
+            "current_profile_id": state.current_profile_id,
+            "lunahook_inpaint_region": state.lunahook_inpaint_region,
+        }
 
     def _cmd_keybind_apply(self, _params):
         self.app_proxy.apply_keybindings()
@@ -1174,6 +1196,21 @@ class BackendServer:
             self._shutdown_done = True
 
         self._stop_event.set()
+        state.shutdown_event.set()
+        if "core.ocr_engine" in sys.modules:
+            try:
+                sys.modules["core.ocr_engine"].wake_background_ocr(0.0)
+            except Exception:
+                pass
+
+        # Remove Win32 low-level keyboard hooks first so OS input never lags during teardown.
+        if self._start_workers or "core.input_sim" in sys.modules:
+            try:
+                import core.input_sim as input_sim
+                input_sim.uninstall_keyboard_hook()
+            except Exception:
+                pass
+
         self.app_proxy.dispose()
 
         if self._hotkey_capture is not None:
@@ -1196,46 +1233,72 @@ class BackendServer:
                 pass
 
         if self._start_workers:
-            try:
-                import keyboard
-                keyboard.unhook_all()
-                for key in ("ctrl", "left ctrl", "right ctrl", "alt", "left alt", "right alt", "shift", "left shift", "right shift"):
-                    try:
-                        keyboard.release(key)
-                    except Exception:
-                        pass
-            except Exception:
-                pass
+            if "core.translation" in sys.modules:
+                try:
+                    trans_mod = sys.modules["core.translation"]
+                    has_tracked = bool(
+                        trans_mod.browser_service_s1.chrome_proc is not None
+                        or trans_mod.browser_service_s1.node_proc is not None
+                        or trans_mod.browser_service_s2.chrome_proc is not None
+                        or trans_mod.browser_service_s2.node_proc is not None
+                        or trans_mod.google_ready
+                        or trans_mod.google_starting
+                    )
+                    if has_tracked or getattr(trans_mod, "_browser_launched_in_session", False):
+                        trans_mod.stop_google(force=True, skip_maintenance=True)
+                    trans_mod._shutdown_completed = True
+                except Exception:
+                    pass
 
-            try:
-                import core.translation as trans_mod
-                trans_mod.stop_google(force=True)
-            except Exception:
-                pass
+            if "core.anime4k_service" in sys.modules:
+                try:
+                    sys.modules["core.anime4k_service"].stop_magpie()
+                except Exception:
+                    pass
+            else:
+                try:
+                    import ctypes
+                    if ctypes.windll.user32.FindWindowW("Magpie_Main", None):
+                        import core.anime4k_service as a4k
+                        a4k.stop_magpie()
+                except Exception:
+                    pass
 
-            try:
-                from core.local_llm_engine import get_local_engine
-                get_local_engine().unload_model()
-            except Exception:
-                pass
+            # Perform non-blocking VRAM cleanup so shutdown never stalls on active DirectML/Vulkan locks.
+            if "core.local_llm_engine" in sys.modules:
+                try:
+                    llm_mod = sys.modules["core.local_llm_engine"]
+                    inst = getattr(llm_mod.LocalLLMEngine, "_instance", None)
+                    if inst is not None and inst.is_model_loaded():
+                        inst.unload_model_fast()
+                except Exception:
+                    pass
 
-            try:
-                from core.ocr_engine import release_ocr_and_inpaint_vram
-                release_ocr_and_inpaint_vram()
-            except Exception:
-                pass
+            if "core.ocr_engine" in sys.modules:
+                try:
+                    ocr_mod = sys.modules["core.ocr_engine"]
+                    has_models = (
+                        getattr(ocr_mod, "_ocr_instance", None) is not None
+                        or getattr(state, "manga_aot", None) is not None
+                        or getattr(state, "lama_inpaint", None) is not None
+                    )
+                    if has_models:
+                        ocr_mod.release_ocr_and_inpaint_vram_fast()
+                except Exception:
+                    pass
 
-            try:
-                from core.pyanime4k_service import unload_pyanime4k
-                unload_pyanime4k()
-            except Exception:
-                pass
-
-            try:
-                import core.anime4k_service as a4k
-                a4k.stop_magpie()
-            except Exception:
-                pass
+            if "core.pyanime4k_service" in sys.modules:
+                try:
+                    py4k_mod = sys.modules["core.pyanime4k_service"]
+                    cache = getattr(py4k_mod, "_processor_cache", None)
+                    cache_lock = getattr(py4k_mod, "_processor_cache_lock", None)
+                    if cache and cache_lock is not None and cache_lock.acquire(blocking=False):
+                        try:
+                            cache.clear()
+                        finally:
+                            cache_lock.release()
+                except Exception:
+                    pass
 
         try:
             self.box_proxy.stop()
@@ -1268,7 +1331,7 @@ def _setup_crash_logging():
             with open(crash_log_path, "wb") as f_out:
                 f_out.write(tail_bytes)
         crash_file = open(crash_log_path, "a", encoding="utf-8")
-        faulthandler.enable(file=crash_file)
+        faulthandler.enable(file=crash_file, all_threads=True)
     except Exception:
         crash_file = None
 
@@ -1319,6 +1382,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+    _disable_opencv_opencl()
     ipc_out = _isolate_ipc_stdout()
     if sys.stdin is None:
         sys.stdin = open(os.devnull, "r", encoding="utf-8", errors="replace")

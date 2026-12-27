@@ -22,6 +22,7 @@ public sealed class BackendProcessHost : IDisposable
 {
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly object _writeLock = new();
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
 
     private Process? _process;
     private JobObjectGuard? _jobGuard;
@@ -32,6 +33,11 @@ public sealed class BackendProcessHost : IDisposable
     private int _disposed;
     private int _shutdownStarted;
     private int _exitedRaised;
+
+    private string[]? _lastExtraArgs;
+    private Dictionary<string, string>? _lastExtraEnv;
+    private string? _lastAppDirOverride;
+    private int _lastReadyTimeoutMs = 20000;
 
     public bool IsRunning => _process is { HasExited: false };
 
@@ -156,8 +162,85 @@ public sealed class BackendProcessHost : IDisposable
             return await _readyTcs.Task.ConfigureAwait(false);
         }
 
+        _lastExtraArgs = extraArgs is not null ? [.. extraArgs] : null;
+        _lastExtraEnv = extraEnv is not null ? new Dictionary<string, string>(extraEnv, StringComparer.Ordinal) : null;
+        _lastAppDirOverride = appDirOverride;
+        _lastReadyTimeoutMs = readyTimeoutMs;
+
+        return await StartProcessCoreAsync(extraArgs, extraEnv, appDirOverride, readyTimeoutMs, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Tears down any residual backend process resources and launches a fresh backend instance
+    /// using the previously configured launch arguments and environment.
+    /// </summary>
+    public async Task<JsonElement> RestartAsync(
+        int? readyTimeoutMs = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            throw new ObjectDisposedException(nameof(BackendProcessHost));
+        }
+
+        await _lifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                throw new ObjectDisposedException(nameof(BackendProcessHost));
+            }
+
+            Process? oldProc = _process;
+            if (oldProc is not null)
+            {
+                Volatile.Write(ref _shutdownStarted, 1);
+                try
+                {
+                    if (!oldProc.HasExited)
+                    {
+                        try
+                        {
+                            oldProc.Kill(entireProcessTree: true);
+                        }
+                        catch
+                        {
+                            // JobObject disposal below guarantees termination.
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore handle teardown races.
+                }
+
+                CleanupProcessResources();
+            }
+
+            return await StartProcessCoreAsync(
+                _lastExtraArgs,
+                _lastExtraEnv,
+                _lastAppDirOverride,
+                readyTimeoutMs ?? _lastReadyTimeoutMs,
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
+
+    private async Task<JsonElement> StartProcessCoreAsync(
+        string[]? extraArgs,
+        IReadOnlyDictionary<string, string>? extraEnv,
+        string? appDirOverride,
+        int readyTimeoutMs,
+        CancellationToken cancellationToken)
+    {
         BackendLaunchResolution res = ResolveBackendPaths(appDirOverride);
-        _readyTcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readyTcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _readyTcs = readyTcs;
         Volatile.Write(ref _shutdownStarted, 0);
         Volatile.Write(ref _exitedRaised, 0);
 
@@ -207,6 +290,12 @@ public sealed class BackendProcessHost : IDisposable
         var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
         proc.Exited += (_, _) =>
         {
+            // Ignore late exit callbacks from superseded processes after RestartAsync.
+            if (!ReferenceEquals(_process, proc))
+            {
+                return;
+            }
+
             int code = -1;
             try
             {
@@ -218,7 +307,7 @@ public sealed class BackendProcessHost : IDisposable
             }
 
             FailAllPending(new IOException($"Backend process exited unexpectedly with code {code}."));
-            _readyTcs?.TrySetException(new IOException($"Backend exited before ready (code {code})."));
+            readyTcs.TrySetException(new IOException($"Backend exited before ready (code {code})."));
             RaiseExited(code);
         };
 
@@ -246,9 +335,9 @@ public sealed class BackendProcessHost : IDisposable
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(readyTimeoutMs);
         using CancellationTokenRegistration reg = timeoutCts.Token.Register(() =>
-            _readyTcs.TrySetException(new TimeoutException($"Timed out waiting for backend.ready ({readyTimeoutMs}ms).")));
+            readyTcs.TrySetException(new TimeoutException($"Timed out waiting for backend.ready ({readyTimeoutMs}ms).")));
 
-        return await _readyTcs.Task.ConfigureAwait(false);
+        return await readyTcs.Task.ConfigureAwait(false);
     }
 
     public Task<JsonElement> SendRequestAsync(
@@ -308,7 +397,7 @@ public sealed class BackendProcessHost : IDisposable
         return WriteJsonLine(new IpcFireCommand(cmd, paramsObj));
     }
 
-    public async Task ShutdownAsync(int timeoutMs = 7000)
+    public async Task ShutdownAsync(int timeoutMs = 2000)
     {
         if (Interlocked.Exchange(ref _shutdownStarted, 1) != 0)
         {
@@ -325,9 +414,12 @@ public sealed class BackendProcessHost : IDisposable
         {
             if (!proc.HasExited)
             {
+                int rpcTimeoutMs = Math.Clamp(timeoutMs, 500, 5000);
+                int waitTimeoutMs = Math.Clamp(timeoutMs, 500, 1500);
+
                 try
                 {
-                    await SendRequestAsync("system.shutdown", new { save = true }, timeoutMs: timeoutMs)
+                    await SendRequestAsync("system.shutdown", new { save = true }, timeoutMs: rpcTimeoutMs)
                         .ConfigureAwait(false);
                 }
                 catch
@@ -344,7 +436,7 @@ public sealed class BackendProcessHost : IDisposable
                     // Ignore closed pipe.
                 }
 
-                using var cts = new CancellationTokenSource(timeoutMs);
+                using var cts = new CancellationTokenSource(waitTimeoutMs);
                 try
                 {
                     await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
@@ -584,5 +676,6 @@ public sealed class BackendProcessHost : IDisposable
         }
 
         CleanupProcessResources();
+        _lifecycleGate.Dispose();
     }
 }

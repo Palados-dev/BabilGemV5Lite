@@ -3,6 +3,12 @@ import threading
 
 ui_queue = queue.Queue()
 onnx_lock = threading.RLock()
+shutdown_event = threading.Event()
+
+
+def reset_shutdown_event():
+    """Clear the global shutdown signal for fresh server or test lifecycles."""
+    shutdown_event.clear()
 app_instance = None
 out_instance = None
 overlay_instance = None

@@ -617,6 +617,7 @@ def apply_configured_keybindings(app_ref=None):
     import core.input_sim as input_sim
     from core.ocr_engine import translate_now, toggle_ocr_engine
 
+    input_sim.install_managed_keyboard_hook_tracker()
     keyboard.unhook_all()
     if hasattr(state, "_typing_hook_fn") and state._typing_hook_fn:
         keyboard.hook(state._typing_hook_fn, suppress=True)

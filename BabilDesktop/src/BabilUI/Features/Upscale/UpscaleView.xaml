@@ -2,7 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="clr-namespace:BabilUI.Controls"
-             xmlns:loc="clr-namespace:BabilUI.Localization">
+             xmlns:loc="clr-namespace:BabilUI.Localization"
+             xmlns:search="clr-namespace:BabilUI.Features.Search">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="24,20,24,24">
             <!-- Header + Prominent Below-Title Tab Bar -->
@@ -30,7 +31,7 @@
                 </StackPanel.Style>
 
                 <!-- Card 1: Magpie GPU Shader Pipeline -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="upscale.magpie_pipeline">
                     <StackPanel>
                         <TextBlock Text="{Binding [anime4k_title], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -316,7 +317,7 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}">
+                    <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="upscale.borderless">
                         <StackPanel>
                             <TextBlock Text="{Binding [borderless_card_title], Source={x:Static loc:Loc.Instance}}"
                                        Style="{StaticResource CardTitleTextStyle}"
@@ -373,7 +374,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
+                    <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="upscale.ss_upscale">
                         <StackPanel>
                             <TextBlock Text="{Binding [anime4k_ss_upscale], Source={x:Static loc:Loc.Instance}}"
                                        Style="{StaticResource CardTitleTextStyle}"
@@ -419,7 +420,7 @@
                 </StackPanel.Style>
 
                 <!-- Card 1: Format, Quality & Codec Effort -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="upscale.ss_format">
                     <StackPanel>
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
@@ -531,7 +532,7 @@
                 </Border>
 
                 <!-- Card 2: Save Directories -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="upscale.ss_paths">
                     <StackPanel>
                         <TextBlock Text="{Binding [lbl_screenshot_paths_section], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -602,7 +603,7 @@
                 </Border>
 
                 <!-- Card 3: Smart CG Protection -->
-                <Border Style="{StaticResource CardBorderStyle}">
+                <Border Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="upscale.ss_cg">
                     <StackPanel>
                         <Grid Margin="0,0,0,10" ToolTip="{Binding [tt_screenshot_cg_mode], Source={x:Static loc:Loc.Instance}}">
                             <Grid.ColumnDefinitions>

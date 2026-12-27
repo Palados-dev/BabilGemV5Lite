@@ -712,6 +712,7 @@ def get_model_pipeline_summary(
 MAGPIE_SCALE_SHORTCUT_CODE = 1345
 
 _active_config_sig = None
+_magpie_proc = None
 
 def get_best_device():
     """
@@ -735,22 +736,51 @@ def get_magpie_config_path():
     return os.path.expandvars(r"%LOCALAPPDATA%\Magpie\config\v4\config.json")
 
 def is_magpie_running():
+    if _magpie_proc is not None and _magpie_proc.poll() is None:
+        return True
     for proc in psutil.process_iter(['name']):
         try:
-            if 'magpie' in proc.info['name'].lower():
+            name = (proc.info.get('name') or '').lower()
+            if 'magpie' in name:
                 return True
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
     return False
 
 def stop_magpie():
-    """Stops Magpie background process."""
+    """Stops Magpie background process, using a fast Win32 check to skip scanning when not running."""
+    global _magpie_proc
     stopped = False
+    proc_ref = _magpie_proc
+    _magpie_proc = None
+    if proc_ref is not None and proc_ref.poll() is None:
+        try:
+            proc_ref.kill()
+            stopped = True
+        except Exception:
+            pass
+
+    has_magpie_window = False
+    try:
+        has_magpie_window = bool(
+            user32.FindWindowW("Magpie_Main", None)
+            or get_magpie_hotkey_hwnd()
+            or is_magpie_scaling()
+        )
+    except Exception:
+        has_magpie_window = True
+
+    if not stopped and not has_magpie_window:
+        return
+
     for proc in psutil.process_iter(['name']):
         try:
-            if 'magpie' in proc.info['name'].lower():
+            name = (proc.info.get('name') or '').lower()
+            if 'magpie' in name:
                 proc.kill()
                 stopped = True
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
         except Exception:
             pass
     if stopped:
@@ -823,6 +853,8 @@ def ensure_magpie_running(restart_if_needed=False):
             startupinfo=si,
             creationflags=flags
         )
+        global _magpie_proc
+        _magpie_proc = p
         # Wait up to 3.5s for Magpie to compile shaders & register hotkey window
         for _ in range(35):
             time.sleep(0.1)

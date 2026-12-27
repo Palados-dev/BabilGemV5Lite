@@ -2,7 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="clr-namespace:BabilUI.Controls"
-             xmlns:loc="clr-namespace:BabilUI.Localization">
+             xmlns:loc="clr-namespace:BabilUI.Localization"
+             xmlns:search="clr-namespace:BabilUI.Features.Search">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
@@ -91,7 +92,7 @@
                 </StackPanel.Style>
 
                 <!-- 1. Theme Branch Card -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="appearance.theme_branch">
                     <StackPanel>
                         <TextBlock Text="{Binding [card_theme_branch], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -116,7 +117,7 @@
                 </Border>
 
                 <!-- 2. 10 Presets for Active Branch -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="appearance.theme_presets">
                     <StackPanel>
                         <TextBlock Text="{Binding [card_theme_presets], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -194,7 +195,7 @@
                 </Border>
 
                 <!-- 3. Saved Custom Themes (Persistent User Themes) -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="appearance.saved_themes">
                     <StackPanel>
                         <TextBlock Text="{Binding [card_saved_custom_themes], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -329,7 +330,7 @@
                 </Border>
 
                 <!-- 4. Gradient Studio (2-Stop / 3-Stop Customizer & Curated Presets) -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="appearance.gradient_studio">
                     <StackPanel>
                         <TextBlock Text="{Binding [grad_studio_title], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -553,7 +554,7 @@
                 </Border>
 
                 <!-- 5. 16-Token Color Customizer -->
-                <Border Style="{StaticResource CardBorderStyle}">
+                <Border Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="appearance.color_customizer">
                     <StackPanel>
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
@@ -664,7 +665,7 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- Interface Language -->
-                    <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}">
+                    <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="appearance.ui_language">
                         <StackPanel>
                             <TextBlock Text="{Binding [card_ui_language], Source={x:Static loc:Loc.Instance}}"
                                        Style="{StaticResource CardTitleTextStyle}"
@@ -684,7 +685,7 @@
                     </Border>
 
                     <!-- Interaction -->
-                    <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
+                    <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="appearance.interaction">
                         <StackPanel>
                             <TextBlock Text="{Binding [lbl_general_interaction], Source={x:Static loc:Loc.Instance}}"
                                        Style="{StaticResource CardTitleTextStyle}"
@@ -712,7 +713,7 @@
                 </Grid>
 
                 <!-- Notification Toast Duration + Test -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="appearance.notifications">
                     <StackPanel>
                         <TextBlock Text="{Binding [lbl_general_notifications], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -759,7 +760,7 @@
                 </Border>
 
                 <!-- System Diagnostics -->
-                <Border Style="{StaticResource CardBorderStyle}">
+                <Border Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="appearance.diagnostics">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -791,11 +792,16 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <Button Grid.Column="1"
-                                VerticalAlignment="Center"
-                                Style="{StaticResource DangerButtonStyle}"
-                                Content="{Binding [btn_sidebar_purge_vram], Source={x:Static loc:Loc.Instance}}"
-                                Command="{Binding PurgeAllVramCommand}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource SecondaryButtonStyle}"
+                                    Content="{Binding [btn_restart_backend], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding RestartBackendCommand}"
+                                    Visibility="{Binding CanRestartBackend, Converter={StaticResource BoolToVis}}"
+                                    Margin="0,0,8,0" />
+                            <Button Style="{StaticResource DangerButtonStyle}"
+                                    Content="{Binding [btn_sidebar_purge_vram], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding PurgeAllVramCommand}" />
+                        </StackPanel>
                     </Grid>
                 </Border>
             </StackPanel>

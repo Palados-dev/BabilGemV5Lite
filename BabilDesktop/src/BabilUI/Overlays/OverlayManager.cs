@@ -435,16 +435,28 @@ public sealed class OverlayManager : IDisposable
 
             if (region is { Length: 4 })
             {
+                string effectivePurpose = string.IsNullOrWhiteSpace(req.Purpose) ? "profile" : req.Purpose;
+                string effectiveProfileId = string.IsNullOrWhiteSpace(req.TargetId) ? _store.ActiveProfileId : req.TargetId;
+                JsonElement? updatedProfiles = null;
+
                 if (_host is not null && _host.IsRunning)
                 {
-                    await _host.SendRequestAsync("profile.set_region", new
+                    JsonElement response = await _host.SendRequestAsync("profile.set_region", new
                     {
-                        purpose = string.IsNullOrWhiteSpace(req.Purpose) ? "profile" : req.Purpose,
-                        profile_id = string.IsNullOrWhiteSpace(req.TargetId) ? _store.ActiveProfileId : req.TargetId,
+                        purpose = effectivePurpose,
+                        profile_id = effectiveProfileId,
                         region
                     }, timeoutMs: 5000);
+
+                    if (response.ValueKind == JsonValueKind.Object &&
+                        response.TryGetProperty("profiles", out JsonElement profsElem) &&
+                        profsElem.ValueKind == JsonValueKind.Object)
+                    {
+                        updatedProfiles = profsElem;
+                    }
                 }
 
+                _store.ApplyRegionUpdated(effectivePurpose, effectiveProfileId, region, updatedProfiles);
                 ToastWindow.ShowMessage(Loc.Instance["toast_region_saved"], 2.0);
             }
             else

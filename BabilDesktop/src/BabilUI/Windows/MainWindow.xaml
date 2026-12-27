@@ -11,6 +11,7 @@
         xmlns:kb="clr-namespace:BabilUI.Features.Keybinds"
         xmlns:logs="clr-namespace:BabilUI.Features.Logs"
         xmlns:app="clr-namespace:BabilUI.Features.Appearance"
+        xmlns:search="clr-namespace:BabilUI.Features.Search"
         Title="Tower of Babel v5 Lite"
         Width="1360"
         Height="880"
@@ -46,6 +47,9 @@
         </DataTemplate>
         <DataTemplate DataType="{x:Type app:AppearanceViewModel}">
             <app:AppearanceView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type search:SettingsSearchViewModel}">
+            <search:SettingsSearchView />
         </DataTemplate>
     </Window.Resources>
 
@@ -305,14 +309,124 @@
                         BorderThickness="0,0,1,0">
                     <Grid Margin="10,12,10,12">
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
+                        <!-- Sidebar Settings Search (Expanded Input / Collapsed Icon Button) -->
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <!-- Expanded Search Input -->
+                            <Border Background="{DynamicResource ThemeInputBgBrush}"
+                                    BorderBrush="{DynamicResource ThemeBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="8,4"
+                                    ToolTip="{Binding [tt_sidebar_search], Source={x:Static loc:Loc.Instance}}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Path Grid.Column="0"
+                                          Data="{StaticResource IconSearch}"
+                                          Stroke="{DynamicResource ThemeTextDimBrush}"
+                                          StrokeThickness="1.7"
+                                          Width="13"
+                                          Height="13"
+                                          Stretch="Uniform"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,7,0" />
+
+                                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding [ph_sidebar_search], Source={x:Static loc:Loc.Instance}}"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                                   VerticalAlignment="Center"
+                                                   IsHitTestVisible="False">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSearchingSettings}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+
+                                        <TextBox x:Name="SidebarSearchBox"
+                                                 Text="{Binding SettingsSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 Foreground="{DynamicResource ThemeTextBrush}"
+                                                 CaretBrush="{DynamicResource ThemeAccentHoverBrush}"
+                                                 FontSize="12"
+                                                 Padding="0,2"
+                                                 VerticalContentAlignment="Center"
+                                                 PreviewKeyDown="OnSidebarSearchPreviewKeyDown" />
+                                    </Grid>
+
+                                    <Button Grid.Column="2"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Padding="4,2"
+                                            Margin="4,0,0,0"
+                                            ToolTip="{Binding [tt_sidebar_search_clear], Source={x:Static loc:Loc.Instance}}"
+                                            Command="{Binding ClearSettingsSearchCommand}"
+                                            Visibility="{Binding IsSearchingSettings, Converter={StaticResource BoolToVis}}">
+                                        <Path Data="{StaticResource IconClose}"
+                                              Stroke="{DynamicResource ThemeTextDimBrush}"
+                                              StrokeThickness="1.8"
+                                              Width="9"
+                                              Height="9"
+                                              Stretch="Uniform" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+
+                            <!-- Collapsed Search Trigger Button -->
+                            <Button x:Name="CollapsedSearchButton"
+                                    Height="32"
+                                    Padding="8,4"
+                                    ToolTip="{Binding [tt_sidebar_search], Source={x:Static loc:Loc.Instance}}"
+                                    Click="OnCollapsedSearchClick">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <Path Data="{StaticResource IconSearch}"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.7"
+                                      Width="14"
+                                      Height="14"
+                                      Stretch="Uniform" />
+                            </Button>
+                        </Grid>
+
                         <!-- Grouped 8 Workspace Navigation List -->
-                        <ListBox Grid.Row="0"
+                        <ListBox Grid.Row="1"
                                  ItemsSource="{Binding Workspaces}"
                                  SelectedItem="{Binding SelectedWorkspace, Mode=TwoWay}"
+                                 PreviewMouseLeftButtonDown="OnWorkspaceListPreviewMouseDown"
                                  Background="Transparent"
                                  BorderThickness="0"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -416,8 +530,8 @@
                             </ListBox.ItemContainerStyle>
                         </ListBox>
 
-                        <!-- Sidebar Footer: Profile Keybind Card + Purge VRAM + Collapse -->
-                        <StackPanel Grid.Row="1" Margin="0,10,0,0">
+                        <!-- Sidebar Footer: Profile Keybind Card + Collapsed Lock + Purge VRAM + Collapse -->
+                        <StackPanel Grid.Row="2" Margin="0,10,0,0">
                             <!-- Profile Summary Card (hidden when collapsed) -->
                             <Border Margin="0,0,0,8">
                                 <Border.Style>
@@ -564,8 +678,46 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Purge VRAM + Collapse Row -->
+                            <!-- Collapsed Lock + Purge VRAM + Collapse Stack -->
                             <StackPanel>
+                                <!-- Compact Input Lock Button (visible when sidebar is collapsed) -->
+                                <Button x:Name="CollapsedInputLockButton"
+                                        Height="30"
+                                        Padding="8,4"
+                                        Margin="0,0,0,6"
+                                        ToolTip="{Binding InputLockTooltip}"
+                                        Command="{Binding ToggleInputLockCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Store.InputLocked}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource ThemeYellowDimBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource ThemeYellowBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource ThemeYellowBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <Path Width="13" Height="13" Stretch="Uniform" StrokeThickness="1.7">
+                                        <Path.Style>
+                                            <Style TargetType="Path">
+                                                <Setter Property="Data" Value="{StaticResource IconUnlock}" />
+                                                <Setter Property="Stroke" Value="{DynamicResource ThemeTextBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Store.InputLocked}" Value="True">
+                                                        <Setter Property="Data" Value="{StaticResource IconLock}" />
+                                                        <Setter Property="Stroke" Value="{DynamicResource ThemeYellowBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                </Button>
+
                                 <Button Style="{StaticResource DangerButtonStyle}"
                                         Padding="8,7"
                                         ToolTip="{Binding [tt_purge_local_vram], Source={x:Static loc:Loc.Instance}}"
@@ -631,7 +783,50 @@
 
                 <!-- Main Workspace Content Host -->
                 <Border Grid.Column="1" Background="{DynamicResource ThemeBgBrush}">
-                    <ContentControl Content="{Binding CurrentWorkspaceContent}" FocusVisualStyle="{x:Null}" />
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Backend Recovery Alert Banner (only shown if auto-recovery exhausted) -->
+                        <Border Grid.Row="0"
+                                Background="{DynamicResource ThemeRedDimBrush}"
+                                BorderBrush="{DynamicResource ThemeRedBrush}"
+                                BorderThickness="0,0,0,1"
+                                Padding="16,10"
+                                Visibility="{Binding Store.BackendRecoveryFailed, Converter={StaticResource BoolToVis}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <Path Data="{StaticResource IconError}"
+                                          Stroke="{DynamicResource ThemeRedBrush}"
+                                          StrokeThickness="1.8"
+                                          Width="15"
+                                          Height="15"
+                                          Stretch="Uniform"
+                                          Margin="0,0,8,0"
+                                          VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding [banner_backend_disconnected], Source={x:Static loc:Loc.Instance}}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource ThemeTextBrush}"
+                                               TextWrapping="Wrap"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Padding="12,5"
+                                        Content="{Binding [btn_restart_backend], Source={x:Static loc:Loc.Instance}}"
+                                        Command="{Binding RestartBackendCommand}" />
+                            </Grid>
+                        </Border>
+
+                        <ContentControl Grid.Row="1" Content="{Binding CurrentWorkspaceContent}" FocusVisualStyle="{x:Null}" />
+                    </Grid>
                 </Border>
             </Grid>
         </Grid>

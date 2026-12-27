@@ -2,7 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="clr-namespace:BabilUI.Controls"
-             xmlns:loc="clr-namespace:BabilUI.Localization">
+             xmlns:loc="clr-namespace:BabilUI.Localization"
+             xmlns:search="clr-namespace:BabilUI.Features.Search">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="24,20,24,24">
             <!-- Header + Prominent Below-Title Tab Bar -->
@@ -51,7 +52,7 @@
                 </StackPanel.Style>
 
                 <!-- Global Keybinds Card -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="keybinds.global">
                     <StackPanel>
                         <TextBlock Text="{Binding [card_global_binds], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -89,7 +90,7 @@
                 <!-- Profile Keybinds + Game Macros (Stacked Full Width so Keycaps Never Clip at 980px) -->
                 <StackPanel>
                     <!-- Active Profile Hotkeys -->
-                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="keybinds.profile">
                         <StackPanel>
                             <TextBlock Text="{Binding ProfileBindsTitle}"
                                        Style="{StaticResource CardTitleTextStyle}"
@@ -123,7 +124,7 @@
                     </Border>
 
                     <!-- Game Macros -->
-                    <Border Style="{StaticResource CardBorderStyle}">
+                    <Border Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="keybinds.macros">
                         <StackPanel>
                             <TextBlock Text="{Binding MacrosCardTitle}"
                                        Style="{StaticResource CardTitleTextStyle}"
@@ -192,7 +193,7 @@
                 </StackPanel.Style>
 
                 <!-- Settings & Sliders Card -->
-                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14" search:SearchCard.Id="keybinds.target_word">
                     <StackPanel>
                         <TextBlock Text="{Binding [card_target_word], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"
@@ -282,7 +283,7 @@
                 </Border>
 
                 <!-- Excluded Keys Card -->
-                <Border Style="{StaticResource CardBorderStyle}">
+                <Border Style="{StaticResource CardBorderStyle}" search:SearchCard.Id="keybinds.excluded_keys">
                     <StackPanel>
                         <TextBlock Text="{Binding [lbl_excluded_keys], Source={x:Static loc:Loc.Instance}}"
                                    Style="{StaticResource CardTitleTextStyle}"

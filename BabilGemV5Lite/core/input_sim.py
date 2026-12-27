@@ -1,10 +1,161 @@
+import atexit
 import ctypes
+from ctypes import wintypes
 import time
 import keyboard
 import threading
 import state
 from core.logger import log_sys
 from locales import tr
+
+_hook_tracker_lock = threading.Lock()
+_hook_tracker_installed = False
+_tracked_hhooks = []
+_tracked_hook_tids = set()
+_WM_QUIT = 0x0012
+_WM_NULL = 0x0000
+
+
+def install_managed_keyboard_hook_tracker():
+    """Wrap keyboard._winkeyboard.SetWindowsHookEx to capture real HHOOK handles and hook thread IDs."""
+    global _hook_tracker_installed
+    with _hook_tracker_lock:
+        if _hook_tracker_installed:
+            return True
+        try:
+            import keyboard._winkeyboard as winkeyboard
+        except Exception:
+            return False
+
+        orig_set_hook = getattr(winkeyboard, "SetWindowsHookEx", None)
+        if orig_set_hook is None:
+            return False
+        if getattr(orig_set_hook, "_babil_managed", False) is True:
+            _hook_tracker_installed = True
+            return True
+
+        def _managed_set_windows_hook_ex(id_hook, lpfn, hmod, dw_thread_id):
+            hhook = orig_set_hook(id_hook, lpfn, hmod, dw_thread_id)
+            if hhook:
+                try:
+                    tid = int(ctypes.windll.kernel32.GetCurrentThreadId())
+                except Exception:
+                    tid = 0
+                with _hook_tracker_lock:
+                    if hhook not in _tracked_hhooks:
+                        _tracked_hhooks.append(hhook)
+                    if tid:
+                        _tracked_hook_tids.add(tid)
+            return hhook
+
+        _managed_set_windows_hook_ex._babil_managed = True
+        _managed_set_windows_hook_ex._orig_fn = orig_set_hook
+        winkeyboard.SetWindowsHookEx = _managed_set_windows_hook_ex
+
+        # Fix keyboard 0.13.5 listen() bug: it passed a NULL LPMSG() pointer and inverted GetMessage check.
+        orig_listen = getattr(winkeyboard, "listen", None)
+        if orig_listen is not None and getattr(orig_listen, "_babil_managed", False) is not True:
+            def _managed_listen(callback):
+                winkeyboard.prepare_intercept(callback)
+                msg = winkeyboard.MSG()
+                lpmsg = ctypes.byref(msg)
+                while winkeyboard.GetMessage(lpmsg, 0, 0, 0) > 0:
+                    winkeyboard.TranslateMessage(lpmsg)
+                    winkeyboard.DispatchMessage(lpmsg)
+
+            _managed_listen._babil_managed = True
+            _managed_listen._orig_fn = orig_listen
+            winkeyboard.listen = _managed_listen
+
+        _hook_tracker_installed = True
+        atexit.register(uninstall_keyboard_hook)
+        return True
+
+
+def uninstall_keyboard_hook():
+    """Remove all tracked WH_KEYBOARD_LL hooks, wake their message loops, and release only blocked keys."""
+    _cancel_pending_target_word()
+
+    listener = getattr(keyboard, "_listener", None)
+    if listener is not None and getattr(listener, "listening", False):
+        try:
+            keyboard.unhook_all()
+        except Exception:
+            pass
+    elif listener is not None:
+        # Clear hook registries directly so unhook_all() never calls start_if_necessary() on exit.
+        for attr in ("blocking_keys", "nonblocking_keys", "blocking_hotkeys", "nonblocking_hotkeys"):
+            tbl = getattr(listener, attr, None)
+            if hasattr(tbl, "clear"):
+                try:
+                    tbl.clear()
+                except Exception:
+                    pass
+        for attr in ("blocking_hooks", "handlers"):
+            lst = getattr(listener, attr, None)
+            if hasattr(lst, "clear"):
+                try:
+                    lst.clear()
+                except Exception:
+                    pass
+
+    with _hook_tracker_lock:
+        hhooks = list(_tracked_hhooks)
+        _tracked_hhooks.clear()
+        tids = set(_tracked_hook_tids)
+        _tracked_hook_tids.clear()
+
+    listening_thread = getattr(listener, "listening_thread", None) if listener is not None else None
+    if listening_thread is not None and listening_thread.is_alive():
+        tid = getattr(listening_thread, "native_id", None)
+        if tid:
+            tids.add(int(tid))
+
+    user32 = getattr(ctypes, "windll", None)
+    user32 = getattr(user32, "user32", None) if user32 is not None else None
+    if user32 is not None:
+        unhook_fn = getattr(user32, "UnhookWindowsHookEx", None)
+        if unhook_fn is not None:
+            if isinstance(unhook_fn, ctypes._CFuncPtr):
+                unhook_fn.argtypes = [wintypes.HHOOK]
+                unhook_fn.restype = wintypes.BOOL
+            for hhook in hhooks:
+                try:
+                    unhook_fn(hhook)
+                except Exception:
+                    pass
+
+        post_msg_fn = getattr(user32, "PostThreadMessageW", None)
+        if post_msg_fn is not None:
+            if isinstance(post_msg_fn, ctypes._CFuncPtr):
+                post_msg_fn.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+                post_msg_fn.restype = wintypes.BOOL
+            for tid in tids:
+                try:
+                    post_msg_fn(tid, _WM_QUIT, 0, 0)
+                except Exception:
+                    pass
+
+    if listening_thread is not None and listening_thread.is_alive() and listening_thread is not threading.current_thread():
+        try:
+            listening_thread.join(timeout=0.05)
+        except Exception:
+            pass
+
+    if listener is not None and hasattr(listener, "listening"):
+        try:
+            listener.listening = False
+        except Exception:
+            pass
+
+    blocked = list(_blocked_keys_down)
+    _blocked_keys_down.clear()
+    _held_keys.clear()
+    for key in blocked:
+        try:
+            keyboard.release(key)
+        except Exception:
+            pass
 
 # ================= 0. DIRECT INPUT FOR GAMES =================
 SendInput = ctypes.windll.user32.SendInput
@@ -208,7 +359,7 @@ def mouse_listener():
     last_left_state = False
     click_times = []
     
-    while True:
+    while not state.shutdown_event.is_set():
         if not state.input_locked:
             simulating = getattr(state, "_is_simulating", False)
             # 1. Hotkeys and custom mouse bindings
@@ -255,7 +406,8 @@ def mouse_listener():
             except Exception:
                 pass
                 
-        time.sleep(0.02)
+        if state.shutdown_event.wait(0.02):
+            break
 
 _word_translate_cache = {}
 _word_translate_cache_lock = threading.Lock()
@@ -835,31 +987,31 @@ def typing_tracker_loop():
             log_sys(f"[Keyboard Hook Error] Error in on_key: {ex}")
             return True
 
-    # Store hook reference so it can be re-registered after keyboard.unhook_all()
+    # Track real Win32 HHOOK handles before keyboard installs the low-level hook.
+    install_managed_keyboard_hook_tracker()
+    # Store hook reference so it can be re-registered after keyboard.unhook_all().
     state._typing_hook_fn = on_key
     keyboard.hook(on_key, suppress=True)
 
-    # Elevate keyboard listener thread priority to prevent Windows from dropping the hook
-    # during high CPU usage (OCR/Translation)
+    # Use THREAD_PRIORITY_ABOVE_NORMAL (1) so the hook stays responsive without starving OS input/DWM threads.
     try:
-        import ctypes
         keyboard._listener.start_if_necessary()
         thread = keyboard._listener.listening_thread
         if thread and hasattr(thread, 'native_id'):
             kernel32 = ctypes.windll.kernel32
             handle = kernel32.OpenThread(0x0020, False, thread.native_id)
             if handle:
-                kernel32.SetThreadPriority(handle, 15) # THREAD_PRIORITY_TIME_CRITICAL
+                kernel32.SetThreadPriority(handle, 1)  # THREAD_PRIORITY_ABOVE_NORMAL
                 kernel32.CloseHandle(handle)
-                pass
     except Exception as ex:
         log_sys(f"[Keyboard] Could not set thread priority: {ex}")
     
-    while True:
+    while not state.shutdown_event.is_set():
         if getattr(state, "word_learning_enabled", False) or getattr(state, "in_game_word_translate", False):
-            # Reset typing buffer after 1.5 seconds of keyboard inactivity
+            # Reset typing buffer after 1.5 seconds of keyboard inactivity.
             if state.typing_buffer and time.time() - state.last_typing_time > 1.5:
                 _cancel_pending_target_word()
                 state.typing_buffer = ""
-        time.sleep(0.3)
+        if state.shutdown_event.wait(0.3):
+            break
 
