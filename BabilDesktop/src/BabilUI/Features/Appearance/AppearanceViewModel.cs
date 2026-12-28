@@ -585,14 +585,27 @@ public sealed class AppearanceViewModel : ObservableObject, IDisposable
             return;
         }
 
-        GradientSpec s = item.Spec;
-        ThemeService.Instance.ApplyCustomGradientPreview(
-            gradStartHex: s.StartHex,
-            gradMidHex: s.MidHex,
-            gradEndHex: s.EndHex,
-            gradMode: s.Mode,
-            gradAngle: s.Angle,
-            handleHex: s.HandleHex ?? s.EndHex);
+        if (AutoColorHarmonyEnabled)
+        {
+            ThemePalette cur = ThemeService.Instance.CurrentPalette;
+            Dictionary<string, string> harmonized = ColorHarmonyEngine.ApplyGradientPresetHarmony(
+                item.Spec,
+                cur.ToFullCustomDictionary(),
+                cur.IsLight);
+            ThemeService.Instance.ApplyCustomColorsMapPreview(harmonized);
+        }
+        else
+        {
+            GradientSpec s = item.Spec;
+            ThemeService.Instance.ApplyCustomGradientPreview(
+                gradStartHex: s.StartHex,
+                gradMidHex: s.MidHex,
+                gradEndHex: s.EndHex,
+                gradMode: s.Mode,
+                gradAngle: s.Angle,
+                handleHex: s.HandleHex ?? s.EndHex);
+        }
+
         CommitCurrentCustomMapToStore();
     }
 

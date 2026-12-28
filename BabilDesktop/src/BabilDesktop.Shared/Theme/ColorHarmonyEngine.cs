@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows.Media;
 
 namespace BabilDesktop.Shared.Theme;
@@ -37,8 +38,12 @@ public static class ColorHarmonyEngine
                 HarmonizeFromCard(map, newColor, isLight);
                 break;
             case "sidebar":
-                Color sbBg = FromHsl(ToHsl(newColor).H, Math.Min(ToHsl(newColor).S, 0.36), isLight ? 0.93 : 0.065);
-                map["bg"] = ThemePalette.ToHex(sbBg);
+                (double sbH, double sbS, double sbL) = ToHsl(newColor);
+                double safeSbL = isLight ? Math.Clamp(sbL, 0.815, 0.905) : Math.Clamp(sbL, 0.025, 0.115);
+                Color safeSidebar = FromHsl(sbH, Math.Min(sbS, 0.38), safeSbL);
+                Color sbBg = FromHsl(sbH, Math.Min(sbS, 0.36), isLight ? Math.Clamp(safeSbL + 0.045, 0.86, 0.95) : Math.Clamp(safeSbL + 0.025, 0.04, 0.14));
+                HarmonizeFromBackground(map, sbBg, isLight);
+                map["sidebar"] = ThemePalette.ToHex(safeSidebar);
                 break;
             case "border":
                 map["border_light"] = ThemePalette.ToHex(isLight ? ThemePalette.Darken(newColor, 0.14) : ThemePalette.Lighten(newColor, 0.18));
@@ -47,14 +52,18 @@ public static class ColorHarmonyEngine
                 HarmonizeFromText(map, newColor);
                 break;
             case "grad_start":
+                HarmonizeFromGradientStop(map, newColor, isStart: true, isLight: isLight);
+                break;
             case "grad_end":
-                HarmonizeFromGradientEndpoint(map, isLight);
+                HarmonizeFromGradientStop(map, newColor, isStart: false, isLight: isLight);
                 break;
             case "grad_mid":
                 map["accent"] = ThemePalette.ToHex(newColor);
-                map["accent_hover"] = ThemePalette.ToHex(DeriveHoverAccent(newColor, isLight));
+                HarmonizeFromAccent(map, newColor, isLight);
                 break;
             case "slider_handle":
+                HarmonizeFromAccent(map, newColor, isLight);
+                map["slider_handle"] = ThemePalette.ToHex(newColor);
                 map["slider_handle_hover"] = ThemePalette.ToHex(ThemePalette.Lighten(newColor, 0.22));
                 break;
         }
@@ -62,7 +71,96 @@ public static class ColorHarmonyEngine
         return map;
     }
 
+    /// <summary>
+    /// Applies a curated gradient preset while harmonizing accent, border, and surface tones around it.
+    /// </summary>
+    public static Dictionary<string, string> ApplyGradientPresetHarmony(
+        GradientSpec spec,
+        IReadOnlyDictionary<string, string> currentColors,
+        bool isLight)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        var map = new Dictionary<string, string>(currentColors, StringComparer.OrdinalIgnoreCase);
+
+        bool hasStart = ThemePalette.TryParseHex(spec.StartHex, out Color start);
+        bool hasMid = ThemePalette.TryParseHex(spec.MidHex, out Color mid);
+        bool hasEnd = ThemePalette.TryParseHex(spec.EndHex, out Color end);
+
+        string mode = string.Equals(spec.Mode, "2stop", StringComparison.OrdinalIgnoreCase) ? "2stop" : "3stop";
+        string handleHex = !string.IsNullOrWhiteSpace(spec.HandleHex) ? spec.HandleHex! : spec.EndHex;
+        string handleHoverHex = !string.IsNullOrWhiteSpace(spec.HandleHoverHex)
+            ? spec.HandleHoverHex!
+            : (ThemePalette.TryParseHex(handleHex, out Color hCol)
+                ? ThemePalette.ToHex(ThemePalette.Lighten(hCol, 0.20))
+                : handleHex);
+
+        if (hasStart) map["grad_start"] = ThemePalette.ToHex(start);
+        if (hasMid) map["grad_mid"] = ThemePalette.ToHex(mid);
+        if (hasEnd) map["grad_end"] = ThemePalette.ToHex(end);
+        map["grad_mode"] = mode;
+        map["grad_angle"] = ((int)Math.Round(ThemePalette.NormalizeAngle(spec.Angle))).ToString(CultureInfo.InvariantCulture);
+        if (ThemePalette.TryParseHex(handleHex, out Color parsedHandle))
+        {
+            map["slider_handle"] = ThemePalette.ToHex(parsedHandle);
+        }
+
+        if (ThemePalette.TryParseHex(handleHoverHex, out Color parsedHandleHover))
+        {
+            map["slider_handle_hover"] = ThemePalette.ToHex(parsedHandleHover);
+        }
+
+        Color anchor;
+        if (mode == "3stop" && hasMid)
+        {
+            anchor = mid;
+        }
+        else if (hasStart && hasEnd)
+        {
+            anchor = InterpolateMidpoint(start, end);
+        }
+        else if (hasMid)
+        {
+            anchor = mid;
+        }
+        else if (hasStart)
+        {
+            anchor = start;
+        }
+        else if (hasEnd)
+        {
+            anchor = end;
+        }
+        else
+        {
+            return map;
+        }
+
+        (double h, double s, _) = ToHsl(anchor);
+        double endHue = NormalizeHue(h + 28.0);
+        map["accent"] = ThemePalette.ToHex(anchor);
+        map["accent_hover"] = ThemePalette.ToHex(DeriveHoverAccent(anchor, isLight));
+        map["cyan"] = ThemePalette.ToHex(FromHsl(endHue, Math.Clamp(s * 0.85, 0.35, 0.82), isLight ? 0.38 : 0.74));
+
+        double borderSat = Math.Clamp(s * 0.32, 0.08, 0.28);
+        map["border"] = ThemePalette.ToHex(FromHsl(h, borderSat, isLight ? 0.82 : 0.19));
+        map["border_light"] = ThemePalette.ToHex(FromHsl(h, borderSat, isLight ? 0.70 : 0.28));
+
+        TintSurfacesTowardHue(map, h, s, isLight);
+        return map;
+    }
+
     private static void HarmonizeFromAccent(Dictionary<string, string> map, Color accent, bool isLight)
+    {
+        (double h, double s, _) = ToHsl(accent);
+        HarmonizeButtonAndAccentTokens(map, accent, isLight, updateBorders: true);
+        TintSurfacesTowardHue(map, h, s, isLight);
+    }
+
+    private static void HarmonizeButtonAndAccentTokens(
+        Dictionary<string, string> map,
+        Color accent,
+        bool isLight,
+        bool updateBorders = true)
     {
         (double h, double s, double l) = ToHsl(accent);
         Color accentHover = DeriveHoverAccent(accent, isLight);
@@ -76,6 +174,7 @@ public static class ColorHarmonyEngine
         Color gradEnd = FromHsl(endHue, gradSat, isLight ? Math.Clamp(l + 0.06, 0.36, 0.58) : Math.Clamp(l + 0.08, 0.50, 0.72));
         Color infoAccent = FromHsl(endHue, Math.Clamp(s * 0.85, 0.35, 0.82), isLight ? 0.38 : 0.74);
 
+        map["accent"] = ThemePalette.ToHex(accent);
         map["accent_hover"] = ThemePalette.ToHex(accentHover);
         map["grad_start"] = ThemePalette.ToHex(gradStart);
         map["grad_mid"] = ThemePalette.ToHex(accent);
@@ -84,10 +183,54 @@ public static class ColorHarmonyEngine
         map["slider_handle_hover"] = ThemePalette.ToHex(ThemePalette.Lighten(isLight ? accent : gradEnd, 0.20));
         map["cyan"] = ThemePalette.ToHex(infoAccent);
 
-        // Gently tint borders toward the accent hue so panels feel unified.
-        double borderSat = Math.Clamp(s * 0.32, 0.08, 0.28);
-        map["border"] = ThemePalette.ToHex(FromHsl(h, borderSat, isLight ? 0.82 : 0.19));
-        map["border_light"] = ThemePalette.ToHex(FromHsl(h, borderSat, isLight ? 0.70 : 0.28));
+        if (updateBorders)
+        {
+            // Gently tint borders toward the accent hue so panels feel unified.
+            double borderSat = Math.Clamp(s * 0.32, 0.08, 0.28);
+            map["border"] = ThemePalette.ToHex(FromHsl(h, borderSat, isLight ? 0.82 : 0.19));
+            map["border_light"] = ThemePalette.ToHex(FromHsl(h, borderSat, isLight ? 0.70 : 0.28));
+        }
+    }
+
+    private static void TintSurfacesTowardHue(
+        Dictionary<string, string> map,
+        double hue,
+        double sourceSat,
+        bool isLight)
+    {
+        if (sourceSat < 0.08)
+        {
+            return;
+        }
+
+        double tintSat = Math.Clamp(sourceSat * 0.24, 0.08, 0.22);
+        (string Key, double DefaultL, double MinL, double MaxL)[] surfaces = isLight
+            ? [
+                ("bg", 0.92, 0.86, 0.95),
+                ("sidebar", 0.875, 0.815, 0.905),
+                ("card", 0.96, 0.895, 0.975),
+                ("card_hover", 0.905, 0.845, 0.945),
+                ("input_bg", 0.90, 0.84, 0.94),
+            ]
+            : [
+                ("bg", 0.068, 0.04, 0.14),
+                ("sidebar", 0.043, 0.025, 0.115),
+                ("card", 0.106, 0.06, 0.20),
+                ("card_hover", 0.145, 0.095, 0.24),
+                ("input_bg", 0.058, 0.035, 0.13),
+            ];
+
+        foreach ((string key, double defaultL, double minL, double maxL) in surfaces)
+        {
+            double targetL = defaultL;
+            if (map.TryGetValue(key, out string? existing) && ThemePalette.TryParseHex(existing, out Color cur))
+            {
+                (_, _, double curL) = ToHsl(cur);
+                targetL = Math.Clamp(curL, minL, maxL);
+            }
+
+            map[key] = ThemePalette.ToHex(FromHsl(hue, tintSat, targetL));
+        }
     }
 
     private static void HarmonizeFromBackground(Dictionary<string, string> map, Color bg, bool isLight)
@@ -119,6 +262,14 @@ public static class ColorHarmonyEngine
         map["text"] = ThemePalette.ToHex(text);
         map["text_dim"] = ThemePalette.ToHex(textDim);
         map["text_muted"] = ThemePalette.ToHex(textMuted);
+
+        if (s >= 0.08)
+        {
+            double accentSat = Math.Clamp(Math.Max(s * 1.85, 0.56), 0.52, 0.86);
+            double accentL = isLight ? 0.44 : 0.58;
+            Color derivedAccent = FromHsl(h, accentSat, accentL);
+            HarmonizeButtonAndAccentTokens(map, derivedAccent, isLight, updateBorders: false);
+        }
     }
 
     private static void HarmonizeFromCard(Dictionary<string, string> map, Color card, bool isLight)
@@ -126,12 +277,23 @@ public static class ColorHarmonyEngine
         (double h, double s, double l) = ToHsl(card);
         double tintSat = Math.Clamp(s, 0.0, 0.36);
         double cardL = isLight ? Math.Clamp(l, 0.88, 0.975) : Math.Clamp(l, 0.06, 0.20);
+        double baseL = isLight ? Math.Clamp(cardL - 0.035, 0.86, 0.95) : Math.Clamp(cardL - 0.038, 0.04, 0.14);
 
+        map["bg"] = ThemePalette.ToHex(FromHsl(h, tintSat, baseL));
+        map["sidebar"] = ThemePalette.ToHex(FromHsl(h, tintSat, isLight ? baseL - 0.045 : Math.Max(0.025, baseL - 0.025)));
         map["card"] = ThemePalette.ToHex(FromHsl(h, tintSat, cardL));
         map["card_hover"] = ThemePalette.ToHex(FromHsl(h, tintSat, isLight ? cardL - 0.04 : cardL + 0.04));
         map["input_bg"] = ThemePalette.ToHex(FromHsl(h, tintSat, isLight ? cardL - 0.035 : Math.Max(0.035, cardL - 0.03)));
         map["border"] = ThemePalette.ToHex(FromHsl(h, Math.Clamp(tintSat + 0.06, 0.08, 0.34), isLight ? cardL - 0.13 : cardL + 0.08));
         map["border_light"] = ThemePalette.ToHex(FromHsl(h, Math.Clamp(tintSat + 0.08, 0.10, 0.38), isLight ? cardL - 0.22 : cardL + 0.16));
+
+        if (s >= 0.08)
+        {
+            double accentSat = Math.Clamp(Math.Max(s * 1.85, 0.56), 0.52, 0.86);
+            double accentL = isLight ? 0.44 : 0.58;
+            Color derivedAccent = FromHsl(h, accentSat, accentL);
+            HarmonizeButtonAndAccentTokens(map, derivedAccent, isLight, updateBorders: false);
+        }
     }
 
     private static void HarmonizeFromText(Dictionary<string, string> map, Color text)
@@ -142,33 +304,62 @@ public static class ColorHarmonyEngine
         map["text_muted"] = ThemePalette.ToHex(FromHsl(h, s * 0.70, darkText ? Math.Min(0.58, l + 0.36) : Math.Max(0.40, l - 0.44)));
     }
 
-    private static void HarmonizeFromGradientEndpoint(Dictionary<string, string> map, bool isLight)
+    private static void HarmonizeFromGradientStop(Dictionary<string, string> map, Color stopColor, bool isStart, bool isLight)
     {
-        if (!map.TryGetValue("grad_start", out string? rawStart) || !ThemePalette.TryParseHex(rawStart, out Color start))
+        (double h, double s, double l) = ToHsl(stopColor);
+        double gradSat = Math.Clamp(Math.Max(s, 0.45), 0.38, 0.92);
+
+        double midHue;
+        Color gradStart;
+        Color gradMid;
+        Color gradEnd;
+        double infoHue;
+
+        if (isStart)
         {
-            return;
+            midHue = NormalizeHue(h + 22.0);
+            double endHue = NormalizeHue(h + 48.0);
+            infoHue = endHue;
+            gradStart = stopColor;
+            gradMid = FromHsl(midHue, gradSat, isLight ? Math.Clamp(l + 0.05, 0.34, 0.54) : Math.Clamp(l + 0.04, 0.46, 0.66));
+            gradEnd = FromHsl(endHue, gradSat, isLight ? Math.Clamp(l + 0.11, 0.38, 0.60) : Math.Clamp(l + 0.10, 0.52, 0.74));
+        }
+        else
+        {
+            midHue = NormalizeHue(h - 22.0);
+            double startHue = NormalizeHue(h - 48.0);
+            infoHue = h;
+            gradEnd = stopColor;
+            gradMid = FromHsl(midHue, gradSat, isLight ? Math.Clamp(l - 0.05, 0.32, 0.52) : Math.Clamp(l - 0.06, 0.44, 0.64));
+            gradStart = FromHsl(startHue, gradSat, isLight ? Math.Clamp(l - 0.11, 0.28, 0.48) : Math.Clamp(l - 0.10, 0.40, 0.60));
         }
 
-        if (!map.TryGetValue("grad_end", out string? rawEnd) || !ThemePalette.TryParseHex(rawEnd, out Color end))
-        {
-            return;
-        }
+        Color handle = isLight ? gradMid : gradEnd;
+        map["grad_start"] = ThemePalette.ToHex(gradStart);
+        map["grad_mid"] = ThemePalette.ToHex(gradMid);
+        map["grad_end"] = ThemePalette.ToHex(gradEnd);
+        map["accent"] = ThemePalette.ToHex(gradMid);
+        map["accent_hover"] = ThemePalette.ToHex(DeriveHoverAccent(gradMid, isLight));
+        map["slider_handle"] = ThemePalette.ToHex(handle);
+        map["slider_handle_hover"] = ThemePalette.ToHex(ThemePalette.Lighten(handle, 0.20));
+        map["cyan"] = ThemePalette.ToHex(FromHsl(infoHue, Math.Clamp(gradSat * 0.85, 0.35, 0.82), isLight ? 0.38 : 0.74));
 
+        double borderSat = Math.Clamp(gradSat * 0.32, 0.08, 0.28);
+        map["border"] = ThemePalette.ToHex(FromHsl(midHue, borderSat, isLight ? 0.82 : 0.19));
+        map["border_light"] = ThemePalette.ToHex(FromHsl(midHue, borderSat, isLight ? 0.70 : 0.28));
+
+        TintSurfacesTowardHue(map, midHue, gradSat, isLight);
+    }
+
+    private static Color InterpolateMidpoint(Color start, Color end)
+    {
         (double h1, double s1, double l1) = ToHsl(start);
         (double h2, double s2, double l2) = ToHsl(end);
 
         // Shortest-arc circular hue interpolation avoids muddy center stops across red/violet wraps.
         double diff = ((h2 - h1 + 540.0) % 360.0) - 180.0;
         double midH = NormalizeHue(h1 + diff * 0.5);
-        double midS = (s1 + s2) * 0.5;
-        double midL = (l1 + l2) * 0.5;
-
-        Color mid = FromHsl(midH, midS, midL);
-        map["grad_mid"] = ThemePalette.ToHex(mid);
-        map["accent"] = ThemePalette.ToHex(mid);
-        map["accent_hover"] = ThemePalette.ToHex(DeriveHoverAccent(mid, isLight));
-        map["slider_handle"] = ThemePalette.ToHex(isLight ? mid : end);
-        map["slider_handle_hover"] = ThemePalette.ToHex(ThemePalette.Lighten(isLight ? mid : end, 0.20));
+        return FromHsl(midH, (s1 + s2) * 0.5, (l1 + l2) * 0.5);
     }
 
     private static Color DeriveHoverAccent(Color accent, bool isLight)
