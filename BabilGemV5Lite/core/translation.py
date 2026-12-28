@@ -87,7 +87,7 @@ import queue
 _node_stdout_queue = queue.Queue()
 _node_reader_thread = None
 
-def _node_stdout_worker(proc, q):
+def _node_stdout_worker(proc, q, on_exit=None):
     try:
         while proc and proc.stdout:
             line = proc.stdout.readline()
@@ -96,6 +96,12 @@ def _node_stdout_worker(proc, q):
             q.put(line)
     except Exception:
         pass
+    finally:
+        if on_exit is not None:
+            try:
+                on_exit(proc)
+            except Exception:
+                pass
 
 def _read_node_line(timeout=6.0):
     try:
@@ -386,6 +392,7 @@ class BrowserService:
                 return
             if self.starting:
                 return
+            self.ready = False
             self.starting = True
             _sync_global_flags()
 
@@ -573,7 +580,7 @@ class BrowserService:
 
             self.reader_thread = threading.Thread(
                 target=_node_stdout_worker,
-                args=(self.node_proc, self.stdout_queue),
+                args=(self.node_proc, self.stdout_queue, self._on_node_exit),
                 daemon=True
             )
             self.reader_thread.start()
@@ -681,6 +688,12 @@ class BrowserService:
                 log_sys(f"[ERROR] [{self.name}:BrowserJS] Translation error: {e}")
                 return translate_fast_api(text, src_lang=src_lang, target_lang=target_lang)
 
+    def _on_node_exit(self, proc):
+        # Only transition ready -> stopped here so startup failures keep was_starting intact.
+        if self.node_proc is proc and self.ready:
+            self.ready = False
+            _sync_global_flags()
+
     def stop(self, force=False, scan_orphans=True):
         self.ready = False
         self.starting = False
@@ -741,27 +754,69 @@ class BrowserService:
 browser_service_s1 = BrowserService("S1", port=9222, profile_folder="BabelChrome")
 browser_service_s2 = BrowserService("S2", port=9223, profile_folder="BabelChrome_S2")
 
+_last_emitted_browser_status = None
+_browser_status_notify_lock = threading.Lock()
+
+
+def _notify_browser_status_changed():
+    """Emit telemetry when effective S1/S2 browser service flags change."""
+    global _last_emitted_browser_status
+    shutdown_ev = getattr(state, "shutdown_event", None)
+    if shutdown_ev is not None and shutdown_ev.is_set():
+        return
+    status = get_browser_service_status()
+    sig = (
+        status["s1_ready"],
+        status["s1_starting"],
+        status["s2_ready"],
+        status["s2_starting"],
+    )
+    with _browser_status_notify_lock:
+        if sig == _last_emitted_browser_status:
+            return
+        _last_emitted_browser_status = sig
+
+    app_inst = getattr(state, "app_instance", None)
+    if app_inst is None:
+        return
+    if hasattr(app_inst, "emit_telemetry"):
+        try:
+            app_inst.emit_telemetry(force=True)
+        except Exception:
+            pass
+        return
+    ui_q = getattr(state, "ui_queue", None)
+    if ui_q is not None and hasattr(app_inst, "refresh_dashboard"):
+        try:
+            ui_q.put(app_inst.refresh_dashboard)
+        except Exception:
+            pass
+
+
 def _sync_global_flags():
     global google_proc, chrome_proc, google_ready, google_starting, running_chrome_mode, _node_stdout_queue
-    google_ready = browser_service_s1.ready or browser_service_s2.ready
+    google_ready = browser_service_s1.is_running() or browser_service_s2.is_running()
     google_starting = browser_service_s1.starting or browser_service_s2.starting
     running_chrome_mode = browser_service_s1.running_engine or browser_service_s2.running_engine
     google_proc = browser_service_s1.node_proc if browser_service_s1.node_proc else browser_service_s2.node_proc
     chrome_proc = browser_service_s1.chrome_proc if browser_service_s1.chrome_proc else browser_service_s2.chrome_proc
     _node_stdout_queue = browser_service_s1.stdout_queue
+    _notify_browser_status_changed()
 
 
 def get_browser_service_status():
     """Return readiness and running engine metadata for S1/S2 browser services."""
+    s1_ready = bool(browser_service_s1.is_running())
+    s2_ready = bool(browser_service_s2.is_running())
     return {
-        "s1_ready": bool(browser_service_s1.ready),
+        "s1_ready": s1_ready,
         "s1_starting": bool(browser_service_s1.starting),
         "s1_engine": browser_service_s1.running_engine,
-        "s2_ready": bool(browser_service_s2.ready),
+        "s2_ready": s2_ready,
         "s2_starting": bool(browser_service_s2.starting),
         "s2_engine": browser_service_s2.running_engine,
-        "google_ready": bool(google_ready),
-        "google_starting": bool(google_starting),
+        "google_ready": bool(s1_ready or s2_ready),
+        "google_starting": bool(browser_service_s1.starting or browser_service_s2.starting),
     }
 
 def terminate_babil_browser_services():

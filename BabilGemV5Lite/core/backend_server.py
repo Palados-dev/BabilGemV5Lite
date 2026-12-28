@@ -536,7 +536,17 @@ class BackendServer:
     def _apply_patch_side_effects(self, applied):
         keys = set(applied.keys())
 
-        if keys & {"translation_engine", "lunahook_stage1_engine"}:
+        engine_keys = {
+            "translation_engine",
+            "lunahook_stage1_engine",
+            "lunahook_stage2_engine",
+            "lunahook_dual_translate_enabled",
+        }
+        local_model_switched = (
+            "local_active_model" in keys
+            and getattr(state, "translation_engine", "") == "local_llm"
+        )
+        if (keys & engine_keys) or local_model_switched:
             if "translation_engine" in keys and "lunahook_stage1_engine" not in keys:
                 state.lunahook_stage1_engine = state.translation_engine
             elif "lunahook_stage1_engine" in keys and "translation_engine" not in keys:
@@ -551,14 +561,30 @@ class BackendServer:
                 import core.translation as trans_mod
                 trans_mod.stop_google()
                 unload_local_llm_if_unused(notify_ui=True, async_unload=True)
-                eng = getattr(state, "translation_engine", "google_api")
-                if eng in ("google", "yandex_chrome") and trans_mod.is_chrome_needed():
+                if trans_mod.is_chrome_needed():
                     threading.Thread(target=trans_mod.start_google, daemon=True).start()
-                elif is_local_engine_code(eng) and getattr(state, "auto_load_local_model", False):
-                    m_name = eng[len("local_"):] if eng.startswith("local_") else getattr(state, "local_active_model", "")
+
+                target_local_eng = None
+                eng = getattr(state, "translation_engine", "google_api")
+                if is_local_engine_code(eng):
+                    target_local_eng = eng
+                elif getattr(state, "lunahook_dual_translate_enabled", False):
+                    s2_eng = getattr(state, "lunahook_stage2_engine", "")
+                    if is_local_engine_code(s2_eng):
+                        target_local_eng = s2_eng
+
+                if target_local_eng:
+                    m_name = (
+                        target_local_eng[len("local_"):]
+                        if target_local_eng.startswith("local_")
+                        else getattr(state, "local_active_model", "")
+                    )
                     if m_name:
                         state.local_active_model = m_name
-                        threading.Thread(target=lambda m=m_name: get_local_engine().load_model(m), daemon=True).start()
+                        threading.Thread(
+                            target=lambda m=m_name: get_local_engine().load_model(m),
+                            daemon=True,
+                        ).start()
             except Exception:
                 pass
 

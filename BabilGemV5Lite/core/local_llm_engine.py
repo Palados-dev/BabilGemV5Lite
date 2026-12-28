@@ -41,6 +41,32 @@ LANG_MAP_ZH = {
 }
 
 
+def _notify_vram_status_changed():
+    """Push updated local VRAM telemetry to the active UI proxy or legacy queue."""
+    shutdown_ev = getattr(state, "shutdown_event", None)
+    if shutdown_ev is not None and shutdown_ev.is_set():
+        return
+    app_inst = getattr(state, "app_instance", None)
+    if app_inst is None:
+        return
+    if hasattr(app_inst, "emit_telemetry"):
+        try:
+            app_inst.emit_telemetry(force=True)
+        except Exception:
+            pass
+        return
+    ui_q = getattr(state, "ui_queue", None)
+    if ui_q is None:
+        return
+    try:
+        if hasattr(app_inst, "_update_vram_status_ui"):
+            ui_q.put(app_inst._update_vram_status_ui)
+        if hasattr(app_inst, "refresh_dashboard"):
+            ui_q.put(app_inst.refresh_dashboard)
+    except Exception:
+        pass
+
+
 def _has_numbered_bracket_tags(text: str) -> bool:
     """Returns True only when text contains numbered bracket block tags like [1], [2]."""
     return bool(re.search(r"(?:^|\n)\[\d+\]\s+\S", text or ""))
@@ -260,6 +286,7 @@ class LocalLLMEngine:
             if not model_path or not os.path.isfile(model_path):
                 log_sys(f"[ERROR] [LocalLLM] Model file not found: {model_name_or_path or getattr(state, 'local_active_model', '')}")
                 state.local_vram_status = "error"
+                _notify_vram_status_changed()
                 return False
 
             base_name = os.path.basename(model_path)
@@ -272,6 +299,7 @@ class LocalLLMEngine:
                 self._extra_eog_tokens = set(entry["eog_tokens"])
                 state.local_vram_status = "loaded"
                 state.local_loaded_model_name = entry["name"]
+                _notify_vram_status_changed()
                 return True
 
             # Always keep at most 1 local model in VRAM; release old model completely before loading a new one
@@ -296,6 +324,7 @@ class LocalLLMEngine:
             llama_mod = get_llama_cpp()
             if llama_mod is None:
                 state.local_vram_status = "error"
+                _notify_vram_status_changed()
                 return False
 
             layers = n_gpu_layers if n_gpu_layers is not None else getattr(state, "local_gpu_layers", -1)
@@ -306,6 +335,7 @@ class LocalLLMEngine:
                 f"(Layers: {layers_info}, n_ctx={n_ctx}, flash_attn={use_fa})..."
             )
             state.local_vram_status = "loading"
+            _notify_vram_status_changed()
 
             check_and_repair_gguf_eos(model_path)
             llama_kwargs = {
@@ -347,6 +377,7 @@ class LocalLLMEngine:
             if new_model is None:
                 log_sys(f"[ERROR] [LocalLLM] Failed to load model {base_name}: {last_err}")
                 state.local_vram_status = "error"
+                _notify_vram_status_changed()
                 return False
 
             eog_tokens = set()
@@ -368,6 +399,7 @@ class LocalLLMEngine:
             state.local_vram_status = "loaded"
             state.local_loaded_model_name = base_name
             state.local_active_model = base_name
+            _notify_vram_status_changed()
             elapsed = time.time() - t0
             log_sys(f"[SUCCESS] [LocalLLM] {base_name} successfully loaded ({elapsed:.2f}s, {len(self._loaded_models)}/{self._max_loaded_models} slots).")
             return True
@@ -414,6 +446,8 @@ class LocalLLMEngine:
         else:
             state.local_vram_status = "unloaded"
             state.local_loaded_model_name = ""
+        if run_gc:
+            _notify_vram_status_changed()
 
     def unload_model(self):
         """
@@ -992,7 +1026,7 @@ def unload_local_llm_if_unused(notify_ui: bool = True, async_unload: bool = Fals
 
     engine = get_local_engine()
     is_loaded = engine.is_model_loaded() or bool(getattr(engine, "_loaded_models", None))
-    if not is_loaded and getattr(state, "local_vram_status", "unloaded") != "loaded":
+    if not is_loaded and getattr(state, "local_vram_status", "unloaded") not in ("loaded", "loading"):
         return False
 
     def _do_unload():
