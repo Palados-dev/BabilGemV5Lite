@@ -40,6 +40,40 @@ VALID_SFNT_MAGICS = (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf")
 MIN_FONT_BYTES = 2048
 MIN_MODEL_ONNX_BYTES = 10 * 1024 * 1024
 
+LATIN_TARGET_LANGS = {
+    "tr", "en", "de", "fr", "es", "pt", "it", "pl", "cs", "ro", "hu", "sv", "vi",
+}
+
+UNUSABLE_FONT_TOKENS = (
+    "highlight",
+    "barcode",
+    "redacted",
+    "flow ",
+    "adobe blank",
+    "inline",
+    "outline",
+    "shadow",
+    "collegiate",
+    "mosaic",
+    "signwriting",
+    "icons",
+    "symbols",
+    "emoji",
+    "shade",
+    "yarndings",
+    "wavefont",
+    "linefont",
+    "monoton",
+    "pixels",
+    "blocks",
+    "khitan",
+    "cuneiform",
+    "hieroglyph",
+    "tangut",
+    "nushu",
+    "braille",
+)
+
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
@@ -437,7 +471,8 @@ def get_google_fonts_catalog(force_refresh: bool = False) -> list[dict]:
                 try:
                     with open(CATALOG_CACHE_PATH, "r", encoding="utf-8") as f:
                         cached = json.load(f)
-                    if isinstance(cached, list) and cached:
+                    # Force refresh if an older cache lacks primary_script metadata.
+                    if isinstance(cached, list) and cached and "primary_script" in cached[0]:
                         _cached_catalog = cached
                         return _cached_catalog
                 except Exception:
@@ -459,6 +494,7 @@ def get_google_fonts_catalog(force_refresh: bool = False) -> list[dict]:
                 trimmed.append({
                     "family": family,
                     "category": str(item.get("category", "")).strip(),
+                    "primary_script": str(item.get("primaryScript") or "").strip(),
                     "subsets": [str(s) for s in (item.get("subsets") or []) if s != "menu"],
                     "popularity": int(item.get("popularity") or 99999),
                 })
@@ -880,14 +916,91 @@ def _load_classifier_session():
         return _cached_session, _cached_config, _cached_mapping, _cached_input_name
 
 
-def preprocess_crop(img_bgr: np.ndarray, input_size: int = 320) -> np.ndarray:
-    """Apply CutMax(1024), ResizeWithPad, ImageNet normalization, and CHW batching."""
-    if img_bgr.ndim == 2:
-        rgb = cv2.cvtColor(img_bgr, cv2.COLOR_GRAY2RGB)
-    elif img_bgr.shape[2] == 4:
-        rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGRA2RGB)
+def is_usable_candidate_for_lang(meta: dict | None, target_lang: str | None) -> bool:
+    """Filter out non-Latin-primary, subset-incompatible, and novelty/gimmick fonts."""
+    if not meta or not isinstance(meta, dict):
+        return False
+
+    family_low = str(meta.get("family", "")).strip().lower()
+    if not family_low or any(tok in family_low for tok in UNUSABLE_FONT_TOKENS):
+        return False
+
+    lang = (target_lang or "tr").strip().lower()
+    primary_script = str(meta.get("primary_script") or "").strip().lower()
+    if lang in LATIN_TARGET_LANGS and primary_script and primary_script != "latn":
+        return False
+
+    required_subset = get_required_subset_for_language(lang)
+    subsets = {str(s).lower() for s in (meta.get("subsets") or [])}
+    if required_subset != "latin" and subsets and required_subset not in subsets:
+        return False
+
+    return True
+
+
+def normalize_crop_to_dark_on_white(crop_rgb: np.ndarray) -> np.ndarray:
+    """Normalize light-on-dark or tinted game text crops to crisp dark text on pure white."""
+    if crop_rgb.ndim == 2:
+        gray = crop_rgb
     else:
-        rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+        gray = cv2.cvtColor(crop_rgb, cv2.COLOR_RGB2GRAY)
+
+    border = np.concatenate([gray[0, :], gray[-1, :], gray[:, 0], gray[:, -1]])
+    bg_lum = float(np.median(border))
+
+    if bg_lum < 128.0:
+        inv = 255 - gray
+        lo, hi = np.percentile(inv, [3, 68])
+        denom = max(float(hi - lo), 12.0)
+        stretched = np.clip((inv.astype(np.float32) - float(lo)) * (255.0 / denom), 0, 255).astype(np.uint8)
+    else:
+        lo, hi = np.percentile(gray, [10, 88])
+        denom = max(float(hi - lo), 12.0)
+        stretched = np.clip((gray.astype(np.float32) - float(lo)) * (255.0 / denom), 0, 255).astype(np.uint8)
+
+    return cv2.cvtColor(stretched, cv2.COLOR_GRAY2RGB)
+
+
+def slice_crop_tiles(
+    norm_rgb: np.ndarray,
+    aspect_multipliers: tuple[float, ...] = (5.0, 6.2),
+    tiles_per_scale: int = 3,
+) -> list[np.ndarray]:
+    """Slice wide text lines into overlapping windows so glyphs stay ~50-64px tall at 320px."""
+    h, w = norm_rgb.shape[:2]
+    if h <= 0 or w <= 0:
+        return []
+
+    tiles: list[np.ndarray] = []
+    for mult in aspect_multipliers:
+        chunk_w = max(int(h * 2.5), min(w, int(h * mult)))
+        if w <= int(chunk_w * 1.15):
+            tiles.append(norm_rgb)
+        else:
+            xs = np.linspace(0, w - chunk_w, max(1, tiles_per_scale), dtype=int)
+            for x in xs:
+                tiles.append(norm_rgb[:, int(x):int(x) + chunk_w])
+    return tiles if tiles else [norm_rgb]
+
+
+def preprocess_crop(
+    img_rgb: np.ndarray,
+    input_size: int = 320,
+    normalize_contrast: bool = True,
+    assume_bgr: bool = False,
+) -> np.ndarray:
+    """Prepare an RGB text crop (optionally BGR) into an ImageNet-normalized NCHW float32 tensor."""
+    if img_rgb.ndim == 2:
+        rgb = cv2.cvtColor(img_rgb, cv2.COLOR_GRAY2RGB)
+    elif img_rgb.shape[2] == 4:
+        rgb = cv2.cvtColor(img_rgb, cv2.COLOR_BGRA2RGB if assume_bgr else cv2.COLOR_RGBA2RGB)
+    elif assume_bgr:
+        rgb = cv2.cvtColor(img_rgb, cv2.COLOR_BGR2RGB)
+    else:
+        rgb = img_rgb
+
+    if normalize_contrast:
+        rgb = normalize_crop_to_dark_on_white(rgb)
 
     # CutMax(1024) matching Storia-AI training preprocessing.
     if rgb.shape[0] > 1024:
@@ -898,9 +1011,10 @@ def preprocess_crop(img_bgr: np.ndarray, input_size: int = 320) -> np.ndarray:
     # ResizeWithPad maintaining aspect ratio on white canvas.
     h, w = rgb.shape[:2]
     ratio = float(input_size) / float(max(h, w, 1))
-    new_w = max(1, int(w * ratio))
-    new_h = max(1, int(h * ratio))
-    resized = cv2.resize(rgb, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+    new_w = max(1, int(round(w * ratio)))
+    new_h = max(1, int(round(h * ratio)))
+    interp = cv2.INTER_CUBIC if ratio > 1.0 else cv2.INTER_AREA
+    resized = cv2.resize(rgb, (new_w, new_h), interpolation=interp)
 
     delta_w = input_size - new_w
     delta_h = input_size - new_h
@@ -924,16 +1038,36 @@ def preprocess_crop(img_bgr: np.ndarray, input_size: int = 320) -> np.ndarray:
     return np.expand_dims(arr, axis=0).astype(np.float32)
 
 
-def extract_text_crops(img_bgr: np.ndarray, ocr_boxes, max_crops: int = 5) -> list[np.ndarray]:
-    """Extract up to max_crops largest horizontal text regions for ensemble classification."""
-    if img_bgr is None or img_bgr.size == 0:
-        return []
-    img_h, img_w = img_bgr.shape[:2]
+def _extract_crops_with_script_info(
+    img_rgb: np.ndarray,
+    ocr_boxes,
+    max_crops: int = 4,
+) -> tuple[list[np.ndarray], int, int]:
+    """Extract top text crops while counting Latin vs total alphabetic OCR characters."""
+    if img_rgb is None or img_rgb.size == 0:
+        return [], 0, 0
+    img_h, img_w = img_rgb.shape[:2]
     candidates = []
+    latin_chars = 0
+    total_alpha_chars = 0
 
     if ocr_boxes:
         for item in ocr_boxes:
-            pts = item[0] if isinstance(item, (list, tuple)) and len(item) >= 2 and isinstance(item[0], (list, tuple, np.ndarray)) else item
+            text = ""
+            if isinstance(item, (list, tuple)) and len(item) >= 2 and isinstance(item[0], (list, tuple, np.ndarray)):
+                pts = item[0]
+                if isinstance(item[1], (list, tuple)) and item[1]:
+                    text = str(item[1][0] or "")
+                elif isinstance(item[1], str):
+                    text = item[1]
+            else:
+                pts = item
+
+            box_latin = sum(1 for ch in text if "a" <= ch.lower() <= "z")
+            box_alpha = sum(1 for ch in text if ch.isalpha())
+            latin_chars += box_latin
+            total_alpha_chars += box_alpha
+
             try:
                 xs = [float(p[0]) for p in pts]
                 ys = [float(p[1]) for p in pts]
@@ -946,11 +1080,43 @@ def extract_text_crops(img_bgr: np.ndarray, ocr_boxes, max_crops: int = 5) -> li
             cw = x2 - x1
             ch = y2 - y1
             if cw >= 20 and ch >= 12:
-                candidates.append((cw * ch, x1, y1, x2, y2))
+                candidates.append((box_latin > 0, cw * ch, x1, y1, x2, y2))
 
-    candidates.sort(key=lambda c: c[0], reverse=True)
-    crops = [img_bgr[y1:y2, x1:x2] for (_a, x1, y1, x2, y2) in candidates[:max_crops]]
-    return crops if crops else [img_bgr]
+    # Prefer Latin-bearing boxes when Latin text exists on screen.
+    candidates.sort(key=lambda c: (1 if c[0] else 0, c[1]), reverse=True)
+    crops = [img_rgb[y1:y2, x1:x2] for (_has_lat, _a, x1, y1, x2, y2) in candidates[:max_crops]]
+    return (crops if crops else [img_rgb]), latin_chars, total_alpha_chars
+
+
+def extract_text_crops(img_rgb: np.ndarray, ocr_boxes, max_crops: int = 5) -> list[np.ndarray]:
+    """Extract up to max_crops largest horizontal text regions for ensemble classification."""
+    crops, _latin, _total = _extract_crops_with_script_info(img_rgb, ocr_boxes, max_crops=max_crops)
+    return crops
+
+
+def _classify_non_latin_visual_style(norm_crops: list[np.ndarray]) -> list[str]:
+    """Fallback Google Font candidates for pure non-Latin screens using stroke contrast and density."""
+    if not norm_crops:
+        return ["Noto Sans", "Inter", "Open Sans", "Lato"]
+
+    contrast_ratios = []
+    ink_densities = []
+    for crop in norm_crops:
+        gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY) if crop.ndim == 3 else crop
+        gx = np.abs(cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)).mean()
+        gy = np.abs(cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)).mean()
+        if gy > 1e-3:
+            contrast_ratios.append(gx / gy)
+        ink_densities.append(float((gray < 140).mean()))
+
+    avg_contrast = float(np.mean(contrast_ratios)) if contrast_ratios else 1.0
+    avg_ink = float(np.mean(ink_densities)) if ink_densities else 0.12
+
+    if avg_contrast >= 1.28:
+        return ["Noto Serif", "Lora", "Merriweather", "PT Serif"]
+    if avg_ink >= 0.24:
+        return ["Montserrat", "Plus Jakarta Sans", "Nunito", "Poppins"]
+    return ["Noto Sans", "Inter", "Open Sans", "Lato"]
 
 
 def _split_camel_case(name: str) -> str:
@@ -978,12 +1144,12 @@ def _softmax(logits: np.ndarray) -> np.ndarray:
 
 
 def run_auto_detect_on_capture(
-    img_bgr: np.ndarray,
+    img_rgb: np.ndarray,
     ocr_boxes,
     target: str = "inpaint",
     target_lang: str | None = None,
 ) -> dict:
-    """Run Storia-AI classification, verify target language glyphs, download, and apply font."""
+    """Run Storia-AI classification on normalized tiled RGB crops, verify target glyphs, and apply font."""
     global _busy
     lang = (target_lang or getattr(state, "target_lang", "tr") or "tr").strip().lower()
     norm_target = "box" if str(target).strip().lower() == "box" else "inpaint"
@@ -993,10 +1159,7 @@ def run_auto_detect_on_capture(
 
     try:
         # 1. Ensure classifier weights are available locally (on-demand).
-        missing_model = any(
-            not os.path.isfile(os.path.join(MODEL_DIR, fn)) for fn in MODEL_FILES
-        )
-        if missing_model:
+        if not is_classifier_model_ready():
             _emit("fonts.auto_status", {
                 "phase": "downloading_model",
                 "armed": False,
@@ -1021,63 +1184,73 @@ def run_auto_detect_on_capture(
                 _show_toast(err_msg)
                 return {"ok": False, "reason": "model_download_failed"}
 
-        # 2. Analyze crops with ONNX model.
+        # 2. Extract crops and detect whether screen text is predominantly Latin.
         _emit("fonts.auto_status", {
             "phase": "analyzing",
             "armed": False,
             "target": norm_target,
             "message": tr("msg_font_auto_analyzing"),
         })
-        session, cfg, _mapping, input_name = _load_classifier_session()
-        input_size = int(cfg.get("size") or 320)
-        classnames = list(cfg.get("classnames") or [])
-        if not classnames:
-            raise RuntimeError("Classifier model_config.yaml contains no classnames.")
-
-        crops = extract_text_crops(img_bgr, ocr_boxes, max_crops=5)
+        crops, latin_chars, total_alpha_chars = _extract_crops_with_script_info(img_rgb, ocr_boxes, max_crops=4)
         if not crops:
             raise RuntimeError("No valid text crops available for classification.")
 
-        weighted_probs = np.zeros(len(classnames), dtype=np.float64)
-        total_weight = 0.0
-        for crop in crops:
-            tensor = preprocess_crop(crop, input_size=input_size)
-            with getattr(state, "onnx_lock", threading.Lock()):
-                logits = session.run(None, {input_name: tensor})[0][0]
-            probs = _softmax(np.asarray(logits, dtype=np.float64))
-            weight = float(min(max(crop.shape[1], 1), 600))
-            weighted_probs += probs * weight
-            total_weight += weight
-        if total_weight > 0:
-            weighted_probs /= total_weight
+        norm_crops = [normalize_crop_to_dark_on_white(c) for c in crops]
+        is_pure_non_latin = (
+            total_alpha_chars >= 4
+            and latin_chars < 4
+            and (float(latin_chars) / float(total_alpha_chars)) < 0.20
+        )
 
-        # 3. Collapse variant scores per family and pre-filter using catalog subsets.
-        catalog = get_google_fonts_catalog(force_refresh=False)
-        slug_to_family = {slugify_family(c["family"]): c["family"] for c in catalog}
-        slug_to_subsets = {slugify_family(c["family"]): set(c.get("subsets") or []) for c in catalog}
-        required_subset = get_required_subset_for_language(lang)
+        if is_pure_non_latin:
+            # Storia-AI is trained on English text; fall back to visual stroke-contrast style matching.
+            style_families = _classify_non_latin_visual_style(norm_crops)
+            log_sys(
+                f"[INFO] [Fonts] Non-Latin source detected ({latin_chars}/{total_alpha_chars} Latin chars); "
+                f"using stroke-style candidates: {style_families}"
+            )
+            candidates = [(fam, 0.70 - i * 0.05) for i, fam in enumerate(style_families)]
+        else:
+            session, cfg, _mapping, input_name = _load_classifier_session()
+            input_size = int(cfg.get("size") or 320)
+            classnames = list(cfg.get("classnames") or [])
+            if not classnames:
+                raise RuntimeError("Classifier model_config.yaml contains no classnames.")
 
-        family_scores: dict[str, float] = {}
-        top_indices = np.argsort(weighted_probs)[::-1][:160]
-        for idx in top_indices:
-            cls_name = classnames[int(idx)]
-            prob = float(weighted_probs[int(idx)])
-            family = resolve_family_from_classname(cls_name, slug_to_family)
-            if not family:
-                continue
-            prev = family_scores.get(family, 0.0)
-            if prob > prev:
-                family_scores[family] = prob
+            probs_sum = np.zeros(len(classnames), dtype=np.float64)
+            tile_count = 0
+            for norm_crop in norm_crops:
+                for tile in slice_crop_tiles(norm_crop):
+                    tensor = preprocess_crop(tile, input_size=input_size, normalize_contrast=False, assume_bgr=False)
+                    with getattr(state, "onnx_lock", threading.Lock()):
+                        logits = session.run(None, {input_name: tensor})[0][0]
+                    probs_sum += _softmax(np.asarray(logits, dtype=np.float64))
+                    tile_count += 1
+            if tile_count > 0:
+                probs_sum /= float(tile_count)
 
-        ranked = sorted(family_scores.items(), key=lambda kv: kv[1], reverse=True)
-        filtered_ranked = []
-        for family, score in ranked:
-            slug = slugify_family(family)
-            subsets = slug_to_subsets.get(slug)
-            if subsets and required_subset != "latin" and required_subset not in subsets:
-                continue
-            filtered_ranked.append((family, score))
-        candidates = filtered_ranked[:40] if filtered_ranked else ranked[:40]
+            # 3. Collapse variant scores per family and filter by script, subset, and usability.
+            catalog = get_google_fonts_catalog(force_refresh=False)
+            slug_to_meta = {slugify_family(c["family"]): c for c in catalog}
+            slug_to_family = {k: v["family"] for k, v in slug_to_meta.items()}
+
+            family_scores: dict[str, float] = {}
+            top_indices = np.argsort(probs_sum)[::-1][:400]
+            for idx in top_indices:
+                cls_name = classnames[int(idx)]
+                prob = float(probs_sum[int(idx)])
+                family = resolve_family_from_classname(cls_name, slug_to_family)
+                if not family:
+                    continue
+                meta = slug_to_meta.get(slugify_family(family))
+                if slug_to_meta and not is_usable_candidate_for_lang(meta, lang):
+                    continue
+                prev = family_scores.get(family, 0.0)
+                if prob > prev:
+                    family_scores[family] = prob
+
+            ranked = sorted(family_scores.items(), key=lambda kv: kv[1], reverse=True)
+            candidates = ranked[:40] if ranked else [(fam, 0.5) for fam in _classify_non_latin_visual_style(norm_crops)]
 
         installed_by_slug = {item["slug"]: item for item in list_installed_google_fonts()}
 
