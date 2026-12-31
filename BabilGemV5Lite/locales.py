@@ -1008,6 +1008,18 @@ STRINGS = {
         "box_overlay_btn_preview": "👁  Önizleme Göster / Gizle",
         "box_overlay_btn_reset": "🔄  Konumu Sıfırla",
         "card_livesub_box_overlay": "BoxTranslate Şerit Kontrolü",
+        # Auto Font Detection
+        "msg_font_auto_armed": "Oto font tespiti hazır: Hedef ekrana geçip çeviri tuşuna basın.",
+        "msg_font_auto_cancelled": "Oto font tespiti iptal edildi.",
+        "msg_font_auto_capturing": "Ekran yakalandı, yazı tipi analiz ediliyor...",
+        "msg_font_auto_downloading_model": "Font tespit modeli indiriliyor (%{pct})...",
+        "msg_font_auto_analyzing": "En yakın Google Font eşleştiriliyor...",
+        "msg_font_auto_downloading_font": "Google Font indiriliyor ve doğrulanıyor: {font}...",
+        "msg_font_auto_found": "Font bulundu ve uygulandı: {font} (%{pct})",
+        "msg_font_auto_failed": "Uyumlu bir Google Font bulunamadı veya indirilemedi.",
+        "msg_font_auto_no_region": "Oto font tespiti için önce bir tarama bölgesi seçin.",
+        "msg_font_auto_model_ready": "Font tespit modeli hazır.",
+        "msg_font_auto_model_download_failed": "Font tespit modeli indirilemedi.",
     },
     
     "en": {
@@ -2017,6 +2029,18 @@ STRINGS = {
         "box_overlay_btn_preview": "👁  Show / Hide Preview",
         "box_overlay_btn_reset": "🔄  Reset Position",
         "card_livesub_box_overlay": "BoxTranslate Strip Controls",
+        # Auto Font Detection
+        "msg_font_auto_armed": "Auto font detection ready: Switch to the target screen and press your translate hotkey.",
+        "msg_font_auto_cancelled": "Auto font detection cancelled.",
+        "msg_font_auto_capturing": "Screen captured, analyzing font...",
+        "msg_font_auto_downloading_model": "Downloading font classifier model ({pct}%)...",
+        "msg_font_auto_analyzing": "Matching the closest Google Font...",
+        "msg_font_auto_downloading_font": "Downloading and verifying Google Font: {font}...",
+        "msg_font_auto_found": "Font detected and applied: {font} ({pct}%)",
+        "msg_font_auto_failed": "Could not find or download a compatible Google Font.",
+        "msg_font_auto_no_region": "Select a capture region first before running auto font detection.",
+        "msg_font_auto_model_ready": "Font classifier model is ready.",
+        "msg_font_auto_model_download_failed": "Failed to download font classifier model.",
     }
 }
 
