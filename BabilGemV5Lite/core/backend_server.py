@@ -77,6 +77,10 @@ class BackendServer:
         "upscale.toggle_scale",
         "upscale.toggle_borderless",
         "screenshot.take",
+        "fonts.catalog",
+        "fonts.download_google",
+        "fonts.delete_google",
+        "fonts.model_download",
     }
 
     def __init__(
@@ -177,6 +181,9 @@ class BackendServer:
             {"purpose": str(purpose), "target_id": str(target_id)},
         )
         self.ui_queue_consumer.start()
+
+        from core import font_classify_service
+        font_classify_service.set_event_emitter(self._on_font_service_event)
 
         if self._start_workers:
             self.emit("boot.progress", {"stage": "starting_workers", "percent": 75, "detail": "Hotkeys & Pipeline"})
@@ -487,6 +494,14 @@ class BackendServer:
             "screenshot.take": self._cmd_screenshot_take,
             "logs.clear": self._cmd_logs_clear,
             "history.get": self._cmd_history_get,
+            "fonts.list_google_installed": self._cmd_fonts_list_google_installed,
+            "fonts.catalog": self._cmd_fonts_catalog,
+            "fonts.download_google": self._cmd_fonts_download_google,
+            "fonts.delete_google": self._cmd_fonts_delete_google,
+            "fonts.auto_arm": self._cmd_fonts_auto_arm,
+            "fonts.auto_cancel": self._cmd_fonts_auto_cancel,
+            "fonts.model_status": self._cmd_fonts_model_status,
+            "fonts.model_download": self._cmd_fonts_model_download,
         }.get(cmd)
 
         if handler is None:
@@ -1365,6 +1380,54 @@ class BackendServer:
             state.trans_counter = 0
         self.app_proxy.emit_telemetry(force=True)
         return {"cleared": channel}
+
+    def _on_font_service_event(self, event_name, payload):
+        if event_name == "fonts.config_changed":
+            self.bus.emit("config.synced", config.build_config_dict())
+            return
+        self.emit(event_name, payload)
+
+    def _cmd_fonts_list_google_installed(self, _params):
+        from core import font_classify_service
+        return {"fonts": font_classify_service.list_installed_google_fonts()}
+
+    def _cmd_fonts_catalog(self, params):
+        from core import font_classify_service
+        force = bool(params.get("force_refresh", False))
+        return {"catalog": font_classify_service.get_google_fonts_catalog(force_refresh=force)}
+
+    def _cmd_fonts_download_google(self, params):
+        from core import font_classify_service
+        family = str(params.get("family", "") or "").strip()
+        source = str(params.get("source", "manual") or "manual").strip().lower()
+        verify_lang = params.get("verify_lang")
+        return font_classify_service.download_google_font(
+            family,
+            source=source,
+            verify_lang=str(verify_lang).strip() if verify_lang else None,
+        )
+
+    def _cmd_fonts_delete_google(self, params):
+        from core import font_classify_service
+        family = str(params.get("family", "") or "").strip()
+        return font_classify_service.delete_google_font(family)
+
+    def _cmd_fonts_auto_arm(self, params):
+        from core import font_classify_service
+        target = str(params.get("target", "inpaint") or "inpaint").strip().lower()
+        return font_classify_service.arm_auto_detect(target=target)
+
+    def _cmd_fonts_auto_cancel(self, _params):
+        from core import font_classify_service
+        return font_classify_service.cancel_auto_detect()
+
+    def _cmd_fonts_model_status(self, _params):
+        from core import font_classify_service
+        return font_classify_service.get_classifier_model_status()
+
+    def _cmd_fonts_model_download(self, _params):
+        from core import font_classify_service
+        return font_classify_service.download_classifier_model_with_progress()
 
     def _cmd_history_get(self, params):
         channel = str(params.get("channel", "trans")).lower()

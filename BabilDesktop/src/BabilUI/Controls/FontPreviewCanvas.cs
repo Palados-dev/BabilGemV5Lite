@@ -142,7 +142,7 @@ public class FontPreviewCanvas : FrameworkElement
             ? "Segoe UI"
             : PreviewFontFamily;
         var typeface = new Typeface(
-            new FontFamily(famName),
+            PortableFontLoader.ResolveFontFamily(famName),
             FontStyles.Normal,
             IsBold ? FontWeights.Bold : FontWeights.Normal,
             FontStretches.Normal);

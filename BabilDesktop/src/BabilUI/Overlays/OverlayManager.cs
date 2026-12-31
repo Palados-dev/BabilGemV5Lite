@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
@@ -65,6 +66,8 @@ public sealed class OverlayManager : IDisposable
         BoxState.StateChanged += OnBoxStateChanged;
         BoxState.GeometryChanged += OnBoxGeometryChanged;
         BoxState.BacklogSelected += OnBoxBacklogSelected;
+        _store.ConfigSynced += OnStoreConfigSynced;
+        _store.PropertyChanged += OnStorePropertyChanged;
 
         if (_host is not null)
         {
@@ -107,6 +110,7 @@ public sealed class OverlayManager : IDisposable
 
         AllWdaVerified = toastWda && boxWda && inpaintWda;
         _initialized = true;
+        SyncFontPickerMetadata();
         return AllWdaVerified;
     }
 
@@ -598,6 +602,41 @@ public sealed class OverlayManager : IDisposable
         }
     }
 
+    private void OnStoreConfigSynced(object? sender, EventArgs e) => SyncFontPickerMetadata();
+
+    private void OnStorePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(AppStateStore.FavoriteFonts) or nameof(AppStateStore.TargetLang) or nameof(AppStateStore.InstalledGoogleFonts))
+        {
+            SyncFontPickerMetadata();
+        }
+    }
+
+    private void SyncFontPickerMetadata()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        void Update()
+        {
+            if (!_disposed)
+            {
+                BoxControlBarWindow.FontWindow.UpdateFontMetadata(_store.FavoriteFonts, _store.TargetLang, _store.InstalledGoogleFonts);
+            }
+        }
+
+        if (_dispatcher.CheckAccess())
+        {
+            Update();
+        }
+        else if (!_dispatcher.HasShutdownStarted)
+        {
+            _dispatcher.BeginInvoke(Update);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -610,6 +649,8 @@ public sealed class OverlayManager : IDisposable
         BoxState.StateChanged -= OnBoxStateChanged;
         BoxState.GeometryChanged -= OnBoxGeometryChanged;
         BoxState.BacklogSelected -= OnBoxBacklogSelected;
+        _store.ConfigSynced -= OnStoreConfigSynced;
+        _store.PropertyChanged -= OnStorePropertyChanged;
 
         if (_host is not null)
         {

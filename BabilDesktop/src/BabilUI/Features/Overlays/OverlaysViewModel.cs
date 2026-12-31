@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Windows.Media;
 using BabilDesktop.Shared.Ipc;
 using BabilDesktop.Shared.Mvvm;
+using BabilUI.Controls;
 using BabilUI.Features.Navigation;
 using BabilUI.Localization;
 using BabilUI.Overlays;
@@ -79,6 +80,8 @@ public sealed class OverlaysViewModel : ObservableObject, IDisposable
         SelectRegionCommand = new AsyncRelayCommand(SelectRegionAsync);
         ToggleFavoriteFontCommand = new RelayCommand(() => ToggleFavoriteFontFor(TextFontFamily));
         ToggleFavoriteBoxFontCommand = new RelayCommand(() => ToggleFavoriteFontFor(BoxOverlayFontFamily));
+        ToggleAutoFontCommand = new AsyncRelayCommand(() => ToggleAutoFontAsync("inpaint"));
+        ToggleBoxAutoFontCommand = new AsyncRelayCommand(() => ToggleAutoFontAsync("box"));
         ToggleBoxPreviewCommand = new AsyncRelayCommand(ToggleBoxPreviewAsync);
         ResetBoxGeometryCommand = new AsyncRelayCommand(ResetBoxGeometryAsync);
 
@@ -91,13 +94,15 @@ public sealed class OverlaysViewModel : ObservableObject, IDisposable
 
     public WorkspaceNavItem NavItem { get; }
     public AppStateStore Store { get; }
+    public BackendProcessHost? BackendHost => _host;
 
     public ObservableCollection<SelectOption> OcrTierOptions { get; } = [];
     public ObservableCollection<SelectOption> PlacementModeOptions { get; } = [];
     public ObservableCollection<SelectOption> BoxLayoutModeOptions { get; } = [];
     public ObservableCollection<SelectOption> BoxVisibilityOptions { get; } = [];
     public ObservableCollection<SelectOption> BoxTextAlignOptions { get; } = [];
-    public ObservableCollection<string> FontOptions { get; } = [];
+    public ObservableCollection<FontOptionItem> FontOptions { get; } = [];
+    public ObservableCollection<FontOptionItem> BoxFontOptions { get; } = [];
     public ObservableCollection<string> PreviewBackdropTitles { get; } = [];
 
     public AsyncRelayCommand TranslateNowCommand { get; }
@@ -105,8 +110,26 @@ public sealed class OverlaysViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand SelectRegionCommand { get; }
     public RelayCommand ToggleFavoriteFontCommand { get; }
     public RelayCommand ToggleFavoriteBoxFontCommand { get; }
+    public AsyncRelayCommand ToggleAutoFontCommand { get; }
+    public AsyncRelayCommand ToggleBoxAutoFontCommand { get; }
     public AsyncRelayCommand ToggleBoxPreviewCommand { get; }
     public AsyncRelayCommand ResetBoxGeometryCommand { get; }
+
+    public bool IsInpaintAutoFontArmed =>
+        Store.IsAutoFontArmed && string.Equals(Store.AutoFontArmedTarget, "inpaint", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsBoxAutoFontArmed =>
+        Store.IsAutoFontArmed && string.Equals(Store.AutoFontArmedTarget, "box", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsAutoFontBusy => Store.IsAutoFontBusy;
+    public string AutoFontStatusText => Store.AutoFontStatusText;
+    public bool HasAutoFontStatus => !string.IsNullOrWhiteSpace(Store.AutoFontStatusText);
+
+    public string InpaintAutoFontButtonText =>
+        IsInpaintAutoFontArmed ? Loc.Instance["btn_font_auto_cancel"] : Loc.Instance["btn_font_auto"];
+
+    public string BoxAutoFontButtonText =>
+        IsBoxAutoFontArmed ? Loc.Instance["btn_font_auto_cancel"] : Loc.Instance["btn_font_auto"];
 
     public string OcrModelTier
     {
@@ -816,37 +839,30 @@ public sealed class OverlaysViewModel : ObservableObject, IDisposable
             .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var ordered = new List<string> { "Default" };
-        var seen = new HashSet<string>(ordered, StringComparer.OrdinalIgnoreCase);
-
-        foreach (string fav in Store.FavoriteFonts)
-        {
-            if (seen.Add(fav))
-            {
-                ordered.Add(fav);
-            }
-        }
-
-        foreach (string rec in TranslationLanguageCatalog.GetRecommendedFontsForLanguage(Store.TargetLang))
-        {
-            if (_cachedSystemFontNames.Contains(rec, StringComparer.OrdinalIgnoreCase) && seen.Add(rec))
-            {
-                ordered.Add(rec);
-            }
-        }
-
-        foreach (string sysFont in _cachedSystemFontNames)
-        {
-            if (seen.Add(sysFont))
-            {
-                ordered.Add(sysFont);
-            }
-        }
+        List<FontOptionItem> inpaintItems = FontSearchRanker.BuildCatalog(
+            _cachedSystemFontNames,
+            Store.FavoriteFonts,
+            Store.TargetLang,
+            includeDefault: true,
+            googleFonts: Store.InstalledGoogleFonts);
 
         FontOptions.Clear();
-        foreach (string f in ordered)
+        foreach (FontOptionItem item in inpaintItems)
         {
-            FontOptions.Add(f);
+            FontOptions.Add(item);
+        }
+
+        List<FontOptionItem> boxItems = FontSearchRanker.BuildCatalog(
+            _cachedSystemFontNames,
+            Store.FavoriteFonts,
+            Store.TargetLang,
+            includeDefault: false,
+            googleFonts: Store.InstalledGoogleFonts);
+
+        BoxFontOptions.Clear();
+        foreach (FontOptionItem item in boxItems)
+        {
+            BoxFontOptions.Add(item);
         }
     }
 
@@ -913,6 +929,80 @@ public sealed class OverlaysViewModel : ObservableObject, IDisposable
         }
     }
 
+    public async Task<bool> CheckClassifierModelReadyAsync()
+    {
+        if (_host is null || !_host.IsRunning)
+        {
+            return false;
+        }
+
+        try
+        {
+            System.Text.Json.JsonElement res = await _host.SendRequestAsync("fonts.model_status", timeoutMs: 10000).ConfigureAwait(false);
+            return res.TryGetProperty("installed", out System.Text.Json.JsonElement inst) &&
+                   inst.ValueKind == System.Text.Json.JsonValueKind.True;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task ArmAutoFontAsync(string target)
+    {
+        if (_host is null || !_host.IsRunning)
+        {
+            return;
+        }
+
+        await _host.SendRequestAsync("fonts.auto_arm", new { target }).ConfigureAwait(false);
+    }
+
+    public async Task CancelAutoFontAsync()
+    {
+        if (_host is null || !_host.IsRunning)
+        {
+            return;
+        }
+
+        await _host.SendRequestAsync("fonts.auto_cancel").ConfigureAwait(false);
+    }
+
+    private async Task ToggleAutoFontAsync(string target)
+    {
+        if (_host is null || !_host.IsRunning)
+        {
+            return;
+        }
+
+        bool isSameArmed = Store.IsAutoFontArmed &&
+                           string.Equals(Store.AutoFontArmedTarget, target, StringComparison.OrdinalIgnoreCase);
+        if (isSameArmed)
+        {
+            await CancelAutoFontAsync().ConfigureAwait(false);
+            return;
+        }
+
+        await ArmAutoFontAsync(target).ConfigureAwait(false);
+    }
+
+    public void ApplyGoogleFontSelection(string family, string target)
+    {
+        if (string.IsNullOrWhiteSpace(family))
+        {
+            return;
+        }
+
+        if (string.Equals(target, "box", StringComparison.OrdinalIgnoreCase))
+        {
+            BoxOverlayFontFamily = family;
+        }
+        else
+        {
+            TextFontFamily = family;
+        }
+    }
+
     private async Task ToggleBoxPreviewAsync()
     {
         IsBoxPreviewVisible = !IsBoxPreviewVisible;
@@ -954,6 +1044,31 @@ public sealed class OverlaysViewModel : ObservableObject, IDisposable
             {
                 PreviewSampleText = TranslationLanguageCatalog.GetPreviewSample(Store.TargetLang);
                 RebuildFontOptions();
+            });
+        }
+        else if (e.PropertyName == nameof(AppStateStore.FavoriteFonts) ||
+                 e.PropertyName == nameof(AppStateStore.InstalledGoogleFonts))
+        {
+            DispatchUi(() =>
+            {
+                RebuildFontOptions();
+                UpdateFavoriteState();
+            });
+        }
+        else if (e.PropertyName is nameof(AppStateStore.IsAutoFontArmed)
+                 or nameof(AppStateStore.AutoFontArmedTarget)
+                 or nameof(AppStateStore.IsAutoFontBusy)
+                 or nameof(AppStateStore.AutoFontStatusText))
+        {
+            DispatchUi(() =>
+            {
+                OnPropertyChanged(nameof(IsInpaintAutoFontArmed));
+                OnPropertyChanged(nameof(IsBoxAutoFontArmed));
+                OnPropertyChanged(nameof(IsAutoFontBusy));
+                OnPropertyChanged(nameof(AutoFontStatusText));
+                OnPropertyChanged(nameof(HasAutoFontStatus));
+                OnPropertyChanged(nameof(InpaintAutoFontButtonText));
+                OnPropertyChanged(nameof(BoxAutoFontButtonText));
             });
         }
     }

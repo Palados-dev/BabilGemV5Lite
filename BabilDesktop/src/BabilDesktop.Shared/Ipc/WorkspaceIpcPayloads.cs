@@ -607,3 +607,72 @@ public static class TranslationLanguageCatalog
         };
     }
 }
+
+public sealed class InstalledGoogleFontDto
+{
+    [JsonPropertyName("family")]
+    public string Family { get; set; } = string.Empty;
+
+    [JsonPropertyName("slug")]
+    public string Slug { get; set; } = string.Empty;
+
+    [JsonPropertyName("source")]
+    public string Source { get; set; } = "manual";
+
+    [JsonPropertyName("dir")]
+    public string Dir { get; set; } = string.Empty;
+
+    [JsonPropertyName("regular_path")]
+    public string RegularPath { get; set; } = string.Empty;
+
+    [JsonPropertyName("bold_path")]
+    public string BoldPath { get; set; } = string.Empty;
+
+    [JsonPropertyName("subsets")]
+    public List<string> Subsets { get; set; } = [];
+
+    [JsonPropertyName("downloaded_at")]
+    public string DownloadedAt { get; set; } = string.Empty;
+}
+
+public sealed class GoogleFontCatalogEntryDto
+{
+    [JsonPropertyName("family")]
+    public string Family { get; set; } = string.Empty;
+
+    [JsonPropertyName("category")]
+    public string Category { get; set; } = string.Empty;
+
+    [JsonPropertyName("subsets")]
+    public List<string> Subsets { get; set; } = [];
+
+    [JsonPropertyName("popularity")]
+    public int Popularity { get; set; } = 99999;
+}
+
+public sealed class FontAutoStatusPayload
+{
+    [JsonPropertyName("phase")]
+    public string Phase { get; set; } = "idle";
+
+    [JsonPropertyName("target")]
+    public string Target { get; set; } = string.Empty;
+
+    [JsonPropertyName("armed")]
+    public bool Armed { get; set; }
+
+    [JsonPropertyName("family")]
+    public string Family { get; set; } = string.Empty;
+
+    [JsonPropertyName("confidence")]
+    public double Confidence { get; set; }
+
+    [JsonPropertyName("percent")]
+    public int Percent { get; set; }
+
+    [JsonPropertyName("message")]
+    public string Message { get; set; } = string.Empty;
+
+    [JsonPropertyName("lang_verified")]
+    public bool LangVerified { get; set; }
+}

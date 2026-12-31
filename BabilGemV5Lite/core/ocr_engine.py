@@ -3415,6 +3415,49 @@ def translate_now():
         _translate_start_time = time.time()
         
         try:
+            # Intercept the next translate trigger when auto font detection is armed.
+            from core import font_classify_service
+            armed_target = font_classify_service.consume_armed_target()
+            if armed_target is not None:
+                ocr_region = state.profiles.get(state.current_profile_id, {}).get("region")
+                if not ocr_region:
+                    from locales import tr
+                    err_msg = tr("msg_font_auto_no_region")
+                    font_classify_service._emit("fonts.auto_status", {"phase": "error", "armed": False, "target": armed_target, "message": err_msg})
+                    font_classify_service._show_toast(err_msg)
+                    return
+
+                img = capture_screen(region=ocr_region, force_mss=False, hide_overlays=False)
+                if img is None:
+                    from locales import tr
+                    err_msg = tr("msg_font_auto_failed")
+                    font_classify_service._emit("fonts.auto_status", {"phase": "error", "armed": False, "target": armed_target, "message": err_msg})
+                    font_classify_service._show_toast(err_msg)
+                    return
+
+                res = perform_ocr(img)
+                if not (res and res[0]) and get_last_capture_backend() == "mss" and is_foreground_fullscreen():
+                    img_dxgi = capture_screen(region=ocr_region, prefer_dxgi=True, hide_overlays=False)
+                    if img_dxgi is not None:
+                        res_dxgi = perform_ocr(img_dxgi)
+                        if res_dxgi and res_dxgi[0]:
+                            img = img_dxgi
+                            res = res_dxgi
+                            mark_foreground_needs_dxgi()
+
+                from locales import tr
+                cap_msg = tr("msg_font_auto_capturing")
+                font_classify_service._emit("fonts.auto_status", {"phase": "analyzing", "armed": False, "target": armed_target, "message": cap_msg})
+                font_classify_service._show_toast(cap_msg)
+                boxes = res[0] if (res and res[0]) else []
+                threading.Thread(
+                    target=font_classify_service.run_auto_detect_on_capture,
+                    args=(img, boxes, armed_target, getattr(state, "target_lang", "tr")),
+                    name="BabilFontClassify",
+                    daemon=True,
+                ).start()
+                return
+
             # Reset OCR caches while keeping New Text (tsuki) baseline across manual translations
             reset_ocr_translation_caches(preserve_tsuki=bool(getattr(state, "live_sub_tsuki_mode", False)))
 

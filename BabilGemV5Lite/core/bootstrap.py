@@ -68,8 +68,10 @@ def ensure_directories():
     """Creates local directory structure within the project folder."""
     for folder in [
         MODELS_DIR,
+        os.path.join(MODELS_DIR, "font_classify"),
         TOOLS_DIR,
         CACHE_DIR,
+        os.path.join(ROOT_DIR, "fonts", "google"),
         os.path.join(ROOT_DIR, "Screenshots"),
         os.path.join(ROOT_DIR, ".cache", "tmp"),
     ]:

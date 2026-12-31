@@ -657,6 +657,9 @@
                         </Setter.Value>
                     </Setter>
                     <Style.Triggers>
+                        <DataTrigger Binding="{Binding Tone, FallbackValue=''}" Value="yellow">
+                            <Setter Property="Foreground" Value="{DynamicResource ThemeYellowBrush}" />
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding Tone, FallbackValue=''}" Value="green">
                             <Setter Property="Foreground" Value="{DynamicResource ThemeGreenBrush}" />
                         </DataTrigger>

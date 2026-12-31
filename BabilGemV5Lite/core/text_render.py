@@ -1,5 +1,6 @@
 """PySide6-free Pillow and FreeType2 text measurement and outlined rendering engine."""
 
+import json
 from functools import lru_cache
 import math
 import os
@@ -9,6 +10,8 @@ import winreg
 
 from PIL import ImageDraw, ImageFont
 
+_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PORTABLE_GOOGLE_FONTS_DIR = os.path.join(_ROOT_DIR, "fonts", "google")
 _FONTS_DIR = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
 _FONT_REGISTRY_LOCK = threading.Lock()
 _FONT_MAP = None
@@ -21,8 +24,63 @@ def _normalize_family_key(name: str) -> str:
     return " ".join(cleaned.lower().split())
 
 
+def _load_portable_google_fonts(mapping: dict[str, dict[str, str]]) -> None:
+    """Index downloaded portable Google Fonts under fonts/google/ before Windows registry lookup."""
+    if not os.path.isdir(_PORTABLE_GOOGLE_FONTS_DIR):
+        return
+
+    manifest_path = os.path.join(_PORTABLE_GOOGLE_FONTS_DIR, "manifest.json")
+    if os.path.isfile(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            fonts_dict = data.get("fonts") if isinstance(data, dict) else None
+            if isinstance(fonts_dict, dict):
+                for entry in fonts_dict.values():
+                    if not isinstance(entry, dict):
+                        continue
+                    fam = " ".join(str(entry.get("family", "")).lower().split())
+                    files = entry.get("files") if isinstance(entry.get("files"), dict) else {}
+                    reg_rel = files.get("regular") or ""
+                    bold_rel = files.get("bold") or ""
+                    reg_abs = reg_rel if os.path.isabs(reg_rel) else os.path.normpath(os.path.join(_PORTABLE_GOOGLE_FONTS_DIR, reg_rel))
+                    if fam and reg_rel and os.path.isfile(reg_abs):
+                        bucket = mapping.setdefault(fam, {})
+                        bucket["regular"] = reg_abs
+                        if bold_rel:
+                            bold_abs = bold_rel if os.path.isabs(bold_rel) else os.path.normpath(os.path.join(_PORTABLE_GOOGLE_FONTS_DIR, bold_rel))
+                            if os.path.isfile(bold_abs):
+                                bucket["bold"] = bold_abs
+        except Exception:
+            pass
+
+    for root, _dirs, filenames in os.walk(_PORTABLE_GOOGLE_FONTS_DIR):
+        for fn in filenames:
+            if not fn.lower().endswith((".ttf", ".otf")):
+                continue
+            full_path = os.path.join(root, fn)
+            stem = os.path.splitext(fn)[0]
+            base = re.sub(r"\[.*$", "", stem).split("-", 1)[0]
+            norm_base = " ".join(re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", base).lower().split())
+            if not norm_base:
+                continue
+            bucket = mapping.setdefault(norm_base, {})
+            if "bold" in fn.lower() and "bold" not in bucket:
+                bucket["bold"] = full_path
+            elif "regular" not in bucket:
+                bucket["regular"] = full_path
+
+
+def reload_portable_fonts() -> None:
+    """Invalidate the cached font map and FreeType cache after portable font changes."""
+    global _FONT_MAP
+    with _FONT_REGISTRY_LOCK:
+        _FONT_MAP = None
+        _load_cached_freetype_font.cache_clear()
+
+
 def _load_windows_font_map() -> dict[str, dict[str, str]]:
-    """Scan Windows font registry keys and index regular/bold font paths by family."""
+    """Scan portable Google Fonts and Windows font registry keys indexed by family."""
     global _FONT_MAP
     if _FONT_MAP is not None:
         return _FONT_MAP
@@ -32,6 +90,7 @@ def _load_windows_font_map() -> dict[str, dict[str, str]]:
             return _FONT_MAP
 
         mapping: dict[str, dict[str, str]] = {}
+        _load_portable_google_fonts(mapping)
         reg_paths = [
             (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
             (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
@@ -118,12 +177,23 @@ def _resolve_font_path(font_family: str, is_bold: bool) -> str | None:
 
 
 @lru_cache(maxsize=512)
-def _load_cached_freetype_font(font_path: str | None, pixel_size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    """Load and cache a FreeType font object by resolved path and pixel size."""
+def _load_cached_freetype_font(
+    font_path: str | None,
+    pixel_size: int,
+    is_bold: bool = False,
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Load and cache a FreeType font object by resolved path, size, and variable weight."""
     clamped = max(8, int(pixel_size))
     if font_path:
         try:
-            return ImageFont.truetype(font_path, size=clamped)
+            ft = ImageFont.truetype(font_path, size=clamped)
+            # Apply requested weight axis on variable Google Fonts (e.g. Montserrat[wght].ttf).
+            if ("[wght]" in os.path.basename(font_path).lower() or "[wdth,wght]" in os.path.basename(font_path).lower()) and hasattr(ft, "set_variation_by_axes"):
+                try:
+                    ft.set_variation_by_axes([700 if is_bold else 400])
+                except Exception:
+                    pass
+            return ft
         except Exception:
             pass
 
@@ -145,7 +215,7 @@ class PilFont:
         self.pixel_size = max(8, int(pixel_size))
         self.is_bold = bool(is_bold)
         self.font_path = _resolve_font_path(self.family, self.is_bold)
-        self.font = _load_cached_freetype_font(self.font_path, self.pixel_size)
+        self.font = _load_cached_freetype_font(self.font_path, self.pixel_size, self.is_bold)
 
 
 class PilFontMetrics:

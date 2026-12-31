@@ -1,6 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
+using BabilUI.Dialogs;
 
 namespace BabilUI.Features.Overlays;
 
@@ -11,21 +11,57 @@ public partial class OverlaysView : UserControl
         InitializeComponent();
     }
 
-    private void OnFontComboPreviewKeyDown(object sender, KeyEventArgs e)
+    private void OnOpenInpaintGoogleFontsClick(object sender, RoutedEventArgs e) => OpenGoogleFontsDialog("inpaint");
+
+    private void OnOpenBoxGoogleFontsClick(object sender, RoutedEventArgs e) => OpenGoogleFontsDialog("box");
+
+    private async void OnInpaintAutoFontClick(object sender, RoutedEventArgs e) => await HandleAutoFontClickAsync("inpaint");
+
+    private async void OnBoxAutoFontClick(object sender, RoutedEventArgs e) => await HandleAutoFontClickAsync("box");
+
+    private async Task HandleAutoFontClickAsync(string target)
     {
-        if (e.Key == Key.Enter && sender is ComboBox combo)
+        if (DataContext is not OverlaysViewModel vm || vm.BackendHost is null || !vm.BackendHost.IsRunning)
         {
-            combo.GetBindingExpression(ComboBox.TextProperty)?.UpdateSource();
+            return;
         }
+
+        bool isSameArmed = vm.Store.IsAutoFontArmed &&
+                           string.Equals(vm.Store.AutoFontArmedTarget, target, StringComparison.OrdinalIgnoreCase);
+        if (isSameArmed)
+        {
+            await vm.CancelAutoFontAsync().ConfigureAwait(true);
+            return;
+        }
+
+        bool modelReady = await vm.CheckClassifierModelReadyAsync().ConfigureAwait(true);
+        if (!modelReady)
+        {
+            var dlg = new FontModelDownloadDialog(vm.Store, vm.BackendHost)
+            {
+                Owner = Window.GetWindow(this)
+            };
+            if (dlg.ShowDialog() != true)
+            {
+                return;
+            }
+        }
+
+        await vm.ArmAutoFontAsync(target).ConfigureAwait(true);
     }
 
-    private void OnFontComboSelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void OpenGoogleFontsDialog(string target)
     {
-        if (sender is ComboBox combo && e.AddedItems.Count > 0 && e.AddedItems[0] is string selectedFont)
+        if (DataContext is not OverlaysViewModel vm)
         {
-            combo.Text = selectedFont;
-            combo.GetBindingExpression(ComboBox.TextProperty)?.UpdateSource();
+            return;
         }
+
+        var dlg = new GoogleFontsDialog(vm.Store, vm.BackendHost, family => vm.ApplyGoogleFontSelection(family, target))
+        {
+            Owner = Window.GetWindow(this)
+        };
+        dlg.ShowDialog();
     }
 
     private void OnTransTextColorPreviewChanged(object? sender, string hex)

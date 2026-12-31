@@ -63,6 +63,10 @@ models/quickmt/
 */models/quickmt/
 models/.cache/
 */models/.cache/
+models/font_classify/
+*/models/font_classify/
+fonts/google/
+*/fonts/google/
 
 # User-specific Configuration & Session Flags (Generated on Launch)
 ocr_config.json

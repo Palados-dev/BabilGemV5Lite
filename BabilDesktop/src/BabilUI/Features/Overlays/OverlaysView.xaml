@@ -272,11 +272,15 @@
                                    Margin="0,0,0,12" />
 
                         <!-- Font Row -->
-                        <Grid Margin="0,0,0,12">
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="260" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="16" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="10" />
@@ -310,22 +314,45 @@
                                 </TextBlock>
                             </Button>
 
-                            <ComboBox Grid.Column="2"
-                                      Style="{StaticResource ModernComboBoxStyle}"
-                                      IsEditable="True"
-                                      IsTextSearchEnabled="True"
-                                      ItemsSource="{Binding FontOptions}"
-                                      ToolTip="{Binding [tt_font], Source={x:Static loc:Loc.Instance}}"
-                                      PreviewKeyDown="OnFontComboPreviewKeyDown"
-                                      SelectionChanged="OnFontComboSelectionChanged"
-                                      Text="{Binding TextFontFamily, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
+                            <ctrl:FontSelectorControl Grid.Column="2"
+                                                      ItemsSource="{Binding FontOptions}"
+                                                      SelectedFont="{Binding TextFontFamily, Mode=TwoWay}"
+                                                      ToolTip="{Binding [tt_font], Source={x:Static loc:Loc.Instance}}" />
 
-                            <TextBlock Grid.Column="4"
+                            <Button Grid.Column="4"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="10,6"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold"
+                                    Content="{Binding InpaintAutoFontButtonText}"
+                                    Click="OnInpaintAutoFontClick"
+                                    ToolTip="{Binding [tt_font_auto], Source={x:Static loc:Loc.Instance}}" />
+
+                            <Button Grid.Column="6"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="10,6"
+                                    FontSize="11.5"
+                                    Content="{Binding [btn_google_fonts], Source={x:Static loc:Loc.Instance}}"
+                                    ToolTip="{Binding [tt_google_fonts], Source={x:Static loc:Loc.Instance}}"
+                                    Click="OnOpenInpaintGoogleFontsClick" />
+
+                            <TextBlock Grid.Column="8"
                                        Text="{Binding [cb_bold], Source={x:Static loc:Loc.Instance}}"
                                        Style="{StaticResource BodyTextStyle}"
                                        VerticalAlignment="Center" />
-                            <ctrl:ModernToggleSwitch Grid.Column="6" IsChecked="{Binding TextFontBold, Mode=TwoWay}" />
+                            <ctrl:ModernToggleSwitch Grid.Column="10" IsChecked="{Binding TextFontBold, Mode=TwoWay}" />
                         </Grid>
+
+                        <Border Style="{StaticResource SubCardBorderStyle}"
+                                Padding="10,6"
+                                Margin="0,0,0,10"
+                                Visibility="{Binding HasAutoFontStatus, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding AutoFontStatusText}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource ThemeCyanBrush}"
+                                       TextWrapping="Wrap" />
+                        </Border>
 
                         <!-- Outline & Thickness -->
                         <Border Style="{StaticResource SubCardBorderStyle}"
@@ -611,6 +638,10 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <Button Grid.Column="0"
                                         Style="{StaticResource IconButtonStyle}"
@@ -632,16 +663,36 @@
                                         </TextBlock.Style>
                                     </TextBlock>
                                 </Button>
-                                <ComboBox Grid.Column="1"
-                                          Style="{StaticResource ModernComboBoxStyle}"
-                                          IsEditable="True"
-                                          IsTextSearchEnabled="True"
-                                          ItemsSource="{Binding FontOptions}"
-                                          ToolTip="{Binding [tt_font], Source={x:Static loc:Loc.Instance}}"
-                                          PreviewKeyDown="OnFontComboPreviewKeyDown"
-                                          SelectionChanged="OnFontComboSelectionChanged"
-                                          Text="{Binding BoxOverlayFontFamily, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
+                                <ctrl:FontSelectorControl Grid.Column="1"
+                                                          ItemsSource="{Binding BoxFontOptions}"
+                                                          SelectedFont="{Binding BoxOverlayFontFamily, Mode=TwoWay}"
+                                                          ToolTip="{Binding [tt_font], Source={x:Static loc:Loc.Instance}}" />
+                                <Button Grid.Column="3"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="8,5"
+                                        FontSize="11"
+                                        FontWeight="SemiBold"
+                                        Content="{Binding BoxAutoFontButtonText}"
+                                        Click="OnBoxAutoFontClick"
+                                        ToolTip="{Binding [tt_font_auto], Source={x:Static loc:Loc.Instance}}" />
+                                <Button Grid.Column="5"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="8,5"
+                                        FontSize="11"
+                                        Content="G"
+                                        ToolTip="{Binding [tt_google_fonts], Source={x:Static loc:Loc.Instance}}"
+                                        Click="OnOpenBoxGoogleFontsClick" />
                             </Grid>
+                            <Border Style="{StaticResource SubCardBorderStyle}"
+                                    Padding="8,5"
+                                    Margin="0,6,0,0"
+                                    Visibility="{Binding HasAutoFontStatus, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding AutoFontStatusText}"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource ThemeCyanBrush}"
+                                           TextWrapping="Wrap" />
+                            </Border>
                         </StackPanel>
 
                         <StackPanel Grid.Column="2">

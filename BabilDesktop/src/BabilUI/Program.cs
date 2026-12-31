@@ -151,6 +151,7 @@ public static class Program
             RegisterGlobalExceptionHandlers(app, smokeTest);
             app.InitializeComponent();
             app.InitializeDefaultResources(preloadFromDisk: true);
+            PortableFontLoader.LoadFromDisk();
 
             BackendProcessHost? host = noBackend ? null : new BackendProcessHost();
             if (debugMode && host is not null)

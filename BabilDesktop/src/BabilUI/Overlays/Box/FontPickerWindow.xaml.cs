@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using BabilDesktop.Shared.Ipc;
+using BabilUI.Controls;
 
 namespace BabilUI.Overlays.Box;
 
@@ -9,23 +11,13 @@ namespace BabilUI.Overlays.Box;
 /// </summary>
 public partial class FontPickerWindow : Window
 {
-    private static readonly string[] RecommendedFonts =
-    [
-        "Noto Serif",
-        "Segoe UI",
-        "Noto Sans",
-        "DejaVu Sans Condensed",
-        "Arial",
-        "Roboto",
-        "Open Sans",
-        "Tahoma",
-        "Trebuchet MS"
-    ];
+    private static readonly Lazy<IReadOnlyList<string>> InstalledSystemFontsCache =
+        new(LoadSystemFonts, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    private static readonly Lazy<IReadOnlyList<string>> InstalledFontsCache =
-        new(BuildFontCatalog, LazyThreadSafetyMode.ExecutionAndPublication);
-
-    private readonly IReadOnlyList<string> _allFonts;
+    private IReadOnlyList<FontOptionItem> _allFonts;
+    private IReadOnlyList<string> _favoriteFonts = [];
+    private IReadOnlyList<InstalledGoogleFontDto> _googleFonts = [];
+    private string? _targetLang = "tr";
     private readonly PopupSearchFocusHelper _searchFocusHelper;
     private bool _syncing;
 
@@ -44,38 +36,43 @@ public partial class FontPickerWindow : Window
         InitializeComponent();
         DwmHelper = new DwmWindowHelper(this, clickThrough: false, onError: onError);
         _searchFocusHelper = new PopupSearchFocusHelper(this, DwmHelper, SearchBorder, SearchBox);
-        _allFonts = InstalledFontsCache.Value;
+        _allFonts = FontSearchRanker.BuildCatalog(InstalledSystemFontsCache.Value, _favoriteFonts, _targetLang, includeDefault: false);
         IsVisibleChanged += OnVisibleChanged;
     }
 
-    private static IReadOnlyList<string> BuildFontCatalog()
-    {
-        var installed = Fonts.SystemFontFamilies
+    private static IReadOnlyList<string> LoadSystemFonts() =>
+        Fonts.SystemFontFamilies
             .Select(f => f.Source)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var ordered = new List<string>(installed.Count + RecommendedFonts.Length);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (string rec in RecommendedFonts)
+    /// <summary>
+    /// Updates favorite fonts, portable Google Fonts, and target language metadata so groups stay in sync.
+    /// </summary>
+    public void UpdateFontMetadata(
+        IEnumerable<string>? favoriteFonts,
+        string? targetLang,
+        IEnumerable<InstalledGoogleFontDto>? googleFonts = null)
+    {
+        _favoriteFonts = favoriteFonts is null ? [] : favoriteFonts.Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+        _targetLang = targetLang;
+        if (googleFonts is not null)
         {
-            if (seen.Add(rec))
-            {
-                ordered.Add(rec);
-            }
+            _googleFonts = googleFonts.ToList();
         }
 
-        foreach (string sys in installed)
+        _allFonts = FontSearchRanker.BuildCatalog(
+            InstalledSystemFontsCache.Value,
+            _favoriteFonts,
+            _targetLang,
+            includeDefault: false,
+            googleFonts: _googleFonts);
+        if (IsVisible)
         {
-            if (seen.Add(sys))
-            {
-                ordered.Add(sys);
-            }
+            ApplyFilter();
         }
-
-        return ordered;
     }
 
     public void SyncSelection(
@@ -154,12 +151,7 @@ public partial class FontPickerWindow : Window
     {
         string query = SearchBox.Text?.Trim() ?? string.Empty;
         SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
-
-        IEnumerable<string> filtered = string.IsNullOrEmpty(query)
-            ? _allFonts
-            : _allFonts.Where(f => f.Contains(query, StringComparison.OrdinalIgnoreCase));
-
-        FontsListBox.ItemsSource = filtered.ToList();
+        FontsListBox.ItemsSource = FontSearchRanker.Rank(_allFonts, query);
     }
 
     private void OnSearchTextChanged(object sender, TextChangedEventArgs e)

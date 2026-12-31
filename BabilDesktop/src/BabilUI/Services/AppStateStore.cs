@@ -93,6 +93,12 @@ public sealed class AppStateStore : ObservableObject, IDisposable
     private bool _inpaintFontSizeAuto = true;
     private int _inpaintFontSize = 22;
     private IReadOnlyList<string> _favoriteFonts = [];
+    private IReadOnlyList<InstalledGoogleFontDto> _installedGoogleFonts = [];
+    private bool _isAutoFontArmed;
+    private string _autoFontArmedTarget = string.Empty;
+    private bool _isAutoFontBusy;
+    private string _autoFontStatusText = string.Empty;
+    private int _autoFontDownloadPercent;
 
     private bool _boxOverlayEnabled = true;
     private string _boxOverlayMode = "bar_bottom";
@@ -183,6 +189,8 @@ public sealed class AppStateStore : ObservableObject, IDisposable
         {
             _host.EventReceived += OnBackendEvent;
         }
+
+        _installedGoogleFonts = PortableFontLoader.GetInstalledFonts();
     }
 
     public event EventHandler? ConfigSynced;
@@ -690,6 +698,48 @@ public sealed class AppStateStore : ObservableObject, IDisposable
     {
         get => _favoriteFonts;
         private set => SetProperty(ref _favoriteFonts, value);
+    }
+
+    public IReadOnlyList<InstalledGoogleFontDto> InstalledGoogleFonts
+    {
+        get => _installedGoogleFonts;
+        private set => SetProperty(ref _installedGoogleFonts, value);
+    }
+
+    public bool IsAutoFontArmed
+    {
+        get => _isAutoFontArmed;
+        private set => SetProperty(ref _isAutoFontArmed, value);
+    }
+
+    public string AutoFontArmedTarget
+    {
+        get => _autoFontArmedTarget;
+        private set => SetProperty(ref _autoFontArmedTarget, value);
+    }
+
+    public bool IsAutoFontBusy
+    {
+        get => _isAutoFontBusy;
+        private set => SetProperty(ref _isAutoFontBusy, value);
+    }
+
+    public string AutoFontStatusText
+    {
+        get => _autoFontStatusText;
+        private set => SetProperty(ref _autoFontStatusText, value);
+    }
+
+    public int AutoFontDownloadPercent
+    {
+        get => _autoFontDownloadPercent;
+        private set => SetProperty(ref _autoFontDownloadPercent, value);
+    }
+
+    public void UpdateInstalledGoogleFonts(IReadOnlyList<InstalledGoogleFontDto> fonts)
+    {
+        PortableFontLoader.SyncInstalledFonts(fonts);
+        InstalledGoogleFonts = fonts;
     }
 
     public bool BoxOverlayEnabled
@@ -2328,6 +2378,35 @@ public sealed class AppStateStore : ObservableObject, IDisposable
                     if (f is not null)
                     {
                         QuickMtDownloadFinished?.Invoke(this, f);
+                    }
+
+                    break;
+                }
+                case "fonts.installed_changed":
+                {
+                    if (data.TryGetProperty("fonts", out JsonElement fontsEl) && fontsEl.ValueKind == JsonValueKind.Array)
+                    {
+                        List<InstalledGoogleFontDto>? list = fontsEl.Deserialize<List<InstalledGoogleFontDto>>(IpcJson.Options);
+                        if (list is not null)
+                        {
+                            PortableFontLoader.SyncInstalledFonts(list);
+                            InstalledGoogleFonts = list;
+                        }
+                    }
+
+                    break;
+                }
+                case "fonts.auto_status":
+                {
+                    FontAutoStatusPayload? st = data.Deserialize<FontAutoStatusPayload>(IpcJson.Options);
+                    if (st is not null)
+                    {
+                        string phase = (st.Phase ?? "idle").Trim().ToLowerInvariant();
+                        IsAutoFontArmed = st.Armed || phase == "armed";
+                        AutoFontArmedTarget = IsAutoFontArmed ? (st.Target ?? string.Empty) : string.Empty;
+                        IsAutoFontBusy = phase is "downloading_model" or "analyzing" or "downloading_font";
+                        AutoFontStatusText = st.Message ?? string.Empty;
+                        AutoFontDownloadPercent = Math.Clamp(st.Percent, 0, 100);
                     }
 
                     break;

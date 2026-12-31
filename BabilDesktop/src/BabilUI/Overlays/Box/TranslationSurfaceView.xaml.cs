@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using BabilDesktop.Shared.Theme;
+using BabilUI.Services;
 
 namespace BabilUI.Overlays.Box;
 
@@ -26,7 +27,7 @@ public partial class TranslationSurfaceView : UserControl
 
         TextContainer.Opacity = Math.Clamp(snapshot.TextOpacity, BoxOverlayState.MinTextOpacity, BoxOverlayState.MaxTextOpacity);
 
-        var fontFamily = new FontFamily(snapshot.FontFamily);
+        FontFamily fontFamily = PortableFontLoader.ResolveFontFamily(snapshot.FontFamily);
         FontWeight weight = snapshot.FontBold ? FontWeights.Bold : FontWeights.Normal;
         TextAlignment align = snapshot.TextAlign == TextAlignmentMode.Left
             ? TextAlignment.Left
