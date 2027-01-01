@@ -592,7 +592,7 @@ class HotkeyCaptureSession:
                         except Exception:
                             pass
 
-                    final_key = key_pressed[0].lower()
+                    final_key = input_sim._normalize_key_name(key_pressed[0])
                     if final_key == "f24":
                         final_key = ""
             finally:

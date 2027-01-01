@@ -17,6 +17,11 @@ CONFIG_FILE = os.path.join(get_writable_dir(), "ocr_config.json")
 _VIRTUAL_TEST_CONFIG_FILE = None
 
 
+def _normalize_excluded_key_token(k) -> str:
+    """Normalize excluded key names without decomposing Turkish dotted capital I."""
+    return str(k).strip().replace("İ", "i").lower().replace("\u0307", "")
+
+
 def _resolve_active_config_file():
     """Returns a virtual temp config path when running under test runners to protect user settings."""
     override = os.environ.get("BABIL_TEST_CONFIG")
@@ -415,9 +420,9 @@ def apply_config_patch(patch, save=True):
             val = raw_pm
         elif key == "target_word_excluded_keys":
             if isinstance(raw_val, str):
-                val = [k.strip().lower() for k in raw_val.split(",") if k.strip()]
+                val = [n for n in (_normalize_excluded_key_token(k) for k in raw_val.split(",")) if n]
             elif isinstance(raw_val, (list, tuple)):
-                val = [str(k).strip().lower() for k in raw_val if str(k).strip()]
+                val = [n for n in (_normalize_excluded_key_token(k) for k in raw_val) if n]
             else:
                 val = list(getattr(state, "target_word_excluded_keys", ["w", "a", "s", "d"]))
         elif key in ("box_overlay_geom", "live_sub_geom", "lunahook_box_geom"):
@@ -580,9 +585,9 @@ def load_config():
                 state.target_word_block_keyboard = data.get("target_word_block_keyboard", False)
                 raw_ex = data.get("target_word_excluded_keys", ["w", "a", "s", "d"])
                 if isinstance(raw_ex, str):
-                    state.target_word_excluded_keys = [k.strip().lower() for k in raw_ex.split(",") if k.strip()]
+                    state.target_word_excluded_keys = [n for n in (_normalize_excluded_key_token(k) for k in raw_ex.split(",")) if n]
                 elif isinstance(raw_ex, list):
-                    state.target_word_excluded_keys = [str(k).strip().lower() for k in raw_ex if str(k).strip()]
+                    state.target_word_excluded_keys = [n for n in (_normalize_excluded_key_token(k) for k in raw_ex) if n]
                 else:
                     state.target_word_excluded_keys = ["w", "a", "s", "d"]
                 state.word_learning_interval = data.get("word_learning_interval", 5.0)

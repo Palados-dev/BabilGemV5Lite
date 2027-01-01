@@ -2,6 +2,7 @@ import atexit
 import ctypes
 from ctypes import wintypes
 import time
+import unicodedata
 import keyboard
 import threading
 import state
@@ -16,12 +17,175 @@ _WM_QUIT = 0x0012
 _WM_NULL = 0x0000
 
 
+_startup_hkl = 0
+_NON_CHAR_SCANCODES = frozenset({
+    1, 14, 15, 28, 29, 42, 54, 56, 57, 58,
+    59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70,
+})
+_MAPVK_VK_TO_CHAR = 2
+_MAPVK_VSC_TO_VK_EX = 3
+_SHORTCUT_MODIFIERS = ("ctrl", "alt", "windows")
+
+_NON_DECOMPOSING_LATIN_MAP = str.maketrans({
+    "ı": "i", "I": "i", "İ": "i",
+    "ş": "s", "Ş": "s",
+    "ç": "c", "Ç": "c",
+    "ğ": "g", "Ğ": "g",
+    "ü": "u", "Ü": "u",
+    "ö": "o", "Ö": "o",
+    "ß": "ss", "ẞ": "ss",
+    "æ": "ae", "Æ": "ae",
+    "œ": "oe", "Œ": "oe",
+    "ø": "o", "Ø": "o",
+    "ł": "l", "Ł": "l",
+    "đ": "d", "Đ": "d",
+})
+
+
+def _normalize_key_name(name: str) -> str:
+    """Normalize key names without decomposing Turkish dotted capital I into i + U+0307."""
+    if not name:
+        return ""
+    return str(name).replace("İ", "i").lower().replace("\u0307", "")
+
+
+def _normalize_tr_chars(s: str) -> str:
+    """Fold Turkish and Latin diacritics into ASCII lowercase for prefix matching."""
+    if not s:
+        return ""
+    mapped = str(s).translate(_NON_DECOMPOSING_LATIN_MAP)
+    decomposed = unicodedata.normalize("NFKD", mapped)
+    stripped = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return stripped.lower()
+
+
+def _extract_letter_char(char: str) -> str:
+    """Return char when it represents a single letter (with optional combining marks), else empty string."""
+    if not char:
+        return ""
+    base = "".join(c for c in unicodedata.normalize("NFKD", char) if not unicodedata.combining(c))
+    if len(base) == 1 and base.isalpha():
+        return char
+    return ""
+
+
+def _is_vk_physically_down(vk: int) -> bool:
+    try:
+        user32 = ctypes.windll.user32
+        return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+    except Exception:
+        return False
+
+
+def _get_current_thread_hkl() -> int:
+    try:
+        user32 = ctypes.windll.user32
+        fn = user32.GetKeyboardLayout
+        if isinstance(fn, ctypes._CFuncPtr):
+            fn.argtypes = [wintypes.DWORD]
+            fn.restype = ctypes.c_void_p
+        return int(fn(0) or 0)
+    except Exception:
+        return 0
+
+
+def _get_foreground_hkl() -> int:
+    try:
+        user32 = ctypes.windll.user32
+        get_fg = user32.GetForegroundWindow
+        get_tid = user32.GetWindowThreadProcessId
+        get_hkl = user32.GetKeyboardLayout
+        if isinstance(get_fg, ctypes._CFuncPtr):
+            get_fg.argtypes = []
+            get_fg.restype = wintypes.HWND
+        if isinstance(get_tid, ctypes._CFuncPtr):
+            get_tid.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+            get_tid.restype = wintypes.DWORD
+        if isinstance(get_hkl, ctypes._CFuncPtr):
+            get_hkl.argtypes = [wintypes.DWORD]
+            get_hkl.restype = ctypes.c_void_p
+        hwnd = get_fg()
+        if not hwnd:
+            return 0
+        tid = get_tid(hwnd, None)
+        return int(get_hkl(tid) or 0)
+    except Exception:
+        return 0
+
+
+def _map_scancode_char(scan_code: int, hkl: int) -> str:
+    try:
+        user32 = ctypes.windll.user32
+        map_vk = user32.MapVirtualKeyExW
+        if isinstance(map_vk, ctypes._CFuncPtr):
+            map_vk.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
+            map_vk.restype = wintypes.UINT
+        hkl_arg = ctypes.c_void_p(int(hkl)) if hkl else None
+        vk = map_vk(int(scan_code), _MAPVK_VSC_TO_VK_EX, hkl_arg)
+        if not vk:
+            return ""
+        val = map_vk(int(vk), _MAPVK_VK_TO_CHAR, hkl_arg)
+        # Skip dead keys (high bit set).
+        if val & 0x80000000:
+            return ""
+        code = val & 0xFFFF
+        return chr(code) if code >= 0x20 else ""
+    except Exception:
+        return ""
+
+
+def _resolve_live_event_char(event) -> str:
+    """Resync stuck keyboard._winkeyboard modifier flags and remap across HKL changes on real events."""
+    raw_name = getattr(event, "name", "") or ""
+    if not isinstance(event, keyboard.KeyboardEvent):
+        return raw_name
+
+    altgr_was_stuck = False
+    try:
+        import keyboard._winkeyboard as winkeyboard
+        if getattr(winkeyboard, "shift_is_pressed", False):
+            if not (_is_vk_physically_down(0xA0) or _is_vk_physically_down(0xA1)):
+                winkeyboard.shift_is_pressed = False
+        if getattr(winkeyboard, "altgr_is_pressed", False):
+            if not _is_vk_physically_down(0xA5):
+                winkeyboard.altgr_is_pressed = False
+                altgr_was_stuck = True
+    except Exception:
+        pass
+
+    fg_hkl = _get_foreground_hkl()
+    hkl_changed = bool(_startup_hkl and fg_hkl and fg_hkl != _startup_hkl)
+    if (altgr_was_stuck or hkl_changed) and not getattr(event, "is_keypad", False):
+        sc = int(getattr(event, "scan_code", 0) or 0)
+        if 1 <= sc < 0x54 and sc not in _NON_CHAR_SCANCODES:
+            mapped = _map_scancode_char(sc, fg_hkl or _startup_hkl)
+            if mapped:
+                return mapped
+    return raw_name
+
+
+def _has_shortcut_modifier_held(event, held_keys) -> bool:
+    """Return True when Ctrl, Alt, or Windows is held, pruning stale flags on real hook events."""
+    if isinstance(event, keyboard.KeyboardEvent):
+        if _is_vk_physically_down(0xA2) or _is_vk_physically_down(0xA3):
+            return True
+        if "ctrl" in held_keys:
+            held_keys.discard("ctrl")
+        if "alt" in held_keys and not (_is_vk_physically_down(0xA4) or _is_vk_physically_down(0xA5)):
+            held_keys.discard("alt")
+        if "windows" in held_keys and not (_is_vk_physically_down(0x5B) or _is_vk_physically_down(0x5C)):
+            held_keys.discard("windows")
+    return any(m in held_keys for m in _SHORTCUT_MODIFIERS)
+
+
 def install_managed_keyboard_hook_tracker():
     """Wrap keyboard._winkeyboard.SetWindowsHookEx to capture real HHOOK handles and hook thread IDs."""
-    global _hook_tracker_installed
+    global _hook_tracker_installed, _startup_hkl
     with _hook_tracker_lock:
         if _hook_tracker_installed:
             return True
+        if not _startup_hkl:
+            _startup_hkl = _get_current_thread_hkl()
         try:
             import keyboard._winkeyboard as winkeyboard
         except Exception:
@@ -150,6 +314,7 @@ def uninstall_keyboard_hook():
 
     blocked = list(_blocked_keys_down)
     _blocked_keys_down.clear()
+    _blocked_scancodes_down.clear()
     _held_keys.clear()
     for key in blocked:
         try:
@@ -538,67 +703,86 @@ def _do_word_translate(word, req_seq=None):
 
 _pending_word = None
 _pending_timer = None
-_pending_lock = threading.Lock()
+_pending_lock = threading.RLock()
+_pending_gen = 0
 
-def _trigger_target_word(word, matched_prefix=""):
-    global _pending_word, _pending_timer, _word_translate_seq, _tail_absorb_remaining, _tail_absorb_until
+def _trigger_target_word(word, matched_prefix="", expected_gen=None):
+    global _pending_word, _pending_timer, _pending_gen, _word_translate_seq, _tail_absorb_remaining, _tail_absorb_until
     with _pending_lock:
+        if expected_gen is not None and expected_gen != _pending_gen:
+            return
+        _pending_gen += 1
         if _pending_timer is not None:
             _pending_timer.cancel()
             _pending_timer = None
         _pending_word = None
         state.typing_buffer = ""
-    with _word_seq_lock:
-        _word_translate_seq += 1
-        seq = _word_translate_seq
-    if matched_prefix:
-        norm_w = "".join(c for c in _normalize_tr_chars(word) if c.isalpha())
-        norm_p = _normalize_tr_chars(matched_prefix)
-        if norm_w.startswith(norm_p) and len(norm_w) > len(norm_p):
-            _tail_absorb_remaining = norm_w[len(norm_p):]
-            _tail_absorb_until = time.time() + 0.35
+        if matched_prefix:
+            norm_w = "".join(c for c in _normalize_tr_chars(word) if c.isalpha())
+            norm_p = _normalize_tr_chars(matched_prefix)
+            if norm_w.startswith(norm_p) and len(norm_w) > len(norm_p):
+                _tail_absorb_remaining = norm_w[len(norm_p):]
+                _tail_absorb_until = time.time() + 0.35
+            else:
+                _tail_absorb_remaining = ""
+                _tail_absorb_until = 0.0
         else:
             _tail_absorb_remaining = ""
             _tail_absorb_until = 0.0
-    else:
-        _tail_absorb_remaining = ""
-        _tail_absorb_until = 0.0
+    with _word_seq_lock:
+        _word_translate_seq += 1
+        seq = _word_translate_seq
     if getattr(state, "in_game_word_translate", False) or getattr(state, "word_learning_enabled", False):
         threading.Thread(target=_do_word_translate, args=(word, seq), daemon=True).start()
 
 def _cancel_pending_target_word():
-    global _pending_word, _pending_timer
+    global _pending_word, _pending_timer, _pending_gen
     with _pending_lock:
+        _pending_gen += 1
         if _pending_timer is not None:
             _pending_timer.cancel()
             _pending_timer = None
         _pending_word = None
 
 def _schedule_pending_target_word(word, delay=None):
-    global _pending_word, _pending_timer
+    global _pending_word, _pending_timer, _pending_gen
     if delay is None:
         delay = getattr(state, "target_word_debounce_delay", 0.4)
     with _pending_lock:
         if _pending_timer is not None:
             _pending_timer.cancel()
+        _pending_gen += 1
+        gen = _pending_gen
         _pending_word = word
-        _pending_timer = threading.Timer(delay, _trigger_target_word, args=(word,))
+        _pending_timer = threading.Timer(delay, _trigger_target_word, args=(word,), kwargs={"expected_gen": gen})
         _pending_timer.daemon = True
         _pending_timer.start()
 
-def _normalize_tr_chars(s: str) -> str:
-    """Normalizes Turkish-specific characters to their ASCII equivalents for robust word prefix matching."""
-    if not s:
-        return ""
-    tr_map = str.maketrans({
-        'ı': 'i', 'I': 'i', 'İ': 'i',
-        'ş': 's', 'Ş': 's',
-        'ç': 'c', 'Ç': 'c',
-        'ğ': 'g', 'Ğ': 'g',
-        'ü': 'u', 'Ü': 'u',
-        'ö': 'o', 'Ö': 'o'
-    })
-    return s.translate(tr_map).lower()
+def sync_typing_buffer_for_word_pool(new_unique, new_map):
+    """Synchronize typing_buffer and pending match state under lock when word_pool updates."""
+    global _tail_absorb_remaining, _tail_absorb_until
+    with _pending_lock:
+        active_buf = getattr(state, "typing_buffer", "")
+        is_actively_typing = bool(active_buf) and (time.time() - getattr(state, "last_typing_time", 0.0)) < 1.2
+        if new_unique and is_actively_typing:
+            status, target_word, prefix, _ = _find_best_word_match(active_buf, new_unique, new_map)
+            if status == 'unique':
+                if len(prefix) >= 2:
+                    _trigger_target_word(target_word, matched_prefix=prefix)
+            elif status == 'pending_exact':
+                _schedule_pending_target_word(target_word)
+            elif status == 'ambiguous':
+                pass
+            else:
+                _cancel_pending_target_word()
+                state.typing_buffer = ""
+                _tail_absorb_remaining = ""
+                _tail_absorb_until = 0.0
+        else:
+            _cancel_pending_target_word()
+            state.typing_buffer = ""
+            _tail_absorb_remaining = ""
+            _tail_absorb_until = 0.0
 
 KEY_COORDS = {
     'q': (1, 0.0), 'w': (1, 1.0), 'e': (1, 2.0), 'r': (1, 3.0), 't': (1, 4.0),
@@ -702,7 +886,7 @@ def _find_best_word_match(buf, word_pool, word_map=None):
 
 def _normalize_hotkey_token(token: str) -> str:
     """Normalizes key and modifier names into canonical hotkey tokens."""
-    t = str(token).strip().lower()
+    t = _normalize_key_name(str(token).strip())
     if not t:
         return ""
     if "ctrl" in t:
@@ -815,9 +999,10 @@ def _resolve_manual_hotkey_dispatch(
     return (func, False)
 
 
-# Keys to block from OS/game (besides alphabet)
-_EXTRA_BLOCK_KEYS = {"left", "right", "up", "down", "ctrl", "left ctrl", "right ctrl"}
+# Keys to block from OS/game (besides alphabet); keep Ctrl unblocked for OS/app shortcuts.
+_EXTRA_BLOCK_KEYS = {"left", "right", "up", "down"}
 _blocked_keys_down = set()
+_blocked_scancodes_down = {}
 _held_keys = set()
 
 
@@ -854,12 +1039,14 @@ def set_target_word_block_paused(paused: bool) -> bool:
     is_paused = bool(paused)
     state.target_word_block_paused = is_paused
     if is_paused:
-        _cancel_pending_target_word()
-        state.typing_buffer = ""
-        _tail_absorb_remaining = ""
-        _tail_absorb_until = 0.0
+        with _pending_lock:
+            _cancel_pending_target_word()
+            state.typing_buffer = ""
+            _tail_absorb_remaining = ""
+            _tail_absorb_until = 0.0
         blocked = list(_blocked_keys_down)
         _blocked_keys_down.clear()
+        _blocked_scancodes_down.clear()
         for key in blocked:
             try:
                 keyboard.release(key)
@@ -868,26 +1055,31 @@ def set_target_word_block_paused(paused: bool) -> bool:
     return is_paused
 
 def typing_tracker_loop():
+    global _startup_hkl
+    if not _startup_hkl:
+        _startup_hkl = _get_current_thread_hkl()
     cached_excluded_raw = None
     cached_excluded_set = set()
 
     def on_key(e):
-        global _blocked_keys_down, _held_keys, _tail_absorb_remaining, _tail_absorb_until, _last_ocr_wake_time
+        global _blocked_keys_down, _blocked_scancodes_down, _held_keys, _tail_absorb_remaining, _tail_absorb_until, _last_ocr_wake_time
         nonlocal cached_excluded_raw, cached_excluded_set
         try:
             if getattr(state, "_is_simulating", False) or getattr(state, "is_assigning_hotkey", False):
                 return True
                 
-            char = e.name
+            char = _resolve_live_event_char(e)
             if not char:
                 return True
-            char_lower = char.lower()
+            char_lower = _normalize_key_name(char)
+            sc = getattr(e, "scan_code", None)
             
             # Normalize modifiers for tracking
             norm_char = char_lower
             if "ctrl" in char_lower: norm_char = "ctrl"
             elif "shift" in char_lower: norm_char = "shift"
             elif "alt" in char_lower: norm_char = "alt"
+            elif "win" in char_lower: norm_char = "windows"
 
             if e.event_type == keyboard.KEY_DOWN:
                 _held_keys.add(norm_char)
@@ -896,8 +1088,15 @@ def typing_tracker_loop():
 
             # Pass key-up event if matching key-down was not suppressed.
             if e.event_type == keyboard.KEY_UP:
-                if char_lower in _blocked_keys_down:
+                sc_blocked = sc is not None and sc in _blocked_scancodes_down
+                if char_lower in _blocked_keys_down or sc_blocked:
                     _blocked_keys_down.discard(char_lower)
+                    if sc_blocked:
+                        prev_name = _blocked_scancodes_down.pop(sc)
+                        _blocked_keys_down.discard(prev_name)
+                    stale_scs = [k for k, v in _blocked_scancodes_down.items() if v == char_lower]
+                    for stale_sc in stale_scs:
+                        _blocked_scancodes_down.pop(stale_sc, None)
                     return False  # Suppress key-up to match suppressed key-down.
                 return True  # Pass unsuppressed key-up event.
             
@@ -914,23 +1113,30 @@ def typing_tracker_loop():
             raw_sig = tuple(excluded_raw) if isinstance(excluded_raw, (list, set)) else excluded_raw
             if raw_sig != cached_excluded_raw:
                 if isinstance(excluded_raw, str):
-                    cached_excluded_set = {k.strip().lower() for k in excluded_raw.split(",") if k.strip()}
+                    cached_excluded_set = {_normalize_key_name(k.strip()) for k in excluded_raw.split(",") if k.strip()}
                 elif isinstance(excluded_raw, (list, tuple, set)):
-                    cached_excluded_set = {str(k).strip().lower() for k in excluded_raw if str(k).strip()}
+                    cached_excluded_set = {_normalize_key_name(str(k).strip()) for k in excluded_raw if str(k).strip()}
                 else:
                     cached_excluded_set = set()
                 cached_excluded_raw = raw_sig
             excluded_set = cached_excluded_set
 
+            letter_char = _extract_letter_char(char)
+            shortcut_mod_held = _has_shortcut_modifier_held(e, _held_keys)
             is_excluded = (char_lower in excluded_set or norm_char in excluded_set or char in excluded_set)
-            is_blocked_key = (len(char) == 1 and char.isalpha()) or char_lower in _EXTRA_BLOCK_KEYS
-            block_it = bool(is_blocked_key and getattr(state, "target_word_block_keyboard", False) and not is_excluded)
+            is_blocked_key = bool(letter_char) or char_lower in _EXTRA_BLOCK_KEYS
+            block_it = bool(
+                is_blocked_key
+                and getattr(state, "target_word_block_keyboard", False)
+                and not is_excluded
+                and not shortcut_mod_held
+            )
 
             func, is_combo_match = _resolve_manual_hotkey_dispatch(
                 getattr(state, "_program_hotkeys", {}),
                 char_lower,
                 norm_char,
-                e.scan_code,
+                sc,
                 _held_keys,
                 _blocked_keys_down,
                 block_it,
@@ -940,32 +1146,75 @@ def typing_tracker_loop():
 
             if is_blocked_key:
                 if block_it:
-                    # Track that we blocked this key
+                    # Track both key name and scan code so KEY_UP matches across Shift/Caps changes.
                     _blocked_keys_down.add(char_lower)
+                    if sc is not None:
+                        _blocked_scancodes_down[sc] = char_lower
                 
-                # 2. Process typing buffer if it's an alphabet key (even if key is excluded from blocking)
-                if len(char) == 1 and char.isalpha() and not is_combo_match:
-                    _cancel_pending_target_word()
-                    norm_c = _normalize_tr_chars(char_lower) or char_lower
+                # Update typing buffer for letter keys unless part of a shortcut chord.
+                if letter_char and not is_combo_match and not shortcut_mod_held:
+                    norm_c = _normalize_tr_chars(letter_char) or char_lower
                     now_ts = time.time()
+                    word_pool = []
+                    status = 'none'
 
-                    # Absorb immediate follow-through letters of an already-triggered word.
-                    if _tail_absorb_remaining and now_ts <= _tail_absorb_until and norm_c == _tail_absorb_remaining[0]:
-                        _tail_absorb_remaining = _tail_absorb_remaining[1:]
-                        _tail_absorb_until = now_ts + 0.25 if _tail_absorb_remaining else 0.0
-                    else:
-                        _tail_absorb_remaining = ""
-                        _tail_absorb_until = 0.0
+                    with _pending_lock:
+                        _cancel_pending_target_word()
+                        # Absorb immediate follow-through letters of an already-triggered word.
+                        if _tail_absorb_remaining and now_ts <= _tail_absorb_until and _tail_absorb_remaining.startswith(norm_c):
+                            _tail_absorb_remaining = _tail_absorb_remaining[len(norm_c):]
+                            _tail_absorb_until = now_ts + 0.25 if _tail_absorb_remaining else 0.0
+                        else:
+                            _tail_absorb_remaining = ""
+                            _tail_absorb_until = 0.0
 
-                        state.typing_buffer += norm_c
-                        state.last_typing_time = now_ts
-                        if len(state.typing_buffer) > 20:
-                            state.typing_buffer = state.typing_buffer[-20:]
+                            state.typing_buffer += norm_c
+                            state.last_typing_time = now_ts
+                            if len(state.typing_buffer) > 20:
+                                state.typing_buffer = state.typing_buffer[-20:]
 
+                            buf = state.typing_buffer
+                            word_pool = getattr(state, "word_pool", [])
+                            word_map = getattr(state, "word_map", None)
+
+                            status, target_word, prefix, matches = _find_best_word_match(buf, word_pool, word_map)
+                            if status == 'unique':
+                                if len(prefix) >= 2:
+                                    _trigger_target_word(target_word, matched_prefix=prefix)
+                            elif status == 'pending_exact':
+                                _schedule_pending_target_word(target_word)
+                            elif status == 'ambiguous':
+                                pass
+                            elif status == 'none':
+                                pass
+
+                    if (not word_pool or status == 'none') and not (
+                        getattr(state, "lunahook_connected", False) or getattr(state, "textractor_connected", False)
+                    ):
+                        if now_ts - _last_ocr_wake_time >= 0.6:
+                            _last_ocr_wake_time = now_ts
+                            try:
+                                from core.ocr_engine import wake_background_ocr
+                                wake_background_ocr(delay=0.0)
+                            except Exception:
+                                pass
+                
+                if block_it:
+                    return False  # Block KEY_DOWN from OS/game
+                else:
+                    return True  # Pass KEY_DOWN to OS/game
+
+            if char_lower == "backspace":
+                with _pending_lock:
+                    _tail_absorb_remaining = ""
+                    _tail_absorb_until = 0.0
+                    if state.typing_buffer:
+                        _cancel_pending_target_word()
+                        state.typing_buffer = state.typing_buffer[:-1]
+                        state.last_typing_time = time.time()
                         buf = state.typing_buffer
                         word_pool = getattr(state, "word_pool", [])
                         word_map = getattr(state, "word_map", None)
-
                         status, target_word, prefix, matches = _find_best_word_match(buf, word_pool, word_map)
                         if status == 'unique':
                             if len(prefix) >= 2:
@@ -974,63 +1223,27 @@ def typing_tracker_loop():
                             _schedule_pending_target_word(target_word)
                         elif status == 'ambiguous':
                             pass
-                        elif status == 'none':
-                            pass
-
-                        if (not word_pool or status == 'none') and not (
-                            getattr(state, "lunahook_connected", False) or getattr(state, "textractor_connected", False)
-                        ):
-                            if now_ts - _last_ocr_wake_time >= 0.6:
-                                _last_ocr_wake_time = now_ts
-                                try:
-                                    from core.ocr_engine import wake_background_ocr
-                                    wake_background_ocr(delay=0.0)
-                                except Exception:
-                                    pass
-                
-                if block_it:
-                    return False  # Block KEY_DOWN from OS/game
-                else:
-                    return True  # Pass KEY_DOWN to OS/game
-
-            if char_lower == "backspace":
-                _tail_absorb_remaining = ""
-                _tail_absorb_until = 0.0
-                if state.typing_buffer:
-                    _cancel_pending_target_word()
-                    state.typing_buffer = state.typing_buffer[:-1]
-                    state.last_typing_time = time.time()
-                    buf = state.typing_buffer
-                    word_pool = getattr(state, "word_pool", [])
-                    word_map = getattr(state, "word_map", None)
-                    status, target_word, prefix, matches = _find_best_word_match(buf, word_pool, word_map)
-                    if status == 'unique':
-                        if len(prefix) >= 2:
-                            _trigger_target_word(target_word, matched_prefix=prefix)
-                    elif status == 'pending_exact':
-                        _schedule_pending_target_word(target_word)
-                    elif status == 'ambiguous':
-                        pass
             elif char_lower in ["space", "enter"]:
-                _tail_absorb_remaining = ""
-                _tail_absorb_until = 0.0
                 with _pending_lock:
+                    _tail_absorb_remaining = ""
+                    _tail_absorb_until = 0.0
                     confirmed_word = _pending_word
-                if not confirmed_word and state.typing_buffer:
-                    word_pool = getattr(state, "word_pool", [])
-                    word_map = getattr(state, "word_map", None)
-                    _, cand_word, _, _ = _find_best_word_match(state.typing_buffer, word_pool, word_map)
-                    confirmed_word = cand_word
-                if confirmed_word:
-                    _trigger_target_word(confirmed_word)
-                else:
+                    if not confirmed_word and state.typing_buffer:
+                        word_pool = getattr(state, "word_pool", [])
+                        word_map = getattr(state, "word_map", None)
+                        _, cand_word, _, _ = _find_best_word_match(state.typing_buffer, word_pool, word_map)
+                        confirmed_word = cand_word
+                    if confirmed_word:
+                        _trigger_target_word(confirmed_word)
+                    else:
+                        _cancel_pending_target_word()
+                        state.typing_buffer = ""
+            elif char_lower in ["tab", "escape"]:
+                with _pending_lock:
+                    _tail_absorb_remaining = ""
+                    _tail_absorb_until = 0.0
                     _cancel_pending_target_word()
                     state.typing_buffer = ""
-            elif char_lower in ["tab", "escape"]:
-                _tail_absorb_remaining = ""
-                _tail_absorb_until = 0.0
-                _cancel_pending_target_word()
-                state.typing_buffer = ""
             
             return True  # pass everything else through
         except Exception as ex:
@@ -1058,10 +1271,13 @@ def typing_tracker_loop():
     
     while not state.shutdown_event.is_set():
         if getattr(state, "word_learning_enabled", False) or getattr(state, "in_game_word_translate", False):
-            # Reset typing buffer after 1.5 seconds of keyboard inactivity.
-            if state.typing_buffer and time.time() - state.last_typing_time > 1.5:
-                _cancel_pending_target_word()
-                state.typing_buffer = ""
+            inactivity_timeout = max(1.5, float(getattr(state, "target_word_debounce_delay", 0.4)) + 0.5)
+            with _pending_lock:
+                if state.typing_buffer and (time.time() - state.last_typing_time) > inactivity_timeout:
+                    _cancel_pending_target_word()
+                    state.typing_buffer = ""
+                    _tail_absorb_remaining = ""
+                    _tail_absorb_until = 0.0
         if state.shutdown_event.wait(0.3):
             break
 

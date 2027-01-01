@@ -727,17 +727,23 @@ def _process_words_for_learning(text, force=False):
     if not force and not (getattr(state, "word_learning_enabled", False) or getattr(state, "in_game_word_translate", False)):
         return
 
-    # Skip re-processing when text is completely unchanged.
-    if text and text == getattr(state, "last_learned_text", None):
+    # Skip re-processing only when text is unchanged and word_pool is already populated.
+    if text and text == getattr(state, "last_learned_text", None) and getattr(state, "word_pool", None):
         return
+
+    from core.input_sim import (
+        _normalize_key_name,
+        _normalize_tr_chars,
+        sync_typing_buffer_for_word_pool,
+    )
 
     new_unique = []
     new_map = {}
     if text:
-        import unicodedata
-        raw_tokens = re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?", text, re.UNICODE)
+        raw_tokens = re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", text, re.UNICODE)
         word_pool = []
-        for tok in raw_tokens:
+        for raw_tok in raw_tokens:
+            tok = raw_tok.replace("’", "'")
             if len(tok) < 2:
                 continue
             variants = [tok]
@@ -748,14 +754,13 @@ def _process_words_for_learning(text, force=False):
                     variants.append(base)
 
             for v in variants:
-                w_lower = v.lower()
+                w_lower = _normalize_key_name(v)
                 if w_lower.isascii() and w_lower.isalpha():
                     if w_lower not in new_map:
                         new_map[w_lower] = tok
                         word_pool.append(w_lower)
                 else:
-                    norm = unicodedata.normalize('NFKD', w_lower)
-                    norm_clean = "".join(c for c in norm if not unicodedata.combining(c) and c.isalpha())
+                    norm_clean = "".join(c for c in _normalize_tr_chars(v) if c.isalpha())
                     if norm_clean and len(norm_clean) >= 2 and norm_clean.isascii():
                         if norm_clean not in new_map:
                             new_map[norm_clean] = tok
@@ -779,36 +784,10 @@ def _process_words_for_learning(text, force=False):
     state.word_pool = new_unique
     state.word_map = new_map
 
-    active_buf = getattr(state, "typing_buffer", "")
-    is_actively_typing = bool(active_buf) and (time.time() - getattr(state, "last_typing_time", 0.0)) < 1.2
-    if new_unique and is_actively_typing:
-        try:
-            from core.input_sim import (
-                _find_best_word_match,
-                _trigger_target_word,
-                _schedule_pending_target_word,
-                _cancel_pending_target_word,
-            )
-            status, target_word, prefix, _ = _find_best_word_match(active_buf, new_unique, new_map)
-            if status == 'unique':
-                if len(prefix) >= 2:
-                    _trigger_target_word(target_word, matched_prefix=prefix)
-            elif status == 'pending_exact':
-                _schedule_pending_target_word(target_word)
-            elif status == 'ambiguous':
-                pass
-            else:
-                _cancel_pending_target_word()
-                state.typing_buffer = ""
-        except Exception:
-            pass
-    else:
-        try:
-            from core.input_sim import _cancel_pending_target_word
-            _cancel_pending_target_word()
-        except Exception:
-            pass
-        state.typing_buffer = ""
+    try:
+        sync_typing_buffer_for_word_pool(new_unique, new_map)
+    except Exception:
+        pass
 
 _ocr_instance = None
 _current_rapidocr_lang = None
@@ -2253,8 +2232,11 @@ def _do_bg_translation(frame, ocr_data, current_text):
     _bg_translation_active.set()
     _bg_translation_start_time = time.time()
     try:
-        # Reset word pool and keystroke buffer at the start of each new translation cycle
-        _process_words_for_learning("", force=True)
+        src_lang_pre = str(getattr(state, "source_lang", "ja")).lower()
+        if src_lang_pre in ("ja", "zh", "ko", "japanese", "chinese", "korean"):
+            _process_words_for_learning("", force=True)
+        else:
+            _process_words_for_learning(current_text, force=True)
         state.live_translation_success = False
         t_img = process_translation_overlay(frame, ocr_data)
         if getattr(state, "live_translation_success", False):
@@ -2289,8 +2271,11 @@ def _do_bg_live_inpaint(frame, ocr_data, current_text):
     _bg_translation_active.set()
     _bg_translation_start_time = time.time()
     try:
-        # Reset word pool, envelopes and keystroke buffer at the start of each new translation cycle
-        _process_words_for_learning("", force=True)
+        src_lang_pre = str(getattr(state, "source_lang", "ja")).lower()
+        if src_lang_pre in ("ja", "zh", "ko", "japanese", "chinese", "korean"):
+            _process_words_for_learning("", force=True)
+        else:
+            _process_words_for_learning(current_text, force=True)
         state.last_rendered_envelopes = []
         state.accumulated_envelopes = []
         state.accumulated_inpaint_canvas = None
@@ -3345,6 +3330,12 @@ def background_worker_loop():
                                     args=(img.copy(), res, current_text),
                                     daemon=True
                                 ).start()
+                    if word_learning_ocr and current_text and not getattr(state, "word_pool", None) and not _bg_translation_active.is_set():
+                        src_lang_fb = str(getattr(state, "source_lang", "en")).lower()
+                        is_cjk_fb = src_lang_fb in ("ja", "zh", "ko", "japanese", "chinese", "korean")
+                        fallback_src = getattr(state, "last_turkish_translation", "") if is_cjk_fb else current_text
+                        if fallback_src:
+                            _process_words_for_learning(fallback_src, force=True)
                 elif word_learning_ocr:
                     if current_text:
                         src_lang = getattr(state, "source_lang", "en")
@@ -3492,7 +3483,11 @@ def translate_now():
             if res and res[0]:
                 raw_ocr_text = " ".join([box[1][0] for group in group_text_lines(res[0]) for box in group])
                 state.last_translated_text = raw_ocr_text
-                _process_words_for_learning("", force=True)
+                src_lang_pre = str(getattr(state, "source_lang", "ja")).lower()
+                if src_lang_pre in ("ja", "zh", "ko", "japanese", "chinese", "korean"):
+                    _process_words_for_learning("", force=True)
+                else:
+                    _process_words_for_learning(raw_ocr_text, force=True)
                 
                 # --- BoxTranslate Logic ---
                 is_box = not getattr(state, "use_cv2_inpaint", True)
